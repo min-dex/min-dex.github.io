@@ -1,4 +1,4 @@
-"""Forest print layout and explicit layout-only adoption; no production requests."""
+"""Forest print layout and saved-design preservation; no production requests."""
 import os,json
 os.environ['MINDEX_SMOKE_OFFLINE']='1'
 from pathlib import Path
@@ -84,20 +84,28 @@ try:
     return {cases,unchanged:true};
    }''')
    assert result=={'cases':['preview','print','layout'],'unchanged':True},result
-   page.wait_for_function("document.querySelector('[data-bulletin-use-forest]')?.disabled===false")
+   page.wait_for_function("docs.get('forest-fixture')?.dbLoaded")
+   assert page.locator('[data-bulletin-use-forest]').count()==0
+   assert page.evaluate("docs.get('forest-fixture').settings.design==='children'&&sent.length===0")
    page.evaluate("window.oldContent=MindexBulletin.storedValue(docs.get('forest-fixture')).content")
-   page.locator('[data-bulletin-use-forest]').click()
+   page.evaluate("""async()=>{
+     row={...row,revision:5,layout:MindexBulletin.storedValue(proofDoc).layout};
+     docs.delete('forest-fixture');
+     await editor.reload();
+   }""")
+   page.wait_for_function("docs.get('forest-fixture')?.settings.design==='children-forest'")
    page.wait_for_function("document.querySelector('[data-bulletin-field=coverTitle]')?.disabled===false")
    assert page.evaluate("JSON.stringify(MindexBulletin.storedValue(docs.get('forest-fixture')).content)===JSON.stringify(oldContent)")
    page.wait_for_function("document.querySelector('[data-bulletin-print]')?.disabled===false")
    assert '표지 · 소식 · 예배 순서 · 말씀과 읽기표' not in page.locator('#host').inner_text()
+   page.locator('[data-bulletin-field=coverTitle]').fill('저장한 표지 제목')
    page.locator('[data-bulletin-save]').click();page.wait_for_function('sent.length===1&&!docs.get("forest-fixture").dirty')
-   assert page.evaluate("JSON.stringify(sent[0].content)===JSON.stringify(oldContent)&&sent[0].layout.design==='children-forest'")
-   page.evaluate('editor.reload()');page.wait_for_function("document.querySelector('[data-bulletin-field=coverTitle]')?.disabled===false")
-   assert page.locator('[data-bulletin-field=coverTitle]').input_value()=='서로 돕는 어린이'
+   assert page.evaluate("JSON.stringify(sent[0].content)===JSON.stringify({...oldContent,fields:{...oldContent.fields,coverTitle:'저장한 표지 제목'}})&&sent[0].layout.design==='children-forest'")
+   page.evaluate("docs.delete('forest-fixture');editor.reload()");page.wait_for_function("document.querySelector('[data-bulletin-field=coverTitle]')?.disabled===false")
+   assert page.locator('[data-bulletin-field=coverTitle]').input_value()=='저장한 표지 제목'
    page.locator('[data-bulletin-field=coverTitle]').fill('직접 쓴 표지 제목')
    assert page.evaluate("forestSource.sermon==='서로 돕는 어린이'")
-   page.locator('[data-bulletin-undo]').click();page.wait_for_function("document.querySelector('[data-bulletin-field=coverTitle]')?.value==='서로 돕는 어린이'")
+   page.locator('[data-bulletin-undo]').click();page.wait_for_function("document.querySelector('[data-bulletin-field=coverTitle]')?.value==='저장한 표지 제목'")
    page.evaluate(r"""()=>{
     const B=MindexBulletin, doc=structuredClone(proofDoc);doc.fields.coverTitle='';
     const r=B.renderPages(doc,'print');
@@ -111,6 +119,6 @@ try:
    page.evaluate("editor.destroy();docs.clear();window.editor=MindexBulletin.mount(document.getElementById('host'),{scope:'forest-new',documents:docs,serviceId:'forest-new',services:[{id:'forest-new',label:'새 어린이부'}],loadSource:async()=>({...structuredClone(forestSource),id:'forest-new'}),loadDraft:async()=>null,saveDraft:async()=>{throw Error('unexpected write')}})")
    page.wait_for_function("document.querySelector('[data-bulletin-field=coverTitle]')?.disabled===false")
    assert page.evaluate("docs.get('forest-new').settings.design==='children-forest'&&sent.length===1")
-   print('PASS forest preview/print/layout, source/content exact, layout-only CAS/reload, cover override/undo, no liturgy',engine,flush=True)
+   print('PASS forest preview/print/layout, no conversion button, saved designs and content, CAS/reload, cover override/undo, no liturgy',engine,flush=True)
    browser.close()
 finally:server.shutdown()
