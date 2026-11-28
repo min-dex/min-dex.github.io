@@ -15057,7 +15057,11 @@ async function loadServiceBulletinSource(serviceId, settings = {}) {
     loadBulletinReusableContent(aggregate.service),
   ]);
   const linkedWorship = normalized.date >= "2026-11-22";
-  const storedItems = groupWorshipElements(aggregate.sections, aggregate.elements.map(row => ({...row, song_id:row.praise_record_id || row.song_id})))[serviceId] || [];
+  // Hydrated catalogs own native/legacy identity conversion. Never add a second
+  // reference to a native row: singleItem rejects contradictory storage shapes.
+  const bulletinElements = state.singleSongCatalog ? aggregate.elements
+    : aggregate.elements.map(row => ({...row, song_id:row.praise_record_id || row.song_id, praise_record_id:null}));
+  const storedItems = groupWorshipElements(aggregate.sections, bulletinElements)[serviceId] || [];
   const projectedItems = projectWorshipServiceItemsFromTemplate(normalized, storedItems, {storedOnly:true});
   const outputItems = getServiceOutputItems(serviceId, {service:normalized, items:projectedItems})
     .map(item => ({...item, assignee:serviceItemEditableAssigneeValue(item, normalized)}));
