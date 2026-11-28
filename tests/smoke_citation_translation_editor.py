@@ -29,7 +29,9 @@ try:
     const actions=document.createElement('div');actions.className='svc-board-subgroup-flow';
     actions.innerHTML=renderPresenterReferenceMediaQuickAdd('sermon',state.selectedServiceId)+renderPresenterProgressionAdd({id:'background',label:'찬양',memo:serializeServiceItemMemo({elementType:'praise'})},0,state.selectedServiceId);
     document.getElementById('fixtureHost').append(actions);refreshIcons(actions);
-    if(actions.querySelector('.svc-reference-media-quick-add i, .svc-reference-media-quick-add svg'))throw Error('decorative add/upload icon retained');
+    const add=actions.querySelector('.svc-reference-media-quick-add > summary');
+    if(!add.querySelector('svg[data-lucide="plus"]')||!add.getAttribute('aria-label')?.includes('자료 추가'))throw Error('add icon or accessible name missing');
+    if(actions.querySelector('.svc-reference-media-quick-add-actions i, .svc-reference-media-quick-add-actions svg'))throw Error('duplicate decorative icon in add menu');
     const background=actions.querySelector('.svc-progression-media');
     if(!background)throw Error('background action fixture missing');
     for(const open of [false,true]){background.open=open;const marker=getComputedStyle(background.querySelector('summary'),'::before').content;if(!['none','normal','""'].includes(marker))throw Error('background triangle retained');}
