@@ -111,7 +111,7 @@ def run(browser, url):
     }""")
     for result in results:
         print('PASS', result, flush=True)
-    page.get_by_role('button', name='찬송', exact=True).click()
+    page.get_by_role('button', name='봉헌찬송', exact=True).click()
     page.wait_for_function("!state.saving && getServiceItems(state.selectedServiceId).some(x => x.label === '봉헌찬송')")
     print('PASS actual delegated button click', flush=True)
     context.close()
