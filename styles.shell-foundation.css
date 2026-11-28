@@ -10,6 +10,51 @@
   --ui-motion-fast: 120ms;
 }
 
+.topbar .primary-switcher {
+  background: color-mix(in srgb, var(--ui-surface-canvas) 94%, black);
+}
+.primary-switcher .page-tab:not(.active, :hover) {
+  background-color: var(--ui-surface-panel);
+}
+
+html[data-christmas] .topbar-brand-icon {
+  background: linear-gradient(40deg, #14664b 8%, #289173 37%, #d84c55 62%, #f4c966 95%);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html[data-christmas] body[data-module="presenter"]:not(.presenter-output-body) .workspace {
+    --christmas-flake: #647f96;
+    position: relative;
+    isolation: isolate;
+    background: var(--ui-surface-canvas);
+  }
+  html[data-christmas] body[data-module="presenter"][data-theme="dark"] .workspace {
+    --christmas-flake: #ebf4ff;
+  }
+  html[data-christmas] body[data-module="presenter"]:not(.presenter-output-body) .workspace > .detail-pane {
+    background: transparent;
+  }
+  html[data-christmas] body[data-module="presenter"]:not(.presenter-output-body) .workspace::before {
+    content: "";
+    position: absolute;
+    inset: -240px 0 0;
+    z-index: -1;
+    pointer-events: none;
+    opacity: .23;
+    background:
+      radial-gradient(circle at 36px 25px, var(--christmas-flake) 1px, transparent 1.7px),
+      radial-gradient(circle at 159px 59px, var(--christmas-flake) 1.35px, transparent 2.1px),
+      radial-gradient(circle at 109px 110px, var(--christmas-flake) .9px, transparent 1.6px),
+      radial-gradient(circle at 225px 165px, var(--christmas-flake) 1px, transparent 1.7px),
+      radial-gradient(circle at 70px 208px, var(--christmas-flake) 1.2px, transparent 1.9px);
+    background-size: 246px 240px;
+    animation: christmas-controller-snow 36s linear infinite;
+  }
+  @keyframes christmas-controller-snow {
+    to { transform: translateY(240px); }
+  }
+}
+
 /* Statuses and toasts occupy one rail, so concurrent feedback never overlaps. */
 .feedback-rail {
   position: fixed;

@@ -1,5 +1,6 @@
 """Offline desktop shell tab visibility and existing tab lifecycle regression."""
 import os
+from datetime import datetime, timezone
 os.environ["MINDEX_SMOKE_OFFLINE"] = "1"
 from smoke_app import launch_chromium, start_local_app_server, sync_playwright, prepare_server_state_fixture
 
@@ -12,10 +13,52 @@ def main():
                 browser = launch_chromium(p) if engine == 'chromium' else p.webkit.launch()
                 page = browser.new_page(viewport={'width': 1440, 'height': 900})
                 page.route('**/*supabase*/**', lambda route: route.abort())
+                page.clock.set_fixed_time(datetime(2026,11,28,15,tzinfo=timezone.utc))
                 page.goto(url + '?mindexSmokeRaw=1', wait_until='load')
                 page.wait_for_function("typeof renderPageTabs === 'function'")
                 prepare_server_state_fixture(page)
                 page.locator('#bootStatus').wait_for(state='hidden')
+                page.evaluate("""()=>{
+                  if(!document.documentElement.hasAttribute('data-christmas'))throw Error('Seoul season boundary');
+                  const brand=document.querySelector('.topbar-brand-icon');
+                  if(!getComputedStyle(brand).backgroundImage.includes('rgb(20, 102, 75)'))throw Error('Christmas mark missing');
+                  const body=document.body, priorModule=body.dataset.module, priorTheme=body.dataset.theme;
+                  const track=document.querySelector('.primary-switcher'), pane=document.querySelector('.detail-pane');
+                  const luminance=color=>{
+                    const canvas=document.createElement('canvas');canvas.width=canvas.height=1;
+                    const ctx=canvas.getContext('2d');ctx.fillStyle=color;ctx.fillRect(0,0,1,1);
+                    const [r,g,b]=ctx.getImageData(0,0,1,1).data;
+                    return .2126*r+.7152*g+.0722*b;
+                  };
+                  for(const theme of ['light','dark']){
+                    body.dataset.theme=theme;
+                    const trackL=luminance(getComputedStyle(track).backgroundColor);
+                    const paneL=luminance(getComputedStyle(pane).backgroundColor);
+                    if(trackL>=paneL||paneL-trackL>18)throw Error('Empty tab lane contrast');
+                  }
+                  const workspace=document.querySelector('.workspace');
+                  if(getComputedStyle(workspace,'::before').animationName!=='none')throw Error('Snow appeared outside controller');
+                  body.dataset.module='presenter';
+                  const snow=getComputedStyle(workspace,'::before');
+                  if(snow.animationName!=='christmas-controller-snow'||snow.animationDuration!=='36s'||snow.pointerEvents!=='none')throw Error('Controller snow contract');
+                  window.restoreChristmasFixture=()=>{body.dataset.module=priorModule;body.dataset.theme=priorTheme;};
+                }""")
+                page.emulate_media(reduced_motion='reduce')
+                assert page.locator('.workspace').evaluate("e=>getComputedStyle(e,'::before').animationName") == 'none'
+                page.emulate_media(reduced_motion='no-preference')
+                page.evaluate("restoreChristmasFixture()")
+                for spec in (
+                    (datetime(2026,11,28,14,59,59,tzinfo=timezone.utc),'',False),
+                    (datetime(2027,1,5,14,59,59,tzinfo=timezone.utc),'',True),
+                    (datetime(2027,1,5,15,tzinfo=timezone.utc),'',False),
+                    (datetime(2026,12,1,tzinfo=timezone.utc),'&output=presenter',False),
+                ):
+                    boundary = browser.new_page()
+                    boundary.route('**/*supabase*/**', lambda route: route.abort())
+                    boundary.clock.set_fixed_time(spec[0])
+                    boundary.goto(url+'?mindexSmokeRaw=1'+spec[1],wait_until='domcontentloaded')
+                    assert boundary.locator('html').evaluate("e=>e.hasAttribute('data-christmas')") == spec[2]
+                    boundary.close()
                 page.evaluate('''() => {
                   confirmSaveBeforeLeaving=async()=>true;
                   state.pageTabs=Array.from({length:5},()=>newPageTab({module:'home'}));

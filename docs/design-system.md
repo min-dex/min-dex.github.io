@@ -324,3 +324,13 @@ content remain contextual; this rule only removes visual drift between modules.
 The shell uses an inset keyboard focus outline on topbar actions and tab close
 controls. Tab close uses the compact 28px target and reserves label space
 before hover or keyboard focus.
+
+## Christmas shell · 2026-11-29
+
+탭이 없는 영역은 밝은/어두운 테마 모두 작업 캔버스보다 한 단계 어둡게 둔다.
+열린 탭의 선택·포커스와 양쪽 도구 영역의 기존 표시는 보존한다.
+
+2026-11-29부터 2027-01-05까지 한국 날짜로 시작 화면과 홈 버튼의 십자가
+로고에 성탄 색을 적용한다. 컨트롤러 배경에만 CSS 레이어 하나를 36초 주기로
+이동시킨다. 입력이나 클릭을 가로채지 않고 움직임 줄이기 환경에서는 표시하지
+않는다. 별도 송출 문서·썸네일·주보 출력에는 시즌 장식을 적용하지 않는다.
