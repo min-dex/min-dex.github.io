@@ -10,7 +10,7 @@ try:
             browser = launch_chromium(p) if engine == "chromium" else p.webkit.launch()
             page = browser.new_page(viewport={"width": 1280, "height": 720})
             page.route("**/*supabase*/**", lambda route: route.abort())
-            page.goto(url, wait_until="domcontentloaded")
+            page.goto(url, wait_until="load")
             page.wait_for_function("typeof renderPresenterServiceTextInputs==='function' && typeof scrollPresenterBoardToServiceItem==='function'")
             result = page.evaluate("""() => {
               const check=(value,message)=>{if(!value)throw Error(message)};
@@ -38,6 +38,14 @@ try:
               const frame=document.createElement('div');frame.className='presenter-output-root no-chromakey';
               frame.innerHTML=renderPresenterTitleAssigneeSlide(sermon);
               check(frame.querySelector('.presenter-sermon-subtitle')?.textContent==='바뀐 부제','subtitle markup');
+              document.body.append(frame);
+              const subtitle=frame.querySelector('.presenter-sermon-subtitle');
+              check(getComputedStyle(subtitle).display==='block' && getComputedStyle(subtitle).whiteSpace==='nowrap','fullscreen subtitle must take one line');
+              const mini=document.createElement('div');
+              mini.className='svc-slide-mini-output no-chromakey';
+              frame.before(mini);mini.append(frame);
+              check(getComputedStyle(subtitle).display==='none','subtitle leaked into thumbnail');
+              mini.remove();
               frame.innerHTML=renderPresenterTitleAssigneeSlide({...sermon,assignee:''});
               check(frame.querySelector('.presenter-sermon-subtitle')?.textContent==='바뀐 부제','subtitle depends on assignee');
               const chroma=presenterElementSlideFromMemoCore(current,{sectionKey:'sermon',sectionTitle:'설교'},itemIndex,currentMemo,current.raw_title,{...service,source_ref:{presenter_output_context:'chromakey'}});

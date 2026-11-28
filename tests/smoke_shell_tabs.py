@@ -15,11 +15,17 @@ def main():
                 page.goto(url + '?mindexSmokeRaw=1', wait_until='load')
                 page.wait_for_function("typeof renderPageTabs === 'function'")
                 prepare_server_state_fixture(page)
+                page.locator('#bootStatus').wait_for(state='hidden')
                 page.evaluate('''() => {
                   confirmSaveBeforeLeaving=async()=>true;
                   state.pageTabs=Array.from({length:5},()=>newPageTab({module:'home'}));
                   state.pageTabIndex=4; renderPageTabs();
                 }''')
+                page.mouse.move(0, 800)
+                assert page.locator('.page-tab.active .page-tab-close').is_visible()
+                assert not page.locator('.page-tab:not(.active) .page-tab-close').first.is_visible()
+                assert page.locator('.page-tab.active .page-tab-close').bounding_box()['width'] == 28
+                assert page.locator('.page-tab.active').evaluate("e=>getComputedStyle(e).paddingInlineEnd") == '40px'
                 for refresh in ('renderPageTabs()', 'renderPageTabTitle()', 'syncBrowserHistory({replace:true})'):
                     page.evaluate(refresh)
                     assert page.locator('.page-tab-close svg[data-lucide="x"]').count() == 5, (engine, refresh)

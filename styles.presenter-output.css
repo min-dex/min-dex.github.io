@@ -1140,7 +1140,7 @@
   font-size: var(--presenter-size-song-title);
   font-weight: var(--presenter-weight-display);
 }
-:is(.svc-slide-mini-output, .presenter-output-root).no-chromakey .presenter-sermon-subtitle {
+.presenter-output-root.no-chromakey .presenter-sermon-subtitle {
   display: block;
   margin-top: 1.25cqh;
   overflow: hidden;
@@ -1149,6 +1149,9 @@
   line-height: 1.2;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.svc-slide-mini-output .presenter-output-root .presenter-sermon-subtitle {
+  display: none;
 }
 :is(.svc-slide-mini-output, .presenter-output-root).no-chromakey .presenter-title-assignee--sermon .presenter-title-assignee-person {
   position: static;

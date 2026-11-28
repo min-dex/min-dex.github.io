@@ -320,3 +320,7 @@ controls one 5px icon/text gap, a 120ms color/surface transition and an immediat
 reduced-motion fallback. Form and presenter help popovers share a 15px inset,
 5px radius, panel surface, border, shadow and 12px label type. Their anchors and
 content remain contextual; this rule only removes visual drift between modules.
+
+The shell uses an inset keyboard focus outline on topbar actions and tab close
+controls. Tab close uses the compact 28px target and reserves label space
+before hover or keyboard focus.
