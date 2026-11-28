@@ -11324,6 +11324,8 @@ function normalizeOfferingVariants(value) {
   return result;
 }
 
+const SERVICE_OFFERING_MODE_LABELS = { hymn: "봉헌찬송", special: "봉헌특송", video: "봉헌영상" };
+
 function serviceOfferingMode(item) {
   return compactSearchValue(item?.label) === "봉헌영상" ? "video"
     : compactSearchValue(item?.label) === "봉헌특송" ? "special" : "hymn";
@@ -11349,7 +11351,7 @@ function replaceServiceOfferingSpecial(item, enabled) {
     });
   }
   item.memo = serializeServiceItemMemo(serviceMemoWithoutPriorModes(parseServiceItemMemo(item.memo)));
-  item.label = { hymn: "봉헌찬송", special: "봉헌특송", video: "봉헌영상" }[mode];
+  item.label = SERVICE_OFFERING_MODE_LABELS[mode];
   item._worshipSlotKey = { hymn: "offering.praise", special: "offering.special", video: "offering.media" }[mode];
   item._worshipElementTemplateModified = true;
   item._worshipTemplatePlaceholder = false;
@@ -11358,7 +11360,7 @@ function replaceServiceOfferingSpecial(item, enabled) {
 
 function renderServiceOfferingSpecialToggle(item, service) {
   if (!serviceItemCanToggleOfferingSpecial(item)) return "";
-  return `<div class="service-offering-modes" role="group" aria-label="봉헌 유형">${[["hymn", "찬송"], ["special", "특송"], ["video", "영상"]]
+  return `<div class="service-offering-modes" role="group" aria-label="봉헌 유형">${Object.entries(SERVICE_OFFERING_MODE_LABELS)
     .map(([mode, label]) => `<button class="btn ghost" type="button" aria-pressed="${serviceOfferingMode(item) === mode}"
       data-service-offering-toggle="${mode}" data-service-id="${escapeAttr(service.id)}"
       data-service-item-id="${escapeAttr(item.id)}">${label}</button>`).join("")}</div>`;
@@ -15069,7 +15071,9 @@ async function loadServiceBulletinSource(serviceId, settings = {}) {
     Object.fromEntries(aggregate.sections.map(row => [row.id,row])),
     Object.fromEntries(aggregate.elements.map(row => [row.id,row])),
     {singleSongCatalog:state.singleSongCatalog, singleSongStorage:"native"});
-  const source = window.MindexBulletin.resolveSource({...aggregate, ...(linkedWorship ? rows : {}), linkedWorship, songs: songs || [], scriptures: scriptures || [], calendar: calendar || [], settings, history,
+  const elements = linkedWorship ? rows.elements : aggregate.elements.map(row => ({ ...row }));
+  applyChildrenOfferingVideoBulletinTitles(elements, outputItems, normalized);
+  const source = window.MindexBulletin.resolveSource({...aggregate, ...(linkedWorship ? rows : {}), elements, linkedWorship, songs: songs || [], scriptures: scriptures || [], calendar: calendar || [], settings, history,
     services: (bulletinServices || []).map(normalizeWorshipService).filter(s => worshipAppServiceTypeId(s.type_id) === worshipAppServiceTypeId(normalized.type_id))
       .map(s => ({date: s.date, noGathering: serviceIsNoGathering(s), label: s.alias || (serviceIsNoGathering(s) ? (/연합|헌신예배/.test(s._worshipSourceRef?.no_gathering_reason||"")?"연합예배":"집회 없음") : s.title) || "집회 없음"}))});
   source.linkedWorship = linkedWorship;
@@ -29405,6 +29409,7 @@ function renderPresenterServiceAssetInput(item, index, memo, options = {}) {
   const unknownKind = reference && asset.url && !detected && !asset.original;
   return `
     <div class="svc-reference-media-input${commonLayout ? ` svc-reference-media-input--asset svc-reference-media-input--${escapeAttr(kind)}` : ""}">
+      ${renderChildrenOfferingVideoTitle(item, index, memo, serviceId)}
       ${kind === "video" ? renderPresenterInputVideoControls(asset, [serviceId,item.id||index]) : ""}
       ${reference ? renderPresenterMediaPlacementInput(item, serviceId) : ""}
       <div class="svc-reference-media-toolbar${commonLayout ? " svc-reference-media-toolbar--asset" : ""}">

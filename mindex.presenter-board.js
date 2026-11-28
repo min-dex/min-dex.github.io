@@ -875,7 +875,7 @@ function renderPresenterReferenceMediaQuickAdd(sectionKey, serviceId) {
   return `
     <details class="svc-reference-media-quick-add">
       <summary class="svc-reference-media-add" aria-label="${escapeAttr(sectionLabel)} 자료 추가" title="자료 추가">
-        <span>추가</span>
+        <i data-lucide="plus" aria-hidden="true"></i>
       </summary>
       <div class="svc-reference-media-quick-add-actions">
         ${renderPresenterDeckFileChooser(serviceId, "Keynote / PPT", sectionKey)}
@@ -1031,8 +1031,8 @@ function renderPresenterBoardItemActions(serviceId, context) {
       ${renderPresenterProgressionAdd(context.item, context.index, serviceId)}
       ${audioControls}
       <button class="reference-new-btn svc-board-subgroup-commit" type="button" data-service-item-commit
-        data-service-id="${escapeAttr(serviceId)}" data-service-item-index="${escapeAttr(String(context.index))}">
-        <span>저장</span>
+        data-service-id="${escapeAttr(serviceId)}" data-service-item-index="${escapeAttr(String(context.index))}" aria-label="저장" title="저장">
+        <i data-lucide="save" aria-hidden="true"></i>
       </button>
     </div>`;
 }

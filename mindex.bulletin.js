@@ -352,6 +352,7 @@
     const today = calendar.find(r=>r.date===date) || {};
     const source = {id:service.id, date, department, leader:clean(service.worship_leader), praiseLeader:clean(service.praise_leader), worshipLeader:clean(service.worship_leader)||({children:'박소영 전도사님',youth:'허호범 선생님','young-adult':'이재희 청년'})[department], liturgicalSeason:clean(today.liturgical), commemoration:clean(today.note), liturgical:[clean(today.liturgical),clean(today.note)].filter(Boolean).join(" / "),
       sermon:"", scripture:"", news:"", order:[], orderSummaryOnly:Object.create(null), linkedPraiseTitles:Object.create(null), prayers:[], events:"", loadedAt:new Date().toISOString()};
+    source.offeringVideoRows=[];
     const regions=[];
     const hasReading=elements.some(e=>sectionById.get(e.section_id)?.section_key==="scripture_reading");
     const ordered = elements.filter(e=>sectionById.has(e.section_id)).sort((a,b)=>
@@ -361,6 +362,9 @@
       const type=config.elementType||config.element_type||el.element_type;
       let slot=clean(ref.slotKey||config.slotKey);
       let label=clean(ref.label||section.title);
+      const offeringVideoTitle=department==="children"&&section.section_key==="offering"&&type==="video"
+        &&(["offering.media","offering.video"].includes(slot)||["봉헌영상","어린이부봉헌영상"].includes(label.replace(/\s+/g,"")))
+        ?clean(config.introSlide?.title):"";
       if(!slot&&section.section_key==="sermon")slot=({"설교 제목":"sermon.title","설교 본문":"sermon.scripture","인용 구절":"sermon.citation"})[label]||"";
       source.orderSummaryOnly[el.id] = isLiturgyOrderElement(el, section, type, slot, label);
       if(compactOrder&&section.section_key==="prayer"&&label==="기도")label="대표기도";
@@ -368,13 +372,14 @@
       if ((compactOrder && (/^(ready|preparation|closing|fellowship)(\.|$)/.test(slot) || /^sermon\.citation(?:\.|$)/.test(slot)
         || /^(ready|preparation|closing|fellowship)$/.test(section.section_key)
         || /^(준비|폐회|실시간 성구 송출)$/.test(label)))
-        || ["blank","image","video","audio","file","ppt","pdf","live_scripture"].includes(type)
+        || (!offeringVideoTitle && ["blank","image","video","audio","file","ppt","pdf","live_scripture"].includes(type))
         || config.templateSuppressed || config.template_suppressed || config.hiddenInPresentation || config.hidden_in_presentation || el.content_state?.status==="suppressed" || el.content_state?.state==="suppressed") continue;
       if(compactOrder)label=label.replace(/^(찬양|찬송)\s*\d+(?:\s*[–~-]\s*\d+)?$/, "$1");
       const linked = songById.get(el.praise_record_id || el.song_id);
       const scripture = scriptureById.get(el.scripture_id);
       let content = linked ? [linked.hymn_no,linked.title].filter(Boolean).join(" ")
         : clean(["body","plain_text","editable"].includes(type)?el.body||el.title:el.title);
+      if(offeringVideoTitle){label="봉헌찬양";content=offeringVideoTitle;}
       if (el.praise_record_id && linked && content) source.linkedPraiseTitles[el.id] = content;
       const reference = clean(el.scripture_reference||config.scriptureReference||config.scripture_reference||(Array.isArray(config.scriptureReferences)?config.scriptureReferences.map(clean).filter(Boolean).join(" / "):"")||scripture?.reference);
       if(slot==="sermon.scripture") {if(reference)source.scripture=reference;if(hasReading&&compactOrder)continue;}
@@ -402,6 +407,7 @@
       const last=source.order[source.order.length-1];
       if (compactOrder && last && last.label===label && last.person===person && content && source.orderSummaryOnly[last.id]===summaryOnly) last.content=[last.content,content].filter(Boolean).join("\n");
       else source.order.push({id:el.id,label,content,person});
+      if(offeringVideoTitle)source.offeringVideoRows.push({id:el.id,label,content,person});
     }
     source.announcements=source.news;
     Object.assign(source,announcementParts(source.news));
@@ -1487,6 +1493,10 @@
     // Older snapshots kept the order row but missed titles on native praise links.
     result.order = result.order.map(row => !row.content && source.linkedPraiseTitles?.[row.id]
       ? {...row, content:source.linkedPraiseTitles[row.id]} : row);
+    if(source.offeringVideoRows?.length&&!result.order.some(row=>row.label==="봉헌찬양")){
+      const prayerIndex=result.order.findIndex(row=>row.label==="봉헌기도");
+      if(prayerIndex>=0)result.order.splice(prayerIndex,0,...clone(source.offeringVideoRows));
+    }
     if(saved.rosters[source.rosterMonth])result.prayers=clone(saved.rosters[source.rosterMonth]);
     return result;
   }

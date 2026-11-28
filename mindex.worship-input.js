@@ -543,7 +543,7 @@ function updateServiceItemField(field, options = {}) {
       item.memo = serializeServiceItemMemo(parsed);
     }
   }
-  if (key === "background_video" || key === "memo_note" || key === "sermon_subtitle" || key === "slide_overrides" || key === "manual_praise_lyrics" || key === "form_hint" || key === "element_type" || key === "component_type" || key === "input_mode" || key === "asset_name" || key === "asset_url" || key === "presenter_role" || key === "auto_advance_at") {
+  if (key === "background_video" || key === "memo_note" || key === "sermon_subtitle" || key === "offering_video_title" || key === "slide_overrides" || key === "manual_praise_lyrics" || key === "form_hint" || key === "element_type" || key === "component_type" || key === "input_mode" || key === "asset_name" || key === "asset_url" || key === "presenter_role" || key === "auto_advance_at") {
     applyServiceItemMetadataField(item, field, service);
   }
   if (key === "label") {
@@ -636,6 +636,9 @@ function applyServiceItemMetadataField(item, field, service) {
   if (key === "input_mode") parsed.inputMode = field.tagName === "SELECT" ? serviceInputModeValue(field.value) : normalizeServiceInputMode(field.value);
   if (key === "memo_note") parsed.note = field.value;
   if (key === "sermon_subtitle") parsed.sermonSubtitle = String(field.value || "").replace(/\s*\n\s*/g, " ").trim();
+  if (key === "offering_video_title" && isChildrenOfferingVideoItem(item, parsed, service)) {
+    parsed.introSlide = normalizeServiceIntroSlide({ ...parsed.introSlide, title: String(field.value || "").trim() });
+  }
   if (key === "background_video") {
     const presentation = { ...(parsed.presentation || {}) };
     presentation.backgroundVideo = field.value;
@@ -1863,6 +1866,44 @@ function syncServiceVersionFormErrors(field) {
 
 const CHILDREN_OFFERING_VIDEO_URL = "https://tdulobbnppmpiqqxbvqy.supabase.co/storage/v1/object/public/mindex-worship-media/services/222e03ec-096e-4530-af33-d952eb23f9b7/35e6f2a3-ec9a-456d-9a28-d648e3f91a03/1792893957703-.mp4";
 const CHILDREN_OFFERING_VIDEO_NAME = "문들아 머리 들어라.mp4";
+const CHILDREN_OFFERING_VIDEO_TITLE = "문들아 머리 들어라";
+
+function isChildrenOfferingVideoItem(item, memo, service) {
+  return worshipAppServiceTypeId(service?.type_id) === "children"
+    && item?._worshipSectionKey === "offering" && serviceMemoElementType(memo) === "video"
+    && (["offering.media", "offering.video"].includes(item._worshipSlotKey)
+      || ["봉헌영상", "어린이부봉헌영상"].includes(compactSearchValue(item.label || "")));
+}
+
+function childrenOfferingVideoIntro(item, memo, service) {
+  if (!isChildrenOfferingVideoItem(item, memo, service) || memo.introSlide?.title
+    || normalizeServiceAsset(memo.asset || item.asset).url !== CHILDREN_OFFERING_VIDEO_URL) return memo.introSlide;
+  return { title: CHILDREN_OFFERING_VIDEO_TITLE, body: memo.introSlide?.body || "" };
+}
+
+function applyChildrenOfferingVideoBulletinTitles(rows, items, service) {
+  if (worshipAppServiceTypeId(service?.type_id) !== "children") return;
+  const byId = new Map(items.map(item => [item.id, item]));
+  for (const row of rows) {
+    const item = byId.get(row.id);
+    if (!item) continue;
+    const memo = parseServiceItemMemo(item.memo);
+    if (!isChildrenOfferingVideoItem(item, memo, service)) continue;
+    const intro = childrenOfferingVideoIntro(item, memo, service);
+    if (intro?.title) row.config = { ...row.config, introSlide: intro };
+  }
+}
+
+function renderChildrenOfferingVideoTitle(item, index, memo, serviceId) {
+  const service = state.services.find(entry => entry.id === serviceId);
+  if (!isChildrenOfferingVideoItem(item, memo, service)) return "";
+  return `<label class="svc-presenter-input-field svc-reference-media-title">
+    <input class="svc-presenter-input-control" type="text" data-service-item-field="offering_video_title"
+      data-service-item-index="${index}" data-service-id="${escapeAttr(serviceId)}"
+      value="${escapeAttr(childrenOfferingVideoIntro(item, memo, service)?.title || "")}"
+      placeholder="봉헌찬양 곡명" aria-label="봉헌찬양 곡명" />
+  </label>`;
+}
 
 function childrenOfferingVideoDisplay(sectionKey, elementType, slotKey, label, asset) {
   if (sectionKey !== "offering" || elementType !== "video") return { label, asset };

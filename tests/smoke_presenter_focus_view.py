@@ -225,10 +225,11 @@ try:
         assert page.evaluate("""()=>{
          const add=document.querySelector('.svc-reference-media-quick-add > summary');
          const save=document.querySelector('.svc-board-subgroup-commit');
-         // Section add and save share the compact text action dimensions.
+         // Section add and save share an icon target and retain accessible names.
          return Math.abs(add.getBoundingClientRect().width-save.getBoundingClientRect().width)<1
-          && getComputedStyle(add).fontSize===getComputedStyle(save).fontSize && getComputedStyle(add).padding===getComputedStyle(save).padding && Math.abs(save.getBoundingClientRect().width-60)<1
-          && !save.querySelector('svg,[data-lucide]') && getComputedStyle(save).padding==='0px 10px'
+          && Math.abs(save.getBoundingClientRect().width-30)<1
+          && add.querySelector('svg[data-lucide="plus"]') && save.querySelector('svg[data-lucide="save"]')
+          && add.getAttribute('aria-label').includes('추가') && save.getAttribute('aria-label')==='저장'
           && Math.abs(add.getBoundingClientRect().height-save.getBoundingClientRect().height)<1;
         }""")
         assert page.locator('.svc-source-panel,.svc-source-text').count()==0

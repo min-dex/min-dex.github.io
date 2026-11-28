@@ -2213,6 +2213,7 @@ function presenterReferenceMediaPendingSlide(item = {}, section = {}, index = 0)
 function buildPresenterSlidesForServiceItem(item, service, index, options = {}) {
   item = serviceItemWithSharedSundayContent(item, service);
   const initialMemo = parseServiceItemMemo(item?.memo);
+  initialMemo.introSlide = childrenOfferingVideoIntro(item, initialMemo, service);
   if (isPublicFixedDoxologyServiceItem(item, initialMemo, service) && !item?._worshipElementTemplateModified) {
     item = { ...item, raw_title: publicFixedDoxologyDisplayText(service) };
   }

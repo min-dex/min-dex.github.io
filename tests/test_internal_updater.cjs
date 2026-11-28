@@ -108,6 +108,21 @@ test('internal acceptance cannot send a real broadcast and retains final platfor
  assert(!workflow.includes('continue-on-error:'));
 });
 
+test('a presenter opened during download blocks installer launch and retains the verified file',async()=>{
+ let live=false,openCount=0,finishDownload,started;
+ const began=new Promise(resolve=>{started=resolve;});
+ const c=createInternalUpdateController({version:'1.0.0',platform:'darwin',arch:'arm64',enabled:()=>true,presenterOpen:()=>live,notify:()=>{},
+  fetchImpl:async()=>({ok:true,text:async()=>JSON.stringify([release()])}),
+  downloadInstaller:async()=>{started();return new Promise(resolve=>{finishDownload=resolve;});},
+  verifyInstaller:async()=>{},markInstaller:async()=>{},discardInstaller:async()=>{},openInstaller:async()=>{openCount++;return '';}});
+ await c.check();
+ const downloading=c.download();await began;live=true;
+ finishDownload('/verified-fixture');assert.equal((await downloading).ok,true);
+ assert.equal(c.snapshot().presenterOpen,true);
+ assert.equal((await c.install()).reason,'presenter-active');assert.equal(openCount,0);
+ live=false;assert.equal((await c.install()).installerOpened,true);assert.equal(openCount,1);
+});
+
 test('download rechecks output and lookup changes at dispatch time',async()=>{
  let live=false,opens=0;
  const c=createInternalUpdateController({version:'1.0.0',platform:'darwin',arch:'arm64',enabled:()=>true,presenterOpen:()=>live,notify:()=>{},fetchImpl:async()=>({ok:true,text:async()=>JSON.stringify([release()])}),downloadInstaller:async()=>{opens++;return '/fixture';},verifyInstaller:async()=>{},discardInstaller:async()=>{}});

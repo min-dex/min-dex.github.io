@@ -5174,6 +5174,13 @@ for the default file name. Legacy default labels and the old -송출용 filename
 are normalized on read. Keep the original video URL, item identity and custom
 file names.
 
+어린이부 봉헌영상의 곡명 입력은 기존 영상 내부 제목을 저장한다. 같은 값으로
+송출의 제목 장과 주보 봉헌찬양 행을 만든다. 제목 장은 영상 바로 앞, 자동 빈
+화면은 영상 뒤에 유지한다. 기존 히즈쇼 원본 URL에만 '문들아 머리 들어라'를
+기본 제목으로 읽고, 직접 입력한 제목·본문과 영상 파일·재생 설정을 우선 보존한다.
+기존 예배는 재저장 없이 이 규칙을 사용한다. 봉헌 선택 버튼은 봉헌찬송·봉헌특송·
+봉헌영상이라는 엘리멘트 이름 그대로 표시한다.
+
 ## 화면 진입·탭 복귀 시 최신 조회 · 2026-10-28
 
 교회력·역대 콘티·찬양·말씀 자료·참고자료·예배 목록은 화면 진입과 열린 페이지
