@@ -926,3 +926,14 @@ sourceSnapshot 보존 계약은 바꾸지 않는다. 정기/저장 알림 갱신
 로컬 합성 회귀는 실제 app adapter의 공통 순서, 변경/삭제 반영, aggregate와
 미저장 초안 불변을 두 엔진에서 검사한다. 이 후보는 1.1.5 동결 이후 변경으로
 별도 배포 및 공개 실제 자료 출력 대조가 필요하다.
+
+### Hydrated Praise catalog identity in bulletin projection
+
+The read-only bulletin adapter passes stored rows unchanged to
+`groupWorshipElements` when `state.singleSongCatalog` is available. The catalog
+converts native `praise_record_id` or legacy song/version references to the app
+identity; the adapter must not add `song_id` beside `praise_record_id`. Without
+a hydrated catalog, its transient display projection moves the native ID into
+`song_id` and clears `praise_record_id`. Stored aggregates remain unchanged.
+The registered worship-link browser regression covers cold catalog, hydrated
+native and hydrated legacy rows, automatic edits/deletions and authored drafts.
