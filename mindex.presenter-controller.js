@@ -1793,7 +1793,7 @@ function presenterReadySlide(service) {
     title,
     marker: "",
     text: `잠시 후\n${serviceName}\n${presenterReadySubjectParticle(serviceName)} 시작됩니다`,
-    videoSrc: chromakey ? PRESENTER_CHROMAKEY_READY_LOOP_VIDEO : "",
+    videoSrc: chromakey ? presenterDefaultWaitingVideoSource(service) : "",
     readyServiceName: serviceName,
     outputContext: presenterServiceUsesChromakey(service) ? "chromakey" : "clean",
     sort: -1,

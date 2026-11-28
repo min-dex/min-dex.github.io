@@ -17,13 +17,20 @@ try:
             page.evaluate("""() => {
                 state.module='calendar';state.calendarLoaded=true;state.calendarYear=2026;
                 state.calendarDetailTab='departments';state.calendarError='';
-                state.calendarData=[{id:'real-row',date:'2026-11-01',note:'원본'}];
+                state.calendarData=[{id:'real-row',date:'2026-11-01',note:'원본'},
+                  {id:'weekday-row',date:'2026-12-25',liturgical:'성탄절',liturgical_color:'흰색',first_reading:'Fixture reading',psalm:'Fixture psalm',second_reading:'Fixture epistle',gospel:'Fixture gospel'}];
                 window.originalRows=JSON.stringify(state.calendarData);window.writes=0;
                 state.client={from(){writes++;throw Error('Unexpected fixture write')}};
                 renderCalendarView();
             }""")
             for tab in ('부서 일과', '성서일과'):
                 page.get_by_role('tab', name=tab, exact=True).click()
+                weekday = page.locator('[data-calendar-date="2026-12-25"]')
+                if tab == '성서일과':
+                    assert 'Fixture gospel' in weekday.inner_text()
+                    assert weekday.locator('[data-cal-field=gospel]').get_attribute('contenteditable') == 'true'
+                else:
+                    assert 'Fixture gospel' not in weekday.inner_text()
                 reference = page.locator('[data-calendar-date="2026-04-05"]')
                 assert reference.count() == 1
                 assert reference.locator('[contenteditable=true], [data-cal-id], input, textarea').count() == 0

@@ -5710,7 +5710,7 @@ function renderCalendarView() {
     const isPast = row.date < today;
     const isUpcomingSunday = row.date === nextSundayDate(today);
 
-    if (isCalendarInlineFeast(row)) {
+    if (isCalendarInlineFeast(row) && !(state.calendarDetailTab === "lectionary" && !row._generatedFeast && CALENDAR_LECTIONARY_FIELDS.some(([field]) => String(row[field] || "").trim()))) {
       tbodyHtml += renderCalendarInlineFeastRow(row, dateLabel, {
         isToday,
         isPast,

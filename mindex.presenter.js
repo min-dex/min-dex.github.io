@@ -29,6 +29,18 @@ const PRESENTER_SONG_NOTE = "♬";
 const PRESENTER_SONG_NOTE_PATTERN = /^[\u2669\u266A\u266B\u266C]\s*/u;
 const PRESENTER_DEFAULT_CHROMAKEY_READY_LOOP_VIDEO = "assets/presenter/chromakey-ready-loop-pingpong.mp4?v=pingpong-20260925-001";
 
+// Seasonal defaults never rewrite an explicitly attached service asset.
+function presenterDefaultWaitingVideoSource(service) {
+  const value = String(service?.date || "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value < "2026-11-29") return PRESENTER_DEFAULT_CHROMAKEY_READY_LOOP_VIDEO;
+  const date = parseLocalDate(value);
+  if (!Number.isFinite(date.getTime()) || toLocalDateStr(date) !== value) return PRESENTER_DEFAULT_CHROMAKEY_READY_LOOP_VIDEO;
+  const year = date.getFullYear();
+  const christmas = (date.getMonth() === 0 && date.getDate() <= 5)
+    || date >= adventStartDate(year + 1);
+  return christmas ? "assets/presenter/christmas-ready-loop-60496e152d48.mp4" : PRESENTER_DEFAULT_CHROMAKEY_READY_LOOP_VIDEO;
+}
+
 function isConfessionPrayerLabel(...values) {
   return values.some((value) => {
     const compact = compactSearchValue(value);
@@ -357,7 +369,7 @@ function presenterDefaultPreparationAsset(service, item = {}, memo = {}) {
     return {
       kind: PRESENTER_ELEMENT_TYPES.VIDEO,
       name: "예배 전 영상",
-      url: PRESENTER_DEFAULT_CHROMAKEY_READY_LOOP_VIDEO,
+      url: presenterDefaultWaitingVideoSource(service),
     };
   }
   return { kind: "", name: "", url: "" };
