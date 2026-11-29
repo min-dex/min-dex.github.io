@@ -1,3 +1,8 @@
+from io import BytesIO
+from math import ceil, floor
+
+from PIL import Image
+
 from smoke_app import launch_chromium, start_local_app_server, sync_playwright
 
 
@@ -20,17 +25,17 @@ def main():
                             scriptureContext:context, referenceBook:'데살로니가전서',
                             referenceRange:'5:16-18', scriptureVerse:16, title:'데살로니가전서 5:16',
                             text:context==='citation-chromakey'?'살전 5:16   항상 기뻐하라':'16   항상 기뻐하라'};
-                          document.body.innerHTML='<div class="presenter-output-root">'+renderPresenterSlideFrame(slide)+'</div>';
+                          document.body.innerHTML='<div class="presenter-output-root '+(context.endsWith('-chromakey')?'':'no-chromakey')+'">'+renderPresenterSlideFrame(slide)+'</div>';
                           await document.fonts.ready;
                           const root=document.querySelector('.presenter-output-root');
                           fitPresenterChromakeyScriptureText(root);
                           const tab=root.querySelector('.presenter-citation-tab');
-                          if(!tab) return {tab:false, reading:!!root.querySelector('.presenter-slide--scripture-reading')};
+                          if(!tab) return {tab:false, reference:root.querySelector('.presenter-scripture-reading-ref')?.textContent};
                           const body=root.querySelector('.presenter-slide-text');
                           const t=tab.getBoundingClientRect(), b=body.getBoundingClientRect(), css=getComputedStyle(tab);
                           return {tab:true,label:tab.textContent,text:body.textContent,
                             font:parseFloat(css.fontSize),weight:css.fontWeight,clip:css.clipPath,
-                            radius:parseFloat(getComputedStyle(tab.querySelector('.presenter-tab-curve')).rx),
+                            radius:css.borderTopRightRadius, right:t.right, top:t.top,
                             fits:tab.scrollWidth<=tab.clientWidth+1 && t.right<=innerWidth+1,
                             overlap:t.bottom>b.top+1};
                         }''', context)
@@ -39,12 +44,17 @@ def main():
                             assert result['text'] == '항상 기뻐하라', result
                             assert result['fits'] and not result['overlap'], result
                             assert result['weight'] == '700' and result['clip'] == 'none', result
-                            assert abs(result['radius'] / result['font'] - 28 / 50) < .01, result
+                            assert result['radius'] == '0px', result
+                            crop = Image.open(BytesIO(page.screenshot())).convert('RGB')
+                            top = ceil(result['top']) + 1
+                            inside = floor(result['right']) - 2
+                            outside = ceil(result['right']) + 1
+                            assert crop.getpixel((inside, top)) == (255, 255, 255), result
+                            assert crop.getpixel((outside, top)) == (0, 255, 0), result
                             if width == 1920:
                                 assert abs(result['font'] - 50) < .1, result
-                                page.screenshot(path=f'/tmp/scripture-tab-{engine}-{context}.png')
                         else:
-                            assert not result['tab'] and result['reading'], result
+                            assert not result['tab'] and result['reference'] == '데살로니가전서 5:16', result
                 print('PASS', engine, 'citation/sermon tabs, geometry, type and fullscreen preservation')
                 browser.close()
     finally:

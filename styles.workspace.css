@@ -4089,7 +4089,7 @@ body:not(.presenter-output-body) .svc-volume-control input.svc-music-volume:focu
   --svc-thumb-ring-space: 4px;
   width: 100%;
   min-width: 0;
-  grid-template-columns: repeat(var(--svc-thumb-columns, 3), minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--svc-thumb-min, 220px)), 1fr));
   gap: 10px;
   max-width: 100%;
   overflow-x: auto;
@@ -5773,7 +5773,7 @@ body[data-module="praise"] .praise-forms-panel .version-compare-column {
 #servicePresenterControls[data-focus-view="true"] .svc-slide-board {
   --svc-thumb-ring-space: 4px;
   --svc-focus-thumb-gap: 10px;
-  --svc-focus-thumb-width: calc((100% + var(--svc-focus-thumb-gap)) / var(--svc-thumb-columns, 3) - var(--svc-focus-thumb-gap));
+  --svc-focus-thumb-width: min(100%, var(--svc-thumb-min, 220px));
   display: flex;
   flex-wrap: nowrap;
   align-items: flex-start;

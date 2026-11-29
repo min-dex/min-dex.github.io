@@ -133,8 +133,8 @@ try:
          if(!(b.left>a.right || b.top>a.bottom))throw Error('same-color blocks joined');
        }
        const grid=document.getElementById('blocks');
-       for (const cols of [1, 2, 3]) {
-         grid.style.setProperty('--svc-thumb-columns', cols);
+       for (const [minWidth, cols] of [[grid.clientWidth, 1], [grid.clientWidth / 2 - 5, 2], [grid.clientWidth / 3 - 7, 3]]) {
+         grid.style.setProperty('--svc-thumb-min', minWidth + 'px');
          const origin=grid.getBoundingClientRect();
          const thumbs=[...grid.querySelectorAll('.svc-slide-thumb-wrap')].map(node=>node.getBoundingClientRect());
          const first=thumbs.slice(0, cols);
@@ -147,7 +147,7 @@ try:
            }
          }
        }
-       grid.style.removeProperty('--svc-thumb-columns');
+       grid.style.removeProperty('--svc-thumb-min');
        for(const meta of grid.querySelectorAll('.svc-slide-thumb-meta')) {
          const number=meta.querySelector('.svc-slide-thumb-no'), badge=meta.querySelector('.svc-slide-form-badge');
          const nr=number.getBoundingClientRect(), mr=meta.getBoundingClientRect();

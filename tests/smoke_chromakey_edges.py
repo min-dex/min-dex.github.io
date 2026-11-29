@@ -20,26 +20,33 @@ def main():
                         page.wait_for_function("typeof renderPresenterCitationTabSlide === 'function' && typeof state !== 'undefined'")
                         rects = page.evaluate('''async () => {
                             const scripture = {type:'scripture', scriptureContext:'citation-chromakey', referenceBook:'요한복음', referenceRange:'3:16', scriptureVerse:16, text:'요 3:16   하나님이 세상을 이처럼 사랑하사'};
-                            document.body.innerHTML = '<div class="presenter-output-root"><div class="presenter-slide presenter-slide--scripture">' + renderPresenterCitationTabSlide(scripture) + '<div class="presenter-citation-tab presenter-assignee-tab">'+presenterTabBackground(true)+'담당자</div></div></div>';
+                            const readingTitle = presenterScriptureReadingTitleSlide(
+                                {id:'reading', assignee:'봉독자'}, {sectionKey:'scripture_reading'}, 0, '로마서 8:12–17');
+                            const address = renderPresenterCitationTabSlide(scripture);
+                            const reader = renderPresenterReadingAssigneeTab(readingTitle);
+                            document.body.innerHTML = '<div class="presenter-output-root"><div class="presenter-slide presenter-slide--scripture">' + address + reader + '</div></div>';
                             await document.fonts.ready;
-                            const tabs=[...document.querySelectorAll('.presenter-citation-tab')];
-                            const ids=[...document.querySelectorAll('filter')].map(f=>f.id);
-                            if(new Set(ids).size!==ids.length)throw Error('duplicate filter ids');
-                            return tabs.map(tab=>{const r=tab.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,radius:parseFloat(getComputedStyle(tab.querySelector('.presenter-tab-curve')).rx)}});
+                            return [...document.querySelectorAll('.presenter-citation-tab')].map(tab=>{
+                                const bounds=tab.getBoundingClientRect(), style=getComputedStyle(tab);
+                                return {left:bounds.left, right:bounds.right, top:bounds.top, text:tab.textContent,
+                                    radius:[style.borderTopLeftRadius, style.borderTopRightRadius]};
+                            });
                         }''')
+                        assert [tab['text'] for tab in rects] == ['요한복음 3:16', '봉독자'], rects
                         image = Image.open(BytesIO(page.screenshot())).convert('RGB')
                         for index, rect in enumerate(rects):
-                            x = rect['x'] + (rect['width'] - rect['radius'] if index == 0 else 0)
-                            x, y, radius = round(x*dpr), round(rect['y']*dpr), round(rect['radius']*dpr)
-                            colors = set(image.crop((x, y, x+radius, y+radius)).getdata())
-                            assert colors == {(255, 255, 255), (0, 255, 0)}, (engine, width, dpr, index, colors)
-                        fullscreen_hidden = page.evaluate('''() => {
-                            document.querySelector('.presenter-output-root').classList.add('no-chromakey');
-                            return [...document.querySelectorAll('.presenter-tab-background')].every(el=>getComputedStyle(el).display==='none');
-                        }''')
-                        assert fullscreen_hidden
+                            assert rect['radius'] == ['0px', '0px'], rect
+                            edge = round(rect['right' if index == 0 else 'left'] * dpr)
+                            top = round(rect['top'] * dpr)
+                            size = round(8 * dpr)
+                            # The entire former rounded corner is white on the inside.
+                            inside = (edge - size - 1, edge - 1) if index == 0 else (edge + 1, edge + size + 1)
+                            outside = (edge + 1, edge + size + 1) if index == 0 else (edge - size - 1, edge - 1)
+                            for span, expected in [(inside, (255, 255, 255)), (outside, (0, 255, 0))]:
+                                colors = set(image.crop((span[0], top + 1, span[1], top + size)).getdata())
+                                assert colors == {expected}, (engine, width, dpr, index, colors)
                         page.close()
-                    print('PASS', engine, '720p/1080p/4K/Retina: both rounded corners contain only white and chromakey green; fullscreen unchanged')
+                    print('PASS', engine, '720p/1080p/4K/Retina: white square corners and green outside both tabs')
                 finally:
                     browser.close()
     finally:

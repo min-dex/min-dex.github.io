@@ -420,7 +420,7 @@ Small visual polish that does not alter behavior does not need an entry.
 
 - 인용 구절은 크로마키와 풀스크린 모두 성경 책 전체 이름을 표시한다 (2026-09-12 수정).
   크로마키 인용 구절은 흰색 탭에 출처, 전체 폭 남색 바에 본문만 표시한다.
-  흰색 탭 너비는 출처 텍스트와 좌우 여백 및 오른쪽 사선 길이에 맞춘다.
+  흰색 주소 탭은 출처와 좌우 여백에 맞춰 너비를 잡고 모서리를 직각으로 그려 초록색 경계가 번지지 않게 한다.
   풀스크린과 성경봉독 레이아웃은 변경하지 않는다.
   섬네일과 실제 송출은 동일한 규칙을 사용하며 저장된 말씀 입력값은 변경하지 않는다.
 
@@ -580,9 +580,9 @@ Small visual polish that does not alter behavior does not need an entry.
 - The scripture-reading opening title keeps its reference in the navy lower
   bar. When the reading item has an explicitly entered assignee, show that name
   in a separate white tab attached to the bar's top-right edge, mirroring the
-  left scripture-address tab. Empty assignees produce no tab. Do not infer the
-  reader from the preacher or praise leader. Verse-body slides and sermon/citation
-  address tabs retain their existing layout (2026-09-23).
+  left scripture-address tab. Both white tabs have square corners to prevent color
+  spill at the chromakey edge. Empty assignees produce no tab. Do not infer the
+  reader from the preacher or praise leader. Verse-body slides keep their layout.
 
 - `성경봉독` and `설교 본문` are separate visible service elements in chromakey
   services, but their scripture references may be shared when one side is
@@ -1113,8 +1113,8 @@ Small visual polish that does not alter behavior does not need an entry.
 
 
 ### 컨트롤러 슬라이드 보기 배율 · 1.0.8
-- 일반 보드에서 배율 작게·기본·크게는 각각 4·3·2열에 대응한다. 열은 가용 너비를 균등하게 나눈다. 썸네일 간격은 10px, 순서 사이 간격은 15px이며 슬라이드는 16:9를 유지한다. 짧은 마지막 줄도 같은 열 너비를 쓴다.
-- 발표자 보기의 가로 목록은 같은 단계의 열 수만큼 현재 폭에 표시하고 10px 간격과 가로 스크롤을 유지한다.
+- 일반 보드에서 배율 작게·기본·크게는 각각 160·220·310px을 기준으로 가용 너비에 맞춰 열 수를 자동으로 정한다. 넓은 보드에서는 4열을 넘을 수 있고, 한 장 너비보다 좁으면 한 열로 줄인다. 열은 가용 너비를 균등하게 나눈다. 썸네일 간격은 10px, 순서 사이 간격은 15px이며 슬라이드는 16:9를 유지한다. 짧은 마지막 줄도 같은 열 너비를 쓴다.
+- 발표자 보기의 가로 목록은 같은 단계의 너비를 사용하고 10px 간격과 가로 스크롤을 유지한다.
 - 기기별 기존 100%는 기본, 130·150·160·200%는 크게로 이어받는다. 새 작게 값은 별도 토큰으로 저장한다.
 - 배율은 슬라이드/발표자 보기 옆, 실시간 말씀은 버튼바 오른쪽에 둔다. 버튼 그룹 간격은 10px, 기본 컨트롤 높이는 35px이다. 공용 음악 선택 버튼은 BGM으로 표시하고 예배 순서에 연결된 음원 이름은 유지한다.
 - 버튼바 배치는 한 규칙만 사용한다. 보기·배율·순서 도구, 주보·BGM·도움말, 실시간 말씀 순으로 두고, 좁은 폭에서는 이 그룹 순서를 유지한 채 줄바꿈한다. 개별 버튼이 화면 밖으로 밀리거나 그룹 내부 순서가 뒤바뀌지 않아야 한다.

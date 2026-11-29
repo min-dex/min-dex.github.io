@@ -2178,9 +2178,9 @@ function toggleTheme() {
 
 // Keep the existing device storage tokens so the preference survives upgrades.
 const PRESENTER_THUMB_LEVELS = {
-  "0": { label: "작게", saved: "0.75" },
-  "1": { label: "기본", saved: "1" },
-  "2": { label: "크게", saved: "1.5" },
+  "0": { label: "작게", saved: "0.75", minWidth: 160 },
+  "1": { label: "기본", saved: "1", minWidth: 220 },
+  "2": { label: "크게", saved: "1.5", minWidth: 310 },
 };
 
 function readPresenterThumbLevel() {
@@ -2192,7 +2192,7 @@ function readPresenterThumbLevel() {
 
 function applyPresenterThumbLevel(level) {
   const value = Object.hasOwn(PRESENTER_THUMB_LEVELS, level) ? level : "1";
-  document.documentElement.style.setProperty("--svc-thumb-columns", String(4 - Number(value)));
+  document.documentElement.style.setProperty("--svc-thumb-min", `${PRESENTER_THUMB_LEVELS[value].minWidth}px`);
   document.documentElement.dataset.thumbLevel = value;
   return value;
 }

@@ -830,7 +830,6 @@
   line-height: 1;
   text-align: left;
   letter-spacing: 0;
-  border-radius: 0 calc(28 * var(--presenter-stage-unit)) 0 0;
 }
 .presenter-slide--citation-tab > .presenter-slide-text {
   white-space: pre-wrap;
@@ -839,39 +838,11 @@
   left: auto;
   right: 0;
   max-width: 50%;
-  border-radius: calc(28 * var(--presenter-stage-unit)) 0 0 0;
   font-family: var(--presenter-font-family);
   text-align: right;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-/* Inline vector edges snap at output resolution; text remains antialiased. */
-.presenter-tab-background { display: none; }
-.presenter-output-root:not(.no-chromakey) .presenter-citation-tab {
-  border-radius: 0;
-  background: transparent;
-  isolation: isolate;
-}
-.presenter-output-root:not(.no-chromakey) .presenter-tab-background {
-  display: block;
-  position: absolute;
-  left: 0;
-  bottom: 0;
-  width: 100%;
-  height: 100%;
-  z-index: -1;
-  pointer-events: none;
-  fill: #fff;
-  shape-rendering: crispEdges;
-}
-.presenter-assignee-tab .presenter-tab-background {
-  left: auto;
-  right: 0;
-}
-.presenter-tab-background .presenter-tab-curve {
-  rx: calc(28 * var(--presenter-stage-unit));
-  ry: calc(28 * var(--presenter-stage-unit));
 }
 .presenter-song-note,
 .presenter-slide-text .presenter-song-note {
@@ -1872,7 +1843,6 @@ span.presenter-announcement-paren,
 .presenter-output-root.is-emergency-mode .presenter-citation-tab {
   color: #fff; background: transparent; border-radius: 0; box-shadow: none;
 }
-.presenter-output-root.is-emergency-mode .presenter-tab-background { display: none; }
 
 /* White service blank and black praise blank are separate union frames. */
 .presenter-output-root.no-chromakey .presenter-slide--union-service-blank { background: #fff; }

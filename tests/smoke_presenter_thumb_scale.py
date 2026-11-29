@@ -18,7 +18,7 @@ def main():
                   const check=(v,m)=>{if(!v)throw Error(m)};
                   const host=document.createElement('div'); host.id='scale-host';
                   const slide={layout:'blank',type:'blank'};
-                  const slides=Array.from({length:5},(_,index)=>renderPresenterSlideThumb(slide,index,-1,'fixture')).join('');
+                  const slides=Array.from({length:12},(_,index)=>renderPresenterSlideThumb(slide,index,-1,'fixture')).join('');
                   host.innerHTML=renderPresenterThumbLevelControl()+'<div class="svc-board-grid" id="g">'+slides+'</div>';
                   document.body.append(host); bindDetailInteractionRoot(host);
                   const input=document.createElement('input');input.value='미저장 입력';host.append(input);input.focus();input.setSelectionRange(1,3);
@@ -40,23 +40,26 @@ def main():
                   focus.innerHTML='<div class="svc-slide-board">'+slides+'</div>';host.append(focus);
                   const strip=focus.firstElementChild;
                   const rects=root=>[...root.querySelectorAll('.svc-slide-thumb-wrap')].map(node=>node.getBoundingClientRect());
-                  for(const width of [900, 460, 220]) {
+                  for(const width of [1440, 900, 460, 140]) {
                     board.style.width=strip.style.width=width+'px';
-                    for(const [level, columns] of [[0,4],[1,3],[2,2]]) {
+                    for(const [level, minWidth] of [[0,160],[1,220],[2,310]]) {
+                      const columns = Math.max(1, Math.floor((width + 10) / (minWidth + 10)));
                       buttons[level].click();
                       check(document.documentElement.dataset.thumbLevel===String(level),'selected level');
                       for(const [surface,gap] of [[board,10],[strip,10]]) {
                         const thumbs=rects(surface), first=thumbs.slice(0,columns);
                         const frame=surface.querySelector('.svc-slide-thumb-frame').getBoundingClientRect();
                         check(Math.abs(frame.width/frame.height-16/9)<0.02,'thumbnail aspect ratio');
-                        check(Math.abs(first.at(-1).right-surface.getBoundingClientRect().right)<1,'row fills width');
                         check(thumbs.every(t=>Math.abs(t.width-first[0].width)<1),'equal slide widths');
                         check(first.slice(1).every((t,i)=>Math.abs(t.left-first[i].right-gap)<1),'fixed gap');
                         if(surface===board) {
-                          check(thumbs[columns].top>first[0].top,'wrap at selected column count');
+                          check(Math.abs(first.at(-1).right-surface.getBoundingClientRect().right)<1,'row fills width');
+                          check(first.every(t=>Math.abs(t.top-first[0].top)<1),'expected thumbnails in first row');
+                          check(thumbs[columns].top>first[0].top,'wrap at responsive column count');
                           check(Math.abs(thumbs.at(-1).left-first[(thumbs.length-1)%columns].left)<1,'last row stays aligned');
                           check(surface.scrollWidth<=surface.clientWidth,'board overflows');
                         } else {
+                          check(Math.abs(first[0].width-Math.min(width,minWidth))<1,'filmstrip uses the selected thumbnail size');
                           check(thumbs.every(t=>Math.abs(t.top-first[0].top)<1),'filmstrip stays on one row');
                           check(surface.scrollWidth>surface.clientWidth,'filmstrip remains scrollable');
                         }
@@ -108,7 +111,7 @@ def main():
                     check(input.getBoundingClientRect().right<=live.right+1,'scripture input overflows');
                   }
                   return 'PASS';
-                }'''), 'controls, equal columns, fixed gaps, persistence', flush=True)
+                }'''), 'controls, responsive columns, fixed gaps, persistence', flush=True)
                 page.evaluate("setPresenterThumbLevel('0')")
                 # A fresh controller load restores it; the output window never applies it.
                 page.evaluate("MINDEX_SERVER_STORAGE.flush()")
@@ -122,8 +125,8 @@ def main():
                 out.goto(url + '?output=presenter', wait_until='domcontentloaded')
                 out.wait_for_function("typeof renderPresenterOutput === 'function'")
                 out.wait_for_timeout(300)
-                assert out.evaluate("document.documentElement.dataset.thumbLevel || ''") == '', 'output window must not get the controller columns'
-                assert out.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--svc-thumb-columns').trim()") == '', 'output columns var'
+                assert out.evaluate("document.documentElement.dataset.thumbLevel || ''") == '', 'output window must not get the controller scale'
+                assert out.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--svc-thumb-min').trim()") == '', 'output thumbnail width var'
                 print(engine, 'PASS restore on reload, output window untouched', flush=True)
                 browser.close()
     finally:
