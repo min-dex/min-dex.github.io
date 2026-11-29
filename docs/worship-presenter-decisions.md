@@ -5663,7 +5663,7 @@ priority. This shortcut does not publish slides or request a database rollback.
 
 When delayed scripture expands the board, restore the visible slide by its stable identity, mounting its deferred section before measuring its position. Manual scrolling before the refresh selects the visible anchor independently of the outline selection.
 
-When deferred thumbnails replace an estimated section above the visible board, preserve the following content’s viewport position. This also applies to a first outline click after the full scripture slide count is already available.
+When deferred thumbnails replace an estimated section above the visible board, preserve the following content’s viewport position. After a rapid scroll, recheck newly exposed sections as estimates are replaced and hydrate visible thumbnails before returning from the scroll handler. This also applies to a first outline click after the full scripture slide count is already available.
 
 ## Video transport placement ·2026-11-03
 

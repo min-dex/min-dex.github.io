@@ -107,19 +107,23 @@ function mountDeferredPresenterBoardSections(root, serviceId, slides) {
 
 function hydrateVisibleDeferredPresenterBoardSections(root, serviceId, slides, viewport = refs.detailPane) {
   if (!root?.isConnected || !viewport?.isConnected) return 0;
-  const viewportRect = viewport.getBoundingClientRect();
-  const padding = 180;
-  const candidates = [...root.querySelectorAll("[data-presenter-deferred-board-section]")]
-    .filter((section) => {
+  let padding = 180, hydratedCount = 0, batch = 0;
+  do {
+    const viewportRect = viewport.getBoundingClientRect();
+    const candidates = [...root.querySelectorAll("[data-presenter-deferred-board-section]")].filter(section => {
       const rect = section.getBoundingClientRect();
       return rect.bottom > viewportRect.top - padding && rect.top < viewportRect.bottom + padding
         && (root.dataset.focusView !== "true" || (rect.right > viewportRect.left - padding && rect.left < viewportRect.right + padding));
-    })
-    .slice(0, 3);
-  candidates.forEach((section) => {
-    hydrateDeferredPresenterBoardSection(root, serviceId, slides, Number(section.dataset.presenterBoardGroupIndex));
-  });
-  return candidates.length;
+    }).slice(0, 3);
+    batch = 0;
+    for (const section of candidates) {
+      if (hydrateDeferredPresenterBoardSection(root, serviceId, slides, Number(section.dataset.presenterBoardGroupIndex))) batch++;
+    }
+    hydratedCount += batch;
+    // Replacing estimates can reveal more sections. Stop prefetching after the first pass.
+    padding = 0;
+  } while (batch);
+  return hydratedCount;
 }
 
 function hydrateDeferredPresenterBoardSection(root, serviceId, slides, groupIndex) {
