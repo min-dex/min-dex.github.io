@@ -722,7 +722,8 @@ function renderPresenterSongPosition(slide, options = {}) {
   if (position.index < 0 || position.labels.every(label => canonicalServiceFormToken(label) === "L")) return heading;
   const current = canonicalServiceFormToken(position.labels[position.index]);
   if (!current || current === "L") return heading;
-  return heading + `<div class="presenter-lyric-song-steps" aria-label="현재 송폼"><span aria-current="step">${escapeHtml(current)}</span></div>`;
+  const display = current === "T" ? "Title" : current === "VL" ? "Last Verse" : songFormPresetDisplayLabel(current);
+  return heading + `<div class="presenter-lyric-song-steps" aria-label="현재 송폼"><span aria-current="step">${escapeHtml(display)}</span></div>`;
 }
 
 function presenterControlBoardKey(service, slides = [], active = false, chromakey = true) {

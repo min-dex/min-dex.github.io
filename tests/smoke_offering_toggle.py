@@ -1,5 +1,8 @@
-from urllib.parse import urlsplit
 """Instance-only offering toggle, persistence, projection and restore."""
+
+import os
+from urllib.parse import urlsplit
+os.environ['MINDEX_SMOKE_OFFLINE'] = '1'
 
 from smoke_app import launch_chromium, start_local_app_server, sync_playwright
 from smoke_app import prepare_server_state_fixture
@@ -114,6 +117,86 @@ def run(browser, url):
     page.get_by_role('button', name='봉헌찬송', exact=True).click()
     page.wait_for_function("!state.saving && getServiceItems(state.selectedServiceId).some(x => x.label === '봉헌찬송')")
     print('PASS actual delegated button click', flush=True)
+    page.evaluate("""() => {
+      const id = 'children-video-test';
+      const service = {id, type_id:'children', date:'2026-12-06'};
+      const item = {id:'video-slot', service_id:id, label:'봉헌영상', _worshipSectionKey:'offering',
+        _worshipSlotKey:'offering.video', _worshipElementTemplateModified:true,
+        memo:serializeServiceItemMemo({elementType:'video',inputMode:'asset',note:'보존할 메모'})};
+      state.services=[service];
+      state.selectedServiceId=id;
+      state.serviceItems={[id]:[item]};
+      state.dirty.service=false;
+      const makeRow = (name, url, extra = {}) => ({
+        asset:{kind:'video', name:name+'.mp4', url},
+        source_ref:{slotKey:'offering.video'},
+        config:{introSlide:{title:name}},
+        mindex_worship_sections:{section_key:'offering',service:{service_date:'2026-11-29'}},
+        ...extra,
+      });
+      const filters = {};
+      const query = {
+        select:()=>query,
+        eq:(key,value)=>{filters[key]=value;return query},
+        order:()=>query,
+        range:async(from,to)=>{
+          if(from!==0 || to!==99 || filters.element_type!=='video' ||
+            filters['mindex_worship_sections.section_key']!=='offering' ||
+            JSON.stringify(filters['mindex_worship_sections.service.service_type_id'])!=='"children"') throw Error('video query lost its scope');
+          return {data:[makeRow('감사 노래','/fixture-1.mp4'),
+            makeRow('기쁨 노래','/fixture-2.mp4'),
+            makeRow('감사 숨김','/fixture-3.mp4',{content_state:{status:'suppressed'}}),
+            makeRow('',CHILDREN_OFFERING_VIDEO_URL,{asset:{kind:'video',name:'-.mp4',url:CHILDREN_OFFERING_VIDEO_URL}})]};
+        }
+      };
+      state.client={from:table=>{if(table!=='mindex_worship_elements')throw Error('wrong table');return query}};
+      bindDetailInteractionRoot(refs.detailPane);
+      refs.detailPane.innerHTML=renderPresenterServiceAssetInput(item,0,parseServiceItemMemo(item.memo));
+    }""")
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    page.evaluate(r"""() => {
+      window.videoPickerEvents = [];
+      for (const type of ['keydown','click','submit']) {
+        window.addEventListener(type, event => {
+          if (event.target.closest('[data-offering-video-search]')) {
+            videoPickerEvents.push([event.type, event.key, event.defaultPrevented]);
+          }
+        });
+      }
+    }""")
+    search = page.get_by_role('searchbox', name='DB: 영상')
+    search.fill('히즈쇼')
+    search.press('Enter')
+    expected = page.get_by_role('button', name='문들아 머리 들어라 2026-11-29')
+    try:
+        expected.wait_for(timeout=3000)
+    except Exception as error:
+        raise AssertionError((page.locator('[data-offering-video-search]').aria_snapshot(), page.evaluate('videoPickerEvents'), errors)) from error
+    search.fill('감사')
+    search.press('Enter')
+    result = page.get_by_role('button', name='감사 노래 2026-11-29')
+    result.wait_for()
+    assert page.locator('[data-offering-video-choice]:visible').count() == 1
+    result.click()
+    assert page.get_by_role('textbox', name='봉헌찬양 곡명').input_value() == '감사 노래'
+    summary = page.evaluate("""() => {
+      const service = state.services[0], item = getServiceItems(service.id)[0];
+      const memo = parseServiceItemMemo(item.memo);
+      const rows = buildWorshipPersistenceRows(service,[item],{},{},{elementTypedStateColumns:{inputMode:true,contentState:true}});
+      const reloaded = groupWorshipElements(rows.sections,rows.elements)[service.id][0];
+      const slides = withPresenterElementTrailingBlanks(buildPresenterSlidesForServiceItem(reloaded,service,0,{allowHydration:false}),service);
+      const source = MindexBulletin.resolveSource({
+        service:{id:service.id,service_type_id:'children',service_date:service.date},
+        sections:rows.sections, elements:rows.elements,
+      });
+      return {types:slides.map(s=>s.type), title:slides[0].title, url:slides[1].videoSrc,
+        note:memo.note, bulletin:source.order.map(row=>[row.label,row.content])};
+    }""")
+    assert summary == {'types':['title-content','video','blank'], 'title':'감사 노래',
+                       'url':'/fixture-1.mp4', 'note':'보존할 메모', 'bulletin':[['봉헌찬양','감사 노래']]}, summary
+    print('PASS DB video search and selection, saved title/video/blank, bulletin title, no implicit write', flush=True)
+
     context.close()
 
 

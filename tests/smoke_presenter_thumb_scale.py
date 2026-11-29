@@ -40,10 +40,11 @@ def main():
                   focus.innerHTML='<div class="svc-slide-board">'+slides+'</div>';host.append(focus);
                   const strip=focus.firstElementChild;
                   const rects=root=>[...root.querySelectorAll('.svc-slide-thumb-wrap')].map(node=>node.getBoundingClientRect());
-                  for(const width of [1440, 900, 460, 140]) {
+                  for(const width of [1440, 900, 522, 460, 380, 140]) {
                     board.style.width=strip.style.width=width+'px';
                     for(const [level, minWidth] of [[0,160],[1,220],[2,310]]) {
                       const columns = Math.max(1, Math.floor((width + 10) / (minWidth + 10)));
+                      const singleCap = [Infinity, 295, 400][level];
                       buttons[level].click();
                       check(document.documentElement.dataset.thumbLevel===String(level),'selected level');
                       for(const [surface,gap] of [[board,10],[strip,10]]) {
@@ -53,7 +54,8 @@ def main():
                         check(thumbs.every(t=>Math.abs(t.width-first[0].width)<1),'equal slide widths');
                         check(first.slice(1).every((t,i)=>Math.abs(t.left-first[i].right-gap)<1),'fixed gap');
                         if(surface===board) {
-                          check(Math.abs(first.at(-1).right-surface.getBoundingClientRect().right)<1,'row fills width');
+                          if(columns>1) check(Math.abs(first.at(-1).right-surface.getBoundingClientRect().right)<1,'row fills width');
+                          else check(Math.abs(first[0].width-Math.min(width,singleCap))<1,'single thumbnail respects size')
                           check(first.every(t=>Math.abs(t.top-first[0].top)<1),'expected thumbnails in first row');
                           check(thumbs[columns].top>first[0].top,'wrap at responsive column count');
                           check(Math.abs(thumbs.at(-1).left-first[(thumbs.length-1)%columns].left)<1,'last row stays aligned');

@@ -4,9 +4,9 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Mindex</title>
-    <link rel="icon" type="image/png" sizes="32x32" href="./assets/favicon-dawn.png?v=108" />
-    <link rel="shortcut icon" href="./assets/favicon-dawn.ico" />
-    <link rel="apple-touch-icon" sizes="180x180" href="./assets/apple-touch-icon-dawn.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="./assets/mindex-christmas-32.png" />
+    <link rel="shortcut icon" href="./assets/mindex-christmas.ico" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./assets/mindex-christmas-180.png" />
     <link rel="manifest" href="./manifest.webmanifest?v=dawn1" />
     <meta name="theme-color" content="#191b17" />
     <meta name="mobile-web-app-capable" content="yes" />
@@ -49,11 +49,7 @@
         visibility: visible;
         transition: none;
       }
-      .mindex-boot-cross { width: 45px; height: 55px; color: #ff8bc2; }
-      html[data-theme="light"] .mindex-boot-cross { color: #b8467d; }
-      html[data-christmas] #mindex-dawn stop:first-child { stop-color: #14664b; }
-      html[data-christmas] #mindex-dawn stop:nth-child(2) { stop-color: #d84c55; }
-      html[data-christmas] #mindex-dawn stop:last-child { stop-color: #f4c966; }
+      .mindex-boot-cross { width: 55px; height: 55px; }
       .mindex-boot-wordmark {
         padding-left: 5px;
         font: 700 22px/1 system-ui, sans-serif;
@@ -138,10 +134,7 @@
   </head>
   <body class="ui-booting">
     <div id="bootStatus" class="mindex-boot" role="status" aria-label="Mindex 시작 중">
-      <svg class="mindex-boot-cross" viewBox="128 104 256 304" fill="url(#mindex-dawn)" aria-hidden="true">
-        <defs><linearGradient id="mindex-dawn" x1="0" y1="1" x2="1" y2="0"><stop stop-color="#0068aa"/><stop offset=".5" stop-color="#a27fc9"/><stop offset="1" stop-color="#ff8bc2"/></linearGradient></defs>
-        <path d="M224 104h64v80h96v64h-96v160h-64V248h-96v-64h96z" />
-      </svg>
+      <img class="mindex-boot-cross" src="./assets/mindex-christmas.svg" alt="" aria-hidden="true" />
       <span class="mindex-boot-wordmark" aria-hidden="true">MINDEX</span>
       <div class="mindex-boot-feedback">
         <div class="mindex-boot-loading mindex-loading-row"><span class="mindex-boot-spinner mindex-loading-spinner" aria-hidden="true"></span><span id="bootStage">시작 준비 중…</span></div>
@@ -272,9 +265,9 @@
     </script>
     <script>
       (() => {
-        const fallbackVersion = "20261129-christmas-120";
+        const fallbackVersion = "20261129-christmas-121";
         globalThis.MINDEX_SINGLE_SONG_BOOTSTRAP_READY = true;
-        const compiledAppVersion = "20261129-christmas-120";
+        const compiledAppVersion = "20261129-christmas-121";
         const modules = [
           "mindex.presenter-lifetime.js", "mindex.icons.js", "mindex.hymn-structure.js", "vendor/supabase-js.min.js",
           "mindex.catalog-cache.js", "mindex.single-song.js", "mindex.praise-selection.js", "mindex.praise-storage.js", "mindex.constants.js", "mindex.inline-text.js", "mindex.design-tokens.js", "mindex.worship-model.js",

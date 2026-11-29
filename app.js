@@ -8708,6 +8708,7 @@ function handleDetailClick(event) {
     return;
   }
   if (event.target.closest("button:disabled")) return;
+  if (handleOfferingVideoChoice(event)) return;
   if (event.target.closest("[data-calendar-retry]")) {
     void loadCalendarData({ refresh: true, silent: true });
     renderCalendarView();
@@ -9206,6 +9207,7 @@ function isPresenterPreparationInputEvent(event) {
 
 function handleDetailKeydown(event) {
   if (event.isComposing || event.keyCode === 229) return;
+  if (event.key === "Enter" && event.target.matches('[data-offering-video-search] input') && handleOfferingVideoSearch(event)) return;
   if (event.target.closest(".bulletin-workbench")) return;
   const leaderInput = event.target.closest("[data-setlist-leader-input]");
   if (leaderInput) {
@@ -9615,6 +9617,7 @@ function handlePresenterPreparationPaste(event) {
 }
 
 function handleDetailSubmit(event) {
+  if (handleOfferingVideoSearch(event)) return;
   const authForm = event.target.closest("[data-auth-form]");
   if (!authForm) return;
   event.preventDefault();
@@ -27727,6 +27730,10 @@ function serviceItemDisplayText(item) {
   const linkedSong = serviceItemLinkedSong(item);
   if (linkedSong) return songServiceOptionLabel(linkedSong) || cleanSongTitleForSave(linkedSong) || linkedSong.title || "";
   const memo = parseServiceItemMemo(item?.memo);
+  if (isChildrenOfferingVideoItem(item, memo, service)) {
+    const title = childrenOfferingVideoIntro(item, memo, service)?.title;
+    if (title) return title;
+  }
   if (serviceMemoElementType(memo) === "title_person") {
     const { title, assignee, rawTitleAssignee } = serviceTitlePersonEffectiveParts(item, memo, service);
     if (rawTitleAssignee) {
@@ -29409,6 +29416,7 @@ function renderPresenterServiceAssetInput(item, index, memo, options = {}) {
   const unknownKind = reference && asset.url && !detected && !asset.original;
   return `
     <div class="svc-reference-media-input${commonLayout ? ` svc-reference-media-input--asset svc-reference-media-input--${escapeAttr(kind)}` : ""}">
+      ${renderChildrenOfferingVideoPicker(item, memo, serviceId)}
       ${renderChildrenOfferingVideoTitle(item, index, memo, serviceId)}
       ${kind === "video" ? renderPresenterInputVideoControls(asset, [serviceId,item.id||index]) : ""}
       ${reference ? renderPresenterMediaPlacementInput(item, serviceId) : ""}

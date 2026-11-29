@@ -33,7 +33,7 @@ try:
       const host=document.createElement('div');host.innerHTML=renderPresenterSlideFrame(s,{noChromakey:true});
       check(host.querySelector('.presenter-lyric-song-name')?.textContent==='♬ '+native.title,'lyric heading');
       const nodes=[...host.querySelectorAll('.presenter-lyric-song-steps span')];
-      check(nodes.length===1 && nodes[0].textContent===['C','V1','C','C'][i] && nodes[0].getAttribute('aria-current')==='step','lyric occurrence '+i);
+      check(nodes.length===1 && nodes[0].textContent===['Chorus','Verse 1','Chorus','Chorus'][i] && nodes[0].getAttribute('aria-current')==='step','lyric occurrence '+i);
       check(!renderPresenterSlideFrame(s,{noChromakey:false}).includes('presenter-lyric-song-steps'),'chromakey label');
     });
     const audioItem = {...nativeItem, id:'audio-lyrics', song_id:null, version_id:null,
@@ -50,7 +50,7 @@ try:
           && host.querySelector('.presenter-slide-text')?.textContent.includes(slide.text),'generic lyrics keep title and body');
       }
       const mixed = {...clean,songPosition:{...clean.songPosition,labels:['L','C'],index:1}};
-      check(renderPresenterSlideFrame(mixed,{noChromakey:true}).includes('<span aria-current="step">C</span>'),'mixed forms retain real section and active step');
+      check(renderPresenterSlideFrame(mixed,{noChromakey:true}).includes('<span aria-current="step">Chorus</span>'),'mixed forms retain real section and active step');
       const timed = {...mixed,syncTimeline:{localTiming:true,groupId:'fixture',audioSrc:'/fixture.mp3',start:2}};
       const timedHtml = renderPresenterSlideFrame(timed,{noChromakey:true});
       check(timedHtml.includes('presenter-lyric-song-name')&&!timedHtml.includes('presenter-lyric-song-steps'),'timed fullscreen lyrics omit bottom form progress');
@@ -65,10 +65,10 @@ try:
     };
     check(!swap(repeated[0]),'first song transition');
     const stable=swap(repeated[2]);
-    check(stable && stable.querySelector('.presenter-lyric-song-steps').textContent==='C'
+    check(stable && stable.querySelector('.presenter-lyric-song-steps').textContent==='Chorus'
       && getComputedStyle(stable.querySelector('.presenter-lyric-song-name')).textAlign==='center'
       && stage.querySelector('.is-active.is-entering'),'metadata stays while lyric layer transitions');
-    check(swap(repeated[3]).querySelector('.presenter-lyric-song-steps span:only-child[aria-current]')?.textContent==='C','last repeated occurrence');
+    check(swap(repeated[3]).querySelector('.presenter-lyric-song-steps span:only-child[aria-current]')?.textContent==='Chorus','last repeated occurrence');
     check(!swap({...repeated[0],songPosition:{...repeated[0].songPosition,versionId:'other'}}),'different edition transitions');
     check(!swap({...repeated[0],elementId:'another-song'}),'different song transitions');
     check(!swap(repeated[0],false) && !stage.querySelector('.is-active .presenter-lyric-song-name'),'chromakey clean');

@@ -1205,3 +1205,14 @@ projection is also retained on generated trailing blanks (same elementId), and
 existing portable slide `backgroundVideo` restores it. A light transition tone
 can suppress BGV in rendering without erasing the authored URL. Cross-element
 replacement is playback state, never a write back into Praise or Worship data.
+
+
+### 어린이부 봉헌영상 찾기
+
+어린이부 봉헌의 영상 편집에서 DB: 영상으로 기존에 저장한 어린이부 봉헌영상의 곡명을
+검색한다. 검색은 예배·섹션·엘리멘트의 기존 조회 권한과 저장 형식을 쓰며 제목, 영상
+이름과 알려진 원본의 검색 별칭을 대조한다. 같은 곡명·파일의 반복 사용은 최근 날짜
+한 건으로 표시한다. 선택한 항목은 기존 영상 엘리멘트의 `config.introSlide.title`과
+`asset`에 반영하고 기존 저장 버튼과 atomic 저장으로 확정한다. 송출은 제목 → 영상 →
+빈 화면, 주보는 같은 제목을 봉헌찬양으로 표시한다. 수동 제목 편집과 기존 파일·링크
+첨부도 같은 경로를 사용한다.

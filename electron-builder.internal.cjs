@@ -4,7 +4,7 @@ module.exports = {
  ...(process.env.MINDEX_CI_ELECTRON_DIST && {
     electronDist: process.env.MINDEX_CI_ELECTRON_DIST,
   }),
- icon: "assets/icon-512.png",
+ icon: "assets/mindex-christmas-512.png",
  publish: null,
  directories: {output: 'dist/internal'},
  extraMetadata: {mindexInternalBuild: true},

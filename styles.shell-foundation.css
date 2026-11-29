@@ -11,14 +11,21 @@
 }
 
 .topbar .primary-switcher {
-  background: color-mix(in srgb, var(--ui-surface-canvas) 94%, black);
+  --shell-separator: color-mix(in srgb, var(--line) 68%, transparent);
+  background: color-mix(in srgb, var(--ui-surface-canvas) 90%, black);
+  box-shadow: inset 0 -1px var(--shell-separator);
+}
+body[data-theme="dark"] .topbar .primary-switcher {
+  background: color-mix(in srgb, var(--ui-surface-canvas) 52%, black);
+}
+.primary-switcher .page-tab:not(.active) {
+  background-image: linear-gradient(var(--shell-separator), var(--shell-separator));
+  background-position: bottom;
+  background-repeat: no-repeat;
+  background-size: 100% 1px;
 }
 .primary-switcher .page-tab:not(.active, :hover) {
   background-color: var(--ui-surface-panel);
-}
-
-html[data-christmas] .topbar-brand-icon {
-  background: linear-gradient(40deg, #14664b 8%, #289173 37%, #d84c55 62%, #f4c966 95%);
 }
 
 @media (prefers-reduced-motion: no-preference) {

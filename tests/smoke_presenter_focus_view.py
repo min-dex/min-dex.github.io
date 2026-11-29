@@ -147,6 +147,13 @@ try:
       for width in (1440,1100,800,390):
        page.set_viewport_size({'width':width,'height':1000})
        page.wait_for_timeout(100)
+       previews=page.locator('.svc-presenter-live-preview' if view=='basic' else '.svc-focus-preview .svc-slide-thumb-frame')
+       assert previews.evaluate_all("""els=>{
+         const visible=els.map(e=>e.getBoundingClientRect()).filter(rect=>rect.width>0&&rect.height>0);
+         return visible.length>0&&visible.every(r=>r.left>=-1&&r.right<=innerWidth+1&&Math.abs(r.height-r.width*9/16)<2);
+       }"""), (engine,view,width)
+       if view=='basic' and width<=980:
+        assert previews.evaluate_all('els=>els.every(e=>e.getBoundingClientRect().width<=600.1)')
        media=page.locator('[data-presenter-music-manager]') if view=='basic' else page.locator('.global-playback-trigger')
        assert media.get_attribute('aria-label')=='미디어 관리'
        assert media.locator('svg.lucide-video').count()==1

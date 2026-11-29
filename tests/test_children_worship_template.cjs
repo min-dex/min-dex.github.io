@@ -99,7 +99,8 @@ assert.equal(offeringVideo.memo,storedVideoMemo);
 applyServiceItemMetadataField(offeringVideo,{dataset:{serviceItemField:'offering_video_title'},value:'직접 입력한 영상 곡명'},service);
 const slides=withPresenterElementTrailingBlanks(buildPresenterSlidesForServiceItem(offeringVideo,service,0,{allowHydration:false}),service);
 assert.equal(slides[0].title,'직접 입력한 영상 곡명');
-assert.deepEqual(slides[1],originalSlides[1],'Title edit must not affect video identity or playback');
+assert.deepEqual(slides[1],{...originalSlides[1],elementTitle:'직접 입력한 영상 곡명'},
+  'Title edit updates the element caption and preserves every video and playback field');
 const videoRow={id:offeringVideo.id,section_id:offering.id,sort_order:1,element_type:'video',source_ref:{label:'봉헌영상',slotKey:'offering.media'},config:{elementType:'video'}};
 const prayerRow={id:'offering-prayer-fixture',section_id:offering.id,sort_order:2,element_type:'title_person',source_ref:{label:'봉헌기도'},config:{elementType:'title_person'}};
 applyChildrenOfferingVideoBulletinTitles([videoRow],[offeringVideo],service);

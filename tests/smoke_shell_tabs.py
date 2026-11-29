@@ -21,7 +21,9 @@ def main():
                 page.evaluate("""()=>{
                   if(!document.documentElement.hasAttribute('data-christmas'))throw Error('Seoul season boundary');
                   const brand=document.querySelector('.topbar-brand-icon');
-                  if(!getComputedStyle(brand).backgroundImage.includes('rgb(20, 102, 75)'))throw Error('Christmas mark missing');
+                  const mark=getComputedStyle(brand).backgroundImage;
+                  if(!mark.includes('mindex-christmas.svg') || !document.querySelector('.mindex-boot-cross').src.includes('mindex-christmas.svg')
+                    || !document.querySelector('link[rel="icon"]').href.includes('mindex-christmas-32.png'))throw Error('Christmas mark mismatch');
                   const body=document.body, priorModule=body.dataset.module, priorTheme=body.dataset.theme;
                   const track=document.querySelector('.primary-switcher'), pane=document.querySelector('.detail-pane');
                   const luminance=color=>{
@@ -34,7 +36,8 @@ def main():
                     body.dataset.theme=theme;
                     const trackL=luminance(getComputedStyle(track).backgroundColor);
                     const paneL=luminance(getComputedStyle(pane).backgroundColor);
-                    if(trackL>=paneL||paneL-trackL>18)throw Error('Empty tab lane contrast');
+                    if(paneL-trackL<(theme==='dark'?10:24))throw Error('Empty tab lane contrast');
+                    if(!getComputedStyle(track).boxShadow.includes('inset'))throw Error('Empty tab lane stroke missing');
                   }
                   const workspace=document.querySelector('.workspace');
                   if(getComputedStyle(workspace,'::before').animationName!=='none')throw Error('Snow appeared outside controller');

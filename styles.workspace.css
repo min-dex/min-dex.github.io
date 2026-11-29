@@ -4090,6 +4090,7 @@ body:not(.presenter-output-body) .svc-volume-control input.svc-music-volume:focu
   width: 100%;
   min-width: 0;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--svc-thumb-min, 220px)), 1fr));
+  container-type: inline-size;
   gap: 10px;
   max-width: 100%;
   overflow-x: auto;
@@ -4903,11 +4904,9 @@ body.is-chromium .svc-slide-thumb.active:hover .svc-slide-thumb-frame {
 .topbar-brand-icon {
   position: relative;
   display: block;
-  width: 16px;
-  height: 16px;
-  background: linear-gradient(45deg, #0068aa, #a27fc9 50%, #ff8bc2);
-  -webkit-mask: url("./assets/mindex-cross.svg?v=20261004a") center / contain no-repeat;
-  mask: url("./assets/mindex-cross.svg?v=20261004a") center / contain no-repeat;
+  width: 24px;
+  height: 24px;
+  background: url("./assets/mindex-christmas.svg") center / contain no-repeat;
 }
 .module-switcher {
   display: flex;
@@ -6145,6 +6144,7 @@ body[data-theme="light"] .svc-board-subgroup-audio audio { color-scheme:light; }
   }
   body:has(#servicePresenterControls) .svc-presenter-input-rail { width:100%; }
   body:has(#servicePresenterControls) .svc-presenter-side-panel .svc-presenter-main { width:100%; }
+  body:has(#servicePresenterControls) .svc-presenter-side-panel .svc-presenter-live-preview { max-width: 600px; }
   body:has(#servicePresenterControls) .svc-presenter-live-panel { max-width:100%; }
   .svc-focus-audio { min-width:0; flex-wrap:wrap; }
   .svc-focus-audio [data-focus-music-status] { overflow-wrap:anywhere; }
