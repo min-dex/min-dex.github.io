@@ -1,8 +1,11 @@
 """Left preparation editor and sticky tools preserve editing and output ownership."""
 import os
 os.environ['MINDEX_SMOKE_OFFLINE']='1'
+from datetime import datetime, timezone
+from io import BytesIO
 from pathlib import Path
 from urllib.parse import urlsplit
+from PIL import Image
 from smoke_app import start_local_app_server,sync_playwright,launch_chromium
 server,url=start_local_app_server()
 out=Path('/tmp/mindex-left-input');out.mkdir(exist_ok=True)
@@ -12,6 +15,7 @@ try:
    browser=launch_chromium(p) if engine=='chromium' else p.webkit.launch()
    try:
     page=browser.new_page(viewport={'width':1440,'height':900})
+    page.clock.set_fixed_time(datetime(2026, 11, 29, 0, tzinfo=timezone.utc))
     page.add_init_script('window.open=()=>null')
     page.route('**/*',lambda r:r.continue_() if urlsplit(r.request.url).netloc==urlsplit(url).netloc and r.request.method in ('GET','HEAD') else r.abort())
     page.route('**/mindex-release.json*',lambda r:r.fulfill(json={'version':'inline-source-test'}))
@@ -98,16 +102,26 @@ try:
         else {pane.scrollTop=300;if(pane.scrollTop<1)throw Error('fixture has no scrollable board');}
       }""")
       page.wait_for_timeout(50)
-      page.evaluate("""()=>{
+      mask_probe=page.evaluate(r"""()=>{
         const pane=refs.detailPane,bar=document.querySelector('.svc-presenter-toolbar');
         const r=bar.getBoundingClientRect(),p=pane.getBoundingClientRect();
         const expected=getComputedStyle(pane).overflowY==='visible'?0:p.top+parseFloat(getComputedStyle(pane).paddingTop);
         if(getComputedStyle(bar).position!=='sticky'||Math.abs(r.top-expected)>1)throw Error('toolbar not pinned '+JSON.stringify({top:r.top,pane:p.top,scroll:pane.scrollTop}));
         if(r.right>p.right+1)throw Error('toolbar overflow');
         const mask=getComputedStyle(bar,'::before');
-        if(mask.content==='none'||parseFloat(mask.height)<(getComputedStyle(pane).overflowY==='visible'?0:r.top-p.top)||mask.backgroundColor!==getComputedStyle(pane).backgroundColor)throw Error('slides visible above sticky tools '+JSON.stringify({content:mask.content,height:mask.height,gap:r.top-p.top,background:mask.backgroundColor,paneBackground:getComputedStyle(pane).backgroundColor,width:innerWidth}));
-        pane.scrollTop=0;window.scrollTo(0,0);
+        const paneColor=getComputedStyle(pane).backgroundColor;
+        const workspace=pane.closest('.workspace');
+        const snow=getComputedStyle(workspace,'::before').animationName==='christmas-controller-snow';
+        const backdrop=snow && paneColor==='rgba(0, 0, 0, 0)' ? getComputedStyle(workspace).backgroundColor : paneColor;
+        const gap=getComputedStyle(pane).overflowY==='visible'?0:Math.max(0,r.top-p.top);
+        if(mask.content==='none'||parseFloat(mask.height)<gap||mask.backgroundColor!==backdrop||!/^rgb\(/.test(backdrop))throw Error('sticky tools lost their opaque backdrop '+JSON.stringify({gap,background:mask.backgroundColor,backdrop}));
+        if(gap>2)return {x:Math.floor((r.left+r.right)/2),y:Math.floor(r.top-gap/2),color:backdrop.match(/\d+/g).map(Number)};
+        return null;
       }""")
+      if mask_probe:
+       pixel=page.screenshot(clip={'x':mask_probe['x'],'y':mask_probe['y'],'width':1,'height':1})
+       assert Image.open(BytesIO(pixel)).convert('RGB').getpixel((0,0)) == tuple(mask_probe['color']), (engine,theme,width,mask_probe)
+      page.evaluate('refs.detailPane.scrollTop=0;window.scrollTo(0,0)')
       if width >= 1000:
        for level in ('0','1','2'):
         page.locator('[data-presenter-thumb-level="'+level+'"]').click()
