@@ -470,3 +470,29 @@ Keep large media in separately versioned packs when migrating them. Replace
 a pack only after validating its manifest and content. Before removing a
 retired asset after an upgrade, check references from saved worship and retain
 the file if existing history still needs it.
+
+## Installed shared media pack
+
+The first shared pack contains the regular and Christmas waiting videos, the
+2026 and 2027 prayer tracks, and the dawn BGM. Native requests keep their saved
+`assets/presenter/…` URLs and prefer an installed pack in the Electron profile.
+A bundled pack and the ordinary app asset are fallbacks. Web playback and media
+attached to a specific worship continue to use their existing URLs.
+
+Export the five existing assets to a directory outside the repository with
+`node tools/shared_media_pack.cjs build assets/presenter PACK_DIRECTORY 1`.
+With the app closed, apply a pack using
+`node tools/shared_media_pack.cjs apply PACK_DIRECTORY ELECTRON_PROFILE`.
+A verified pack can be reused when building a local application-only update
+with `electron-builder --config electron-builder.media-pack.cjs --publish never`
+and `MINDEX_SHARED_MEDIA_PACK_DIR` pointing to the pack. Set
+`MINDEX_EMBED_SHARED_MEDIA_PACK=1` for a self-contained local first installation.
+The ordinary release configuration is unchanged, and the local build does not
+enter the release updater channel.
+
+Install new bytes before switching the pack manifest. Use a new filename when
+the content changes. An omitted filename remains available for older services.
+After checking saved worship and history for references, a reviewed pack update
+can explicitly retire a previous filename with `--retire=FILE`. Remove its
+managed blob only after the new manifest is active and no retained entry shares
+it. Keep the 2026 prayer track for historical services.

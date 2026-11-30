@@ -31,7 +31,11 @@ function configureTestIsolation({ app, session }, pkg, env = process.env) {
   app.commandLine.appendSwitch('host-resolver-rules', 'MAP * ~NOTFOUND');
   const state = { profile, blockedRequests: 0, networkBlocked: false };
   const protectSession = target => {
-    target.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] }, (_details, done) => {
+    target.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*', 'file:///*'] }, ({ url }, done) => {
+      if (url.startsWith('file:')) {
+        const redirectURL = state.redirectLocalMedia?.(url);
+        return done(redirectURL ? { redirectURL } : {});
+      }
       state.blockedRequests += 1; done({ cancel: true });
     });
     target.setPermissionRequestHandler((_window, _permission, done) => done(false));

@@ -5,6 +5,7 @@ globalThis.__mindexTestIsolation = testIsolation;
 const { createUpdateController } = require("./updater");
 const { importKeynoteDeck } = require("./keynote-importer");
 const { pathToFileURL } = require('node:url');
+const { mediaPackRedirect } = require("./shared-media-pack");
 const { createScripturePackReader } = require("./scripture-packs");
 const scripturePacks = createScripturePackReader([
   path.join(app.getPath("userData"), "mindex-packs", "scripture"),
@@ -24,9 +25,10 @@ const closeGuard = require("./output-close-guard")({
 });
 
 function updatesEnabled() {
+  const pkg = require("../package.json");
   let build;
   try { build = require("../mindex-build.json"); } catch { return false; }
-  return ["release", "internal"].includes(build.channel) && !testIsolation && app.isPackaged && require("../package.json").mindexTestBuild !== true
+  return ["release", "internal"].includes(build.channel) && !testIsolation && app.isPackaged && pkg.mindexTestBuild !== true && pkg.mindexLocalMediaPackBuild !== true
     && process.env.MINDEX_DISABLE_UPDATES !== "1";
 }
 
@@ -350,6 +352,19 @@ ipcMain.handle('mindex:keynote-bridge-request',async(event,payload)=>{
 });
 
 app.whenReady().then(() => {
+  const redirectMedia = mediaPackRedirect(appRoot(), [
+    path.join(app.getPath("userData"), "mindex-packs", "media"),
+    path.join(process.resourcesPath, "shared-media-pack"),
+  ]);
+  const target = session.defaultSession;
+  if (testIsolation) {
+    testIsolation.redirectLocalMedia = redirectMedia;
+  } else {
+    target.webRequest.onBeforeRequest({ urls: ["file:///*"] }, ({ url }, done) => {
+      const redirectURL = redirectMedia(url);
+      done(redirectURL ? { redirectURL } : {});
+    });
+  }
   createMainWindow();
   bindApplicationMenu();
   let attempts = 0;

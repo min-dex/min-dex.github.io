@@ -42,21 +42,22 @@ test('late install attempt rechecks live output, and current-version state clear
 });
 test('main-process IPC accepts controller only and blocks install while presenter exists',async()=>{
  const vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
- const handlers={},windows=[];let installed=0,testBuild=false,broadcastActive=false,applicationMenu;
+ const handlers={},windows=[];let installed=0,testBuild=false,mediaPackBuild=false,broadcastActive=false,applicationMenu;
  class Window extends EventEmitter {
   constructor(options){super();this.options=options;this.shown=0;this.fullscreen=false;this.webContents=new EventEmitter();this.webContents.send=()=>{};this.webContents.mainFrame={};windows.push(this);}
   isDestroyed(){return false;} isVisible(){return true;} isMinimized(){return false;}
   show(){this.shown++;} setFullScreen(value){this.fullscreen=value;} focus(){} close(){} loadFile(){} loadURL(){} setAlwaysOnTop(){} setBounds(){}
  }
- const app=new EventEmitter();app.isPackaged=true;app.getAppPath=()=>'/fixture';app.whenReady=()=>Promise.resolve();
+ const app=new EventEmitter();app.isPackaged=true;app.getAppPath=()=>'/fixture';app.getPath=()=>'/fixture/profile';app.whenReady=()=>Promise.resolve();
  const updater=new EventEmitter();updater.checkForUpdates=async()=>updater.emit('update-available',{version:'1.0.0'});
  updater.downloadUpdate=async()=>updater.emit('update-downloaded',{version:'1.0.0'});updater.quitAndInstall=()=>installed++;
  const display={id:1,bounds:{x:0,y:0,width:1920,height:1080}};
- const electron={app,BrowserWindow:Window,ipcMain:{handle:(k,h)=>handlers[k]=h},
+ const electron={app,session:{defaultSession:{webRequest:{onBeforeRequest(){}}}},BrowserWindow:Window,ipcMain:{handle:(k,h)=>handlers[k]=h},
   screen:{getAllDisplays:()=>[display],getPrimaryDisplay:()=>display},Menu:{getApplicationMenu:()=>null,buildFromTemplate:items=>({items}),setApplicationMenu:menu=>{applicationMenu=menu;}}};
  const broadcast = Object.assign(()=>{}, {isActive:()=>broadcastActive});
- const context={require:name=>name==='./keynote-bridge'?require('../electron/keynote-bridge'):name==='./output-close-guard'?require('../electron/output-close-guard'):name==='./youtube-window'?broadcast:name==='./test-isolation'?require('../electron/test-isolation'):name==='../mindex-build.json'?{channel:'release'}:name==='../package.json'?{mindexTestBuild:testBuild}:name==='electron'?electron:name==='electron-updater'?{autoUpdater:updater}:name==='./updater'?{createUpdateController}:name==='./keynote-importer'?{}:require(name),
-  process:{platform:'darwin',env:{}},__dirname:path.resolve(__dirname,'../electron'),console,setTimeout:()=>0,setInterval:()=>0,clearInterval(){},clearTimeout(){}};
+ const loadFromMain=require('node:module').createRequire(path.resolve(__dirname,'../electron/main.js'));
+ const context={require:name=>name==='./keynote-bridge'?require('../electron/keynote-bridge'):name==='./output-close-guard'?require('../electron/output-close-guard'):name==='./youtube-window'?broadcast:name==='./test-isolation'?require('../electron/test-isolation'):name==='../mindex-build.json'?{channel:'release'}:name==='../package.json'?{mindexTestBuild:testBuild,mindexLocalMediaPackBuild:mediaPackBuild}:name==='electron'?electron:name==='electron-updater'?{autoUpdater:updater}:name==='./updater'?{createUpdateController}:name==='./keynote-importer'?{}:loadFromMain(name),
+  process:{platform:'darwin',env:{},resourcesPath:'/fixture/resources'},__dirname:path.resolve(__dirname,'../electron'),console,setTimeout:()=>0,setInterval:()=>0,clearInterval(){},clearTimeout(){}};
  vm.runInNewContext(fs.readFileSync(path.resolve(__dirname,'../electron/main.js'),'utf8'),context);
  await new Promise(r=>setImmediate(r));
  assert.deepEqual(Array.from(applicationMenu.items,item=>item.role),['appMenu','fileMenu','editMenu','viewMenu','windowMenu']);
@@ -82,4 +83,5 @@ test('main-process IPC accepts controller only and blocks install while presente
  assert.equal(handlers['mindex:install-update'](event).reason,'presenter-active');assert.equal(installed,0);
  broadcastActive=false;assert.equal(handlers['mindex:install-update'](event).ok,true);assert.equal(installed,1);
  testBuild=true;assert.equal((await handlers['mindex:check-for-updates'](event)).reason,'updates-unavailable');
+ testBuild=false;mediaPackBuild=true;assert.equal((await handlers['mindex:check-for-updates'](event)).reason,'updates-unavailable');
 });
