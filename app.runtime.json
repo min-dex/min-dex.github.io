@@ -1,6 +1,6 @@
 {
   "generator": "terser@5.44.0",
-  "version": "20261129-christmas-121",
+  "version": "20261201-media-packs-122",
   "options": {
     "compress": false,
     "mangle": {
@@ -14,10 +14,10 @@
       "comments": "@license|@preserve|^!"
     }
   },
-  "source_sha256": "37f8282cd5bd0be968992ebdc6300ded2f7415e465f35f7197e4441fb16fd500",
-  "runtime_sha256": "14585bb83da884edb87f2ede4db2a798684be1768ca52b6cc05db508d5c0434f",
-  "source_bytes": 1359015,
-  "runtime_bytes": 969569,
-  "source_gzip": 312086,
-  "runtime_gzip": 244455
+  "source_sha256": "acfb2923948a16a035a617f087115e7348a686e0c06dc3ad2a6b2592b6bebdda",
+  "runtime_sha256": "11470d40306d9a89ea9faed0d9bd02d68d7e408352a55162aed07054883b7d29",
+  "source_bytes": 1357684,
+  "runtime_bytes": 968657,
+  "source_gzip": 311753,
+  "runtime_gzip": 244213
 }

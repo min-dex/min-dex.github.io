@@ -19,9 +19,22 @@ const {files, ...record} = identity(process.cwd(), {test:process.argv[4]!=='inte
 assert.deepEqual(JSON.parse(asar.extractFile(archive, 'mindex-build.json')), record);
 const gitBlob = bytes => crypto.createHash('sha1').update('blob ' + bytes.length + '\0').update(bytes).digest('hex');
 for (const retired of ["assets/presenter/dawn-free-prayer-69c12c677944.mp3", "assets/presenter/dawn-free-prayer-7838168016b7.mp3", "assets/presenter/dawn-free-prayer-9b2f77451de5.mp3", "assets/presenter/dawn-free-prayer-bac443d20c02.mp3", "assets/presenter/dawn-free-prayer-f9ebf1aeed23.mp3", "assets/presenter/dawn-free-prayer.mp3"]) assert.ok(!packagedPaths.has(retired), "retired dawn audio must not ship: "+retired);
+const {readMediaManifest, mediaBlobPath} = require('../electron/shared-media-pack');
+const {sharedMedia} = require('../tools/shared_media_pack.cjs');
+const seed = path.join(resources, 'shared-media-pack');
+const {version, entries} = readMediaManifest(seed);
+assert.equal(version, 1);
+assert.deepEqual(entries.map(entry => entry.name), sharedMedia);
+const packedMedia = new Map(entries.map(entry => ['assets/presenter/' + entry.name, entry]));
 let dawnAudio = null, dawnBgm = null;
 for (const {name, blob} of files) {
- const bytes = asar.extractFile(archive, path.normalize(name));
+ const media = packedMedia.get(name);
+ const bytes = media ? fs.readFileSync(mediaBlobPath(seed, media)) : asar.extractFile(archive, path.normalize(name));
+ if (media) {
+  assert.ok(!packagedPaths.has(name), 'Pack asset must not be duplicated in app.asar: ' + name);
+  assert.equal(bytes.length, media.size);
+  assert.equal(crypto.createHash('sha256').update(bytes).digest('hex'), media.sha256);
+ }
  assert.equal(gitBlob(bytes), blob, name);
  if (name === 'assets/presenter/dawn-free-prayer-9778d2abaf3d.mp3') {
   dawnAudio = {bytes: bytes.length, sha256: crypto.createHash('sha256').update(bytes).digest('hex')};

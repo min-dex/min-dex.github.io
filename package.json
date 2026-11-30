@@ -1,6 +1,6 @@
 {
   "name": "mindex",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "private": true,
   "description": "Mindex desktop shell",
   "author": "Mindex",
@@ -178,6 +178,10 @@
       {
         "from": ".cache/broadcast-engine/${os}-${arch}",
         "to": "broadcast-engine"
+      },
+      {
+        "from": ".cache/shared-media-seed",
+        "to": "shared-media-pack"
       }
     ]
   },

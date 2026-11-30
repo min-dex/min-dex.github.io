@@ -496,3 +496,11 @@ After checking saved worship and history for references, a reviewed pack update
 can explicitly retire a previous filename with `--retire=FILE`. Remove its
 managed blob only after the new manifest is active and no retained entry shares
 it. Keep the 2026 prayer track for historical services.
+
+Desktop 1.2.2 is the transition release. Its installers include the initial
+pack in `Resources/shared-media-pack` and keep the five files outside
+`app.asar`. On normal startup the app saves the verified seed to the existing
+profile in a worker and can play the bundled copy while that runs. The pack is
+kept across app replacement. The first installer still transports the initial
+media bytes to support an offline first install. The local app-only variant
+excludes the initial pack and uses a previously prepared profile pack.

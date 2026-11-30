@@ -29,7 +29,7 @@ module.exports = {
   extraMetadata: { mindexLocalMediaPackBuild: true },
   directories: { ...build.directories, output: "dist/media-pack" },
   files: [...build.files, ...sharedMedia.map(name => "!assets/presenter/" + name)],
-  extraResources: [...build.extraResources, ...(embed ? [
+  extraResources: [...build.extraResources.filter(resource => resource.to !== "shared-media-pack"), ...(embed ? [
     { from: directory, to: "shared-media-pack", filter: ["manifest.json", "blobs/*"] },
   ] : [])],
 };

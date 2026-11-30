@@ -53,6 +53,20 @@ async function beforePack(context){
  const test=context.packager.config.extraMetadata?.mindexTestBuild===true;
  const internal=context.packager.config.extraMetadata?.mindexInternalBuild===true;
  validateWorkingRuntime(root);writeIdentity(root,root,{test,internal});
+ if (context.packager.config.extraResources?.some(resource => resource.to === 'shared-media-pack'
+   && resource.from === '.cache/shared-media-seed')) {
+  const seed = path.join(root,'.cache','shared-media-seed');
+  const {buildMediaPack} = require('../tools/shared_media_pack.cjs');
+  const {randomUUID} = require('node:crypto');
+  const temporary = seed + '-' + randomUUID();
+  try {
+   buildMediaPack(path.join(root,'assets','presenter'),temporary,1);
+   fs.rmSync(seed,{force:true,recursive:true});
+   fs.renameSync(temporary,seed);
+  } finally {
+   fs.rmSync(temporary,{force:true,recursive:true});
+  }
+ }
 }
 module.exports=beforePack;Object.assign(module.exports,{identity,writeIdentity,validateWorkingRuntime,sameRelease,runtime,verifyWebReleaseTag});
 if(require.main===module){

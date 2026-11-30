@@ -5,7 +5,7 @@ globalThis.__mindexTestIsolation = testIsolation;
 const { createUpdateController } = require("./updater");
 const { importKeynoteDeck } = require("./keynote-importer");
 const { pathToFileURL } = require('node:url');
-const { mediaPackRedirect } = require("./shared-media-pack");
+const { mediaPackRedirect, readMediaManifest } = require("./shared-media-pack");
 const { createScripturePackReader } = require("./scripture-packs");
 const scripturePacks = createScripturePackReader([
   path.join(app.getPath("userData"), "mindex-packs", "scripture"),
@@ -352,10 +352,9 @@ ipcMain.handle('mindex:keynote-bridge-request',async(event,payload)=>{
 });
 
 app.whenReady().then(() => {
-  const redirectMedia = mediaPackRedirect(appRoot(), [
-    path.join(app.getPath("userData"), "mindex-packs", "media"),
-    path.join(process.resourcesPath, "shared-media-pack"),
-  ]);
+  const installedMedia = path.join(app.getPath("userData"), "mindex-packs", "media");
+  const bundledMedia = path.join(process.resourcesPath, "shared-media-pack");
+  const redirectMedia = mediaPackRedirect(appRoot(), [installedMedia, bundledMedia]);
   const target = session.defaultSession;
   if (testIsolation) {
     testIsolation.redirectLocalMedia = redirectMedia;
@@ -367,6 +366,23 @@ app.whenReady().then(() => {
   }
   createMainWindow();
   bindApplicationMenu();
+  if (app.isPackaged && !testIsolation) {
+    try {
+      const seed = readMediaManifest(bundledMedia);
+      let installed;
+      try { installed = readMediaManifest(installedMedia); } catch {}
+      if (!installed || seed.version > installed.version) {
+        const { Worker } = require("node:worker_threads");
+        const worker = new Worker(path.join(__dirname, "shared-media-update.js"), {
+          workerData: { source: bundledMedia, destination: installedMedia },
+        });
+        worker.on("error", () => console.warn("Could not save the bundled media pack; using the installer copy."));
+        worker.unref();
+      }
+    } catch {
+      // The release may use a previously installed pack without a bundled seed.
+    }
+  }
   let attempts = 0;
   mainWindowEnsureTimer = setInterval(() => {
     attempts += 1;
