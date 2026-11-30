@@ -9,9 +9,11 @@ function identity(root,{test=false,internal=false}={}){
  if(!/^\d+\.\d+\.\d+$/.test(pkg.version))throw Error('Product version must be semantic version');
  if(!['development','release'].includes(policy.channel))throw Error('Unknown product channel');
  if(!Array.isArray(policy.changes)||!policy.changes.length||policy.changes.some(s=>typeof s!=='string'||!/[가-힣]/.test(s)))throw Error('Korean release notes required');
+ const hasSharedMediaSeed=pkg.build?.extraResources?.some(resource => resource.to==='shared-media-pack' && resource.from==='.cache/shared-media-seed');
+ const packedMedia=new Set(hasSharedMediaSeed ? require('../tools/shared_media_pack.cjs').sharedMedia.map(name=>'assets/presenter/'+name) : []);
  const files=git(root,['ls-tree','-rz','HEAD']).split('\0').filter(Boolean).map(row=>{
   const [meta,name]=row.split('\t');return {name,mode:meta.split(' ')[0],blob:meta.split(' ')[2]};
- }).filter(f=>runtime(f.name)&&!pkg.build?.files?.includes(`!${f.name}`));
+ }).filter(f=>runtime(f.name)&&(packedMedia.has(f.name)||!pkg.build?.files?.includes(`!${f.name}`)));
  if(files.some(f=>f.mode!=='100644'&&f.mode!=='100755'))throw Error('Runtime symlinks are not supported');
  const rendererTree=crypto.createHash('sha256').update(files.map(f=>`${f.name}\0${f.blob}\n`).sort().join('')).digest('hex');
  return {schema:1,productVersion:pkg.version,channel:test?'test':internal?'internal':policy.channel,buildVersion:release.version,
