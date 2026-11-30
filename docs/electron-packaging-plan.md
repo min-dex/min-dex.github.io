@@ -446,3 +446,27 @@ Windows CI sets both TEMP and TMP to RUNNER_TEMP before package preparation.
 Python fixtures and Node/Electron isolated profiles therefore share the runner
 volume; published upgrades assert that root before measuring the 26 GiB budget.
 This avoids checking D: while accidentally allocating the upgrade fixture on C:.
+
+## Installed scripture packs
+
+The desktop reader loads complete editions from the application's
+`Resources/scripture-packs` directory or the existing Electron profile's
+`mindex-packs/scripture` directory. The profile copy takes precedence when an
+edition ID matches, so an edition can survive replacement of the application.
+Restart to load a newly installed pack. Web continues to use its server editions.
+A VPL-derived WEB Classic pack uses an independent reader edition ID. It does
+not take over the server WEB Classic ID or change stored worship references.
+
+Build a WEB Classic pack with `python3 tools/build_scripture_pack.py SOURCE_ZIP
+OUTPUT.mindex-bible.json`. Keep the generated corpus and the public source archive
+outside this repository. A local companion installer can include the pack using
+`electron-builder --config electron-builder.scripture-pack.cjs --publish never`
+with `MINDEX_SCRIPTURE_PACK_DIR` pointing to that external directory. The ordinary
+installer continues on its existing signing and publication path. The pack
+supplies book metadata, chapter reads, paged text search, and citation lookup.
+The worship connection and start-output checks continue to apply.
+
+Keep large media in separately versioned packs when migrating them. Replace
+a pack only after validating its manifest and content. Before removing a
+retired asset after an upgrade, check references from saved worship and retain
+the file if existing history still needs it.

@@ -4,6 +4,9 @@ contextBridge.exposeInMainWorld("mindexElectron", {
   isDesktop: true,
   platform: process.platform,
   getBuildInfo: () => ipcRenderer.invoke("mindex:get-build-info"),
+  scripturePackCatalog: () => ipcRenderer.invoke("mindex:scripture-pack-catalog"),
+  scripturePackChapter: (id, book, chapter) => ipcRenderer.invoke("mindex:scripture-pack-chapter", id, book, chapter),
+  scripturePackSearch: (id, query, page, size) => ipcRenderer.invoke("mindex:scripture-pack-search", id, query, page, size),
   openPresenterOutput: (payload) => ipcRenderer.invoke("mindex:open-presenter", payload),
   presenterFrameReady: () => ipcRenderer.invoke('mindex:presenter-frame-ready'),
   onPresenterStartFailed: (callback) => {

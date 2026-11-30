@@ -96,6 +96,7 @@ NODE_TESTS = (
     "test_saved_bulletin_list.cjs",
     "test_live_update.cjs",
     "test_bible_translation_sidebar.cjs",
+    "test_scripture_packs.cjs",
     "test_bible_catalog_order_20261016.cjs",
     "test_asv_reader_20261016.cjs",
     "test_worship_deleted_slot.cjs",

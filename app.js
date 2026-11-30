@@ -741,7 +741,15 @@ async function init() {
   const legacyProject = safeStorageGet("local", STORAGE.url, "");
   connectClient();
   if (state.client) {
-    await window.MINDEX_SERVER_STORAGE.initialize(state.client, state.config.url, {legacyProject, prepare: prepareLegacyServerValue});
+    try {
+      await window.MINDEX_SERVER_STORAGE.initialize(state.client, state.config.url, {legacyProject, prepare: prepareLegacyServerValue});
+    } catch (error) {
+      const installed = await globalThis.MindexInstalledScripture?.load();
+      if (!installed?.length) throw error;
+      // The installed corpus is read-only. Keep all server actions disconnected.
+      state.client = null;
+      state.connectionError = "서버 연결이 끊겼습니다. 설치된 성경은 읽을 수 있습니다.";
+    }
     applyTheme(readTheme());
     applyPresenterThumbLevel(readPresenterThumbLevel());
     pendingSundayEditSync.clear();
@@ -2521,6 +2529,12 @@ async function applyBrowserHistorySnapshot(snapshot, { pageTab = false } = {}) {
     clearBibleTextSearch();
     state.bibleTextSearchQuery = snapshot.bibleTextSearchQuery || "";
     state.bibleTextSearchPage = Math.max(0, Number(snapshot.bibleTextSearchPage) || 0);
+    if (state.module === "scripture" && window.mindexElectron?.scripturePackCatalog) {
+      await globalThis.MindexInstalledScripture?.load();
+      if (state.client && navigator.onLine !== false && !state.bibleTranslations.some(edition => !edition.metadata?.local_pack)) {
+        void loadBibleTranslations({ silent: true });
+      }
+    }
     persistUiState();
     render();
     if (state.module === "scripture" && !state.scriptures.length && !state.scriptureError) {
@@ -2968,6 +2982,9 @@ async function switchModule(moduleName, options = {}) {
 
 function runModuleEntryLoads(moduleName) {
   void (async () => {
+    if (moduleName === "scripture" && window.mindexElectron?.scripturePackCatalog && !state.bibleTranslations.length) {
+      void loadBibleTranslations({ silent: true });
+    }
     if (moduleName === "scripture" && !state.scripturesLoaded && !state.scriptureError) {
       if (!state.scriptureBooks.length) await loadScriptureBooks();
       await loadScriptures();
@@ -3495,6 +3512,12 @@ async function loadScriptureBooks({ silent = false } = {}) {
 }
 
 async function loadScriptureBooksOnce({ silent = false } = {}) {
+  const installed = await globalThis.MindexInstalledScripture?.load() || [];
+  if (installed.length && (!state.client || navigator.onLine === false)) {
+    render();
+    if (state.selectedBookCode) await loadBibleBookVerses({ silent: true });
+    return;
+  }
   if (!requireClient({ silent })) return;
 
   state.scriptureBooksLoading = true;
@@ -3509,7 +3532,7 @@ async function loadScriptureBooksOnce({ silent = false } = {}) {
 
     if (error) throw error;
     state.scriptureBooks = (data || []).map(normalizeServerScriptureBook).sort(sortBibleBooks);
-    if (state.selectedBookCode && !state.scriptureBooks.some((book) => book.code === state.selectedBookCode)) {
+    if (state.selectedBookCode && !(globalThis.MindexInstalledScripture?.get()?.books || state.scriptureBooks).some((book) => book.code === state.selectedBookCode)) {
       state.selectedBookCode = null;
     }
     if(state.bibleTranslations.length)clearSelectedBookOutsideFilter();
@@ -6049,13 +6072,20 @@ async function loadBibleTranslations({ silent = false } = {}) {
 }
 
 async function loadBibleTranslationsOnce({ silent = false } = {}) {
+  const installed = await globalThis.MindexInstalledScripture?.load() || [];
+  if (installed.length && (!state.client || navigator.onLine === false)) {
+    if (state.selectedBookCode) await loadBibleBookVerses({ silent: true });
+    else if (state.module === "scripture") render();
+    return;
+  }
   if (!requireClient({ silent })) return;
 
   try {
     const data = await fetchCachedSupabasePaged("mindex_bible_translations", "id,translation_key,name,language,abbreviation,source,metadata,is_active", (query) =>
       query.eq("is_active", true).order("name", { ascending: true }));
     state.bibleReaderError = "";
-    state.bibleTranslations = (data || []).filter(row => row.is_active !== false && row.metadata?.canonical_source).map(normalizeServerBibleTranslation).sort(sortBibleTranslations);
+    const connected = (data || []).filter(row => row.is_active !== false && row.metadata?.canonical_source).map(normalizeServerBibleTranslation);
+    state.bibleTranslations = [...connected.filter(translation => !globalThis.MindexInstalledScripture?.get(translation.id)), ...installed].sort(sortBibleTranslations);
     if (state.selectedBibleTranslationId && !state.bibleTranslations.some((translation) => translation.id === state.selectedBibleTranslationId)) {
       state.selectedBibleTranslationId = null;
       state.selectedBibleVerse = null;state.selectedBibleVerses = [];state.lastSelectedBibleVerse = null;
@@ -6071,8 +6101,14 @@ async function loadBibleTranslationsOnce({ silent = false } = {}) {
       render();
     }
   } catch (error) {
-    state.bibleTranslations = [];
+    state.bibleTranslations = installed;
     state.bibleBookVerses = [];
+    if (installed.length && (!state.selectedBibleTranslationId || globalThis.MindexInstalledScripture?.get())) {
+      if (!state.selectedBibleTranslationId) state.selectedBibleTranslationId = installed[0].id;
+      state.bibleReaderError = "";
+      if (state.module === "scripture") render();
+      return;
+    }
     state.bibleReaderError = "Bible verse tables are not ready.";
     if (!silent && state.module === "scripture") showToast(error.message || state.bibleReaderError, "error");
     if (state.module === "scripture") render();
@@ -6080,9 +6116,10 @@ async function loadBibleTranslationsOnce({ silent = false } = {}) {
 }
 
 async function loadBibleBookVerses({ silent = false } = {}) {
-  if (!requireClient({ silent })) return;
-  // Edition availability is meaningful only after both catalogs settle.
-  if (!state.bibleTranslations.length || !state.scriptureBooks.length) return;
+  const pack = globalThis.MindexInstalledScripture?.get();
+  if (!pack && !requireClient({ silent })) return;
+  // Server editions need both catalogues. Installed packs carry their own.
+  if (!state.bibleTranslations.length || (!pack && !state.scriptureBooks.length)) return;
   if(state.selectedBookCode && !getBibleBooks().some(b=>b.code===state.selectedBookCode)){state.selectedBookCode="GEN";state.selectedBibleChapter=1;state.selectedBibleVerse=null;state.selectedBibleVerses=[];state.lastSelectedBibleVerse=null;state.scriptureFilter="all";}
   if (!state.selectedBookCode || !state.selectedBibleTranslationId) {
     state.bibleReaderLoading = false;
@@ -6106,7 +6143,7 @@ async function loadBibleBookVerses({ silent = false } = {}) {
     if (state.module === "scripture") render();
     return;
   }
-  const persistentCachedRows = readPersistentBibleChapterCache(selectedTranslationId, selectedBookCode, selectedChapter);
+  const persistentCachedRows = pack ? null : readPersistentBibleChapterCache(selectedTranslationId, selectedBookCode, selectedChapter);
   if (persistentCachedRows) {
     state.bibleReaderLoading = false;
     state.bibleReaderError = "";
@@ -6123,7 +6160,9 @@ async function loadBibleBookVerses({ silent = false } = {}) {
   if (bibleBookVerseLoadPromises.has(cacheKey)) return bibleBookVerseLoadPromises.get(cacheKey);
   const request = (async () => {
     try {
-      const { data, error } = await state.client
+      const { data, error } = pack
+        ? { data: await window.mindexElectron.scripturePackChapter(selectedTranslationId, selectedBookCode, selectedChapter) }
+        : await state.client
         .from("mindex_bible_verses")
         .select("book_code,chapter,verse,verse_end,text,section_title,metadata")
         .eq("is_active", true)
@@ -6135,7 +6174,7 @@ async function loadBibleBookVerses({ silent = false } = {}) {
       if (error) throw error;
       const rows = inferBibleVerseEndRanges((data || []).map(normalizeServerBibleVerse)).sort(sortBibleVerseRows);
       state.bibleVerseCache.set(cacheKey, rows);
-      writePersistentBibleChapterCache(selectedTranslationId, selectedBookCode, selectedChapter, rows);
+      if (!pack) writePersistentBibleChapterCache(selectedTranslationId, selectedBookCode, selectedChapter, rows);
       if (cacheKey !== bibleVerseCacheKey(state.selectedBibleTranslationId, state.selectedBookCode, state.selectedBibleChapter)) {
         return;
       }
@@ -6171,7 +6210,7 @@ async function runBibleTextSearch(value, options = {}) {
     renderDetail();
     return;
   }
-  if (!requireClient()) return;
+  if (!globalThis.MindexInstalledScripture?.get() && !requireClient()) return;
   if (!state.bibleTranslations.length && !state.bibleReaderError) await loadBibleTranslations({ silent: true });
 
   const page = Math.max(0, Number(options.page) || 0);
@@ -6215,6 +6254,7 @@ async function runBibleTextSearch(value, options = {}) {
 }
 
 async function fetchBibleTextSearchRows(query, translationId, page = 0) {
+  if (globalThis.MindexInstalledScripture?.get(translationId)) return window.mindexElectron.scripturePackSearch(translationId, query, page, BIBLE_TEXT_SEARCH_PAGE_SIZE);
   const rpcRows = await fetchBibleTextSearchRowsViaRpc(query, translationId, page);
   if (rpcRows) return rpcRows;
   return fetchBibleTextSearchRowsByBook(query, translationId, page);
@@ -12273,6 +12313,14 @@ async function resolveServiceScriptureBodyReference(serviceId, index, options = 
 }
 
 async function fetchServiceScriptureVerses(reference, requestedTranslation = null) {
+  const localId = requestedTranslation?.id || (!requestedTranslation ? state.selectedBibleTranslationId : "");
+  const local = globalThis.MindexInstalledScripture?.get(localId);
+  if (local) {
+    if (!reference?.book?.code) return [];
+    const rows = await window.mindexElectron.scripturePackChapter(localId, reference.book.code, reference.chapter);
+    cacheServiceScriptureVerses(reference, rows, local.edition);
+    return getCachedServiceScriptureVerses(reference, local.edition);
+  }
   if (!requireClient()) return [];
   await Promise.all([
     ensureBibleBookLookups(),
@@ -16784,7 +16832,8 @@ function toPositiveNumber(value) {
 }
 
 function renderScriptureList() {
-  if (!state.client) {
+  const local = globalThis.MindexInstalledScripture?.get();
+  if (!state.client && !local) {
     refs.songCount.textContent = "";
     refs.songList.innerHTML = renderConnectionList();
     return;
@@ -16804,7 +16853,7 @@ function renderScriptureList() {
     ? `${formatCount(books.length)}권 중 ${formatCount(filtered.length)}권`
     : `전체 ${formatCount(filtered.length)}권`;
 
-  if (state.scriptureError) {
+  if (state.scriptureError && !local) {
     refs.songList.innerHTML = isConnectionUnavailableMessage(state.scriptureError)
       ? renderConnectionList(state.connectionError || state.scriptureError)
       : renderListEmptyState("말씀을 불러올 수 없습니다", state.scriptureError);
@@ -16989,7 +17038,9 @@ function scrollListItemIntoView(item) {
 
 function renderDetail() {
   if (state.module !== "presenter") setRightSidebarContent("");
-  if (isAuthRequired() && !state.auth.session) {
+  const localReader = state.module === "scripture" && globalThis.MindexInstalledScripture?.get();
+  const needsSignIn = isAuthRequired() && !state.auth.session && !(localReader && !state.client);
+  if (needsSignIn) {
     refs.detailPane.innerHTML = renderAuthRequiredDetail();
     refreshIcons(refs.detailPane);
     return;
@@ -17015,7 +17066,7 @@ function renderDetail() {
     return;
   }
 
-  if (state.connectionError) {
+  if (state.connectionError && !localReader) {
     refs.detailPane.innerHTML = renderConnectionEmptyDetail(state.connectionError);
     refreshIcons(refs.detailPane);
     return;
@@ -17607,13 +17658,14 @@ function renderScriptureDetail() {
   const scripture = getSelectedScripture();
   const selectedBook = findBibleBookByCode(scripture?.book_code) || findBibleBookByCode(state.selectedBookCode) || findBibleBookByName(scripture?.book);
 
-  if (!state.client) {
+  const local = globalThis.MindexInstalledScripture?.get();
+  if (!state.client && !local) {
     refs.detailPane.innerHTML = renderConnectionEmptyDetail();
     refreshIcons(refs.detailPane);
     return;
   }
 
-  if (state.scriptureError) {
+  if (state.scriptureError && !local) {
     refs.detailPane.innerHTML = renderUnavailableDetail("scripture", "말씀", state.scriptureError);
     refreshIcons(refs.detailPane);
     return;
@@ -19144,6 +19196,8 @@ function findBibleTranslation(value) {
 
 function bibleReferenceBookForTranslation(book, translation) {
   if (!book || !translation) return null;
+  const pack = globalThis.MindexInstalledScripture?.get(translation.id);
+  if (pack) return pack.books.find(entry => entry.code === book.code) || null;
   const metadata = translation.metadata || {};
   const supplement = metadata.supplement_books?.find(entry => entry.id === book.code);
   const edition = metadata.edition_books?.find(entry => entry.id === book.code);
@@ -19830,6 +19884,8 @@ function formatNumericMarker(value, width) {
 
 var supplementalBookProjection;
 function getBibleBooks(availableOnly = true) {
+  const local = globalThis.MindexInstalledScripture?.get();
+  if (local) return local.books;
   const base = state.scriptureBooks.length ? state.scriptureBooks : BIBLE_BOOKS;
   const identity = state.selectedBibleTranslationId + (availableOnly ? ":available" : ":all-editions");
   if (!supplementalBookProjection) supplementalBookProjection = new Map();

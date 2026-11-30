@@ -5,6 +5,11 @@ globalThis.__mindexTestIsolation = testIsolation;
 const { createUpdateController } = require("./updater");
 const { importKeynoteDeck } = require("./keynote-importer");
 const { pathToFileURL } = require('node:url');
+const { createScripturePackReader } = require("./scripture-packs");
+const scripturePacks = createScripturePackReader([
+  path.join(app.getPath("userData"), "mindex-packs", "scripture"),
+  path.join(process.resourcesPath, "scripture-packs"),
+]);
 const keynoteBridge = require('./keynote-bridge').createKeynoteBridge({isController:event=>isControllerRequest(event)
   && event.senderFrame.url.split(/[?#]/)[0]===pathToFileURL(indexPath()).href});
 
@@ -249,6 +254,15 @@ function isControllerRequest(event) {
     && event.sender === mainWindow.webContents
     && event.senderFrame === mainWindow.webContents.mainFrame);
 }
+
+function scripturePackRequest(event, action, ...args) {
+  if (!isControllerRequest(event) || event.senderFrame.url.split(/[?#]/)[0] !== pathToFileURL(indexPath()).href) return null;
+  return scripturePacks[action](...args);
+}
+
+ipcMain.handle("mindex:scripture-pack-catalog", event => scripturePackRequest(event, "catalog"));
+ipcMain.handle("mindex:scripture-pack-chapter", (event, ...args) => scripturePackRequest(event, "chapter", ...args));
+ipcMain.handle("mindex:scripture-pack-search", (event, ...args) => scripturePackRequest(event, "search", ...args));
 
 function updateRequest(event, action) {
   if (!isControllerRequest(event)) return { ok: false, reason: "untrusted-window" };

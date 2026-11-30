@@ -88,6 +88,7 @@
       "mindex.song-timing.js",
       "mindex.praise-media.js",
       "mindex.scripture-repair-display.js",
+      "mindex.installed-scripture.js",
       "mindex.pptx.js",
       "mindex.worship-input.js",
       "mindex.presenter-tools.js",
