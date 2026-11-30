@@ -13,6 +13,8 @@ on:
       - .github/workflows/desktop-release.yml
       - electron-builder.test.cjs
       - electron-builder.internal.cjs
+      - electron-builder.media-pack.cjs
+      - electron-builder.scripture-pack.cjs
       - internal-release.json
       - scripts/publish-internal.py
       - tests/test_internal_updater.cjs
@@ -24,6 +26,10 @@ on:
       - tools/broadcast-prototype/**
       - electron/**
       - mindex.desktop-ui.js
+      - mindex.installed-scripture.js
+      - tools/shared_media_pack.cjs
+      - tests/test_shared_media_pack.cjs
+      - tests/test_scripture_packs.cjs
       - tests/test_desktop_update_ui.cjs
       - tests/smoke_internal_update.py
       - mindex.presenter-lifetime.js
