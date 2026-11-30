@@ -7,7 +7,7 @@ function installedScripturePack(translationId = state.selectedBibleTranslationId
 }
 
 function loadInstalledScripturePacks() {
-  if (!window.mindexElectron?.scripturePackCatalog) return Promise.resolve([]);
+  if (!hasInstalledScriptureBridge()) return undefined;
   if (!installedScriptureCatalogPromise) {
     installedScriptureCatalogPromise = window.mindexElectron.scripturePackCatalog().then((catalog) => {
       for (const { translation, books } of catalog || []) {
@@ -34,7 +34,7 @@ async function initializeInstalledScriptureStorage(legacyProject) {
     });
   } catch (error) {
     const installed = await loadInstalledScripturePacks();
-    if (!installed.length) throw error;
+    if (!installed?.length) throw error;
     state.client = null;
     state.connectionError = "서버 연결이 끊겼습니다. 설치된 성경은 읽을 수 있습니다.";
   }

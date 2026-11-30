@@ -3498,7 +3498,8 @@ async function loadScriptureBooks({ silent = false } = {}) {
 }
 
 async function loadScriptureBooksOnce({ silent = false } = {}) {
-  const installed = await globalThis.MindexInstalledScripture?.load() || [];
+  const loadingPack = globalThis.MindexInstalledScripture?.load();
+  const installed = loadingPack ? await loadingPack : [];
   if (globalThis.MindexInstalledScripture?.useOffline(installed)) return;
   if (!requireClient({ silent })) return;
 
@@ -6054,7 +6055,8 @@ async function loadBibleTranslations({ silent = false } = {}) {
 }
 
 async function loadBibleTranslationsOnce({ silent = false } = {}) {
-  const installed = await globalThis.MindexInstalledScripture?.load() || [];
+  const loadingPack = globalThis.MindexInstalledScripture?.load();
+  const installed = loadingPack ? await loadingPack : [];
   if (globalThis.MindexInstalledScripture?.useOffline(installed)) return;
   if (!requireClient({ silent })) return;
 
