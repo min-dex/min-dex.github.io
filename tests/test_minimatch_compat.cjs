@@ -15,7 +15,7 @@ const from = name => createRequire(location(name) + '/package.json');
 const legacy = from('glob')('minimatch');
 test('only the pinned official patched engine performs matching', () => {
   const req = createRequire(from('glob').resolve('minimatch'));
-  assert.equal(req('minimatch/package.json').version, '11.0.1');
+  assert.equal(req('minimatch/package.json').version, '11.0.10');
   assert.equal(typeof req('minimatch').Minimatch.prototype.mergeRows, 'function');
   assert.equal(typeof legacy, 'function');
   assert.equal(typeof legacy.Minimatch.prototype.mergeRows, 'function');
@@ -46,7 +46,7 @@ test('glob7 dot, braces, nonull, ignored files and async match', async () => {
 });
 test('official amplification guard survives the legacy bridge under a deadline', () => {
   for (const consumer of ['glob', 'app-builder-lib']) {
-    const program = `const assert=require('node:assert/strict'),{createRequire}=require('node:module');const m=createRequire(process.argv[1])('minimatch');const mm=new m.Minimatch(Array(30).fill('**/../a/b').join('/'),{optimizationLevel:2,braceExpandMax:64});assert.equal(mm.set.length,64);`;
+    const program = `const assert=require('node:assert/strict'),{createRequire}=require('node:module');const m=createRequire(process.argv[1])('minimatch');assert.throws(()=>new m.Minimatch(Array(30).fill('**/../a/b').join('/'),{optimizationLevel:2,braceExpandMax:64}),{name:'RangeError',message:/too many patterns/});`;
     const r = spawnSync(process.execPath, ['-e', program, location(consumer) + '/package.json'], { timeout: 5000, maxBuffer: 8192 });
     assert.equal(r.status, 0, r.error?.message || r.stderr.toString());
   }

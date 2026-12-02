@@ -15,5 +15,9 @@ overrides:
   # Isolated experiment: official patched engine; legacy call shape bridge only.
   'minimatch@3.1.5': file:tools/minimatch-compat
   'minimatch@5.1.9': file:tools/minimatch-compat
-  'minimatch@9.0.9': 11.0.1
-  'minimatch@10.2.6': 11.0.1
+  'minimatch@9.0.9': 11.0.10
+  'minimatch@10.2.6': 11.0.10
+
+  # Keep the packaging toolchain on patched transitive releases.
+  'cross-spawn@7.0.6': 7.1.0
+  'tar@7.5.22': 8.0.2
