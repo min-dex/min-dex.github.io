@@ -210,3 +210,47 @@
 .svc-offering-video-search ul { display: grid; gap: 3px; list-style: none; }
 .svc-offering-video-search li button { display: flex; width: 100%; justify-content: space-between; gap: 8px; text-align: left; }
 .svc-offering-video-search li span { flex-shrink: 0; color: var(--ink-3); }
+
+/* Keep the native display menu with a readable closed label. */
+.svc-presenter-screen-select {
+  display: inline-flex;
+  position: relative;
+  max-width: 198px;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 6px;
+  border-radius: var(--r);
+  background: var(--ui-surface-field);
+  color: var(--ink-3);
+  cursor: pointer;
+}
+.svc-presenter-screen-select svg { width: 16px; height: 16px; }
+.svc-presenter-screen-select select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: inherit;
+}
+.svc-presenter-screen-select:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.svc-presenter-screen-caption {
+  display: grid;
+  min-width: 0;
+  line-height: 1.1;
+  text-align: left;
+}
+.svc-presenter-screen-caption > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.svc-presenter-screen-caption > small {
+  font-size: 0.9em;
+  white-space: nowrap;
+}
+.svc-presenter-screen-caption > small:empty { display: none; }

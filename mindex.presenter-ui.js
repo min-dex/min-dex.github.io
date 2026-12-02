@@ -250,13 +250,19 @@ function renderPresenterScreenManagement(serviceId, slides = []) {
 
 function renderPresenterScreenControl() {
   if (state.presenter.screens.length) {
+    const auto = uiText("presenter.option.auto");
+    const selected = state.presenter.screens.find(screen => screen.key === state.presenter.selectedScreenId);
     return `
-      <label class="svc-presenter-screen-select" title="송출 화면 선택">
+      <label class="svc-presenter-screen-select" title="${escapeAttr(selected?.label || auto)}">
         <i data-lucide="monitor" aria-hidden="true"></i>
+        <span class="svc-presenter-screen-caption" aria-hidden="true">
+          <span data-presenter-screen-name>${escapeHtml(selected?.name || selected?.label || auto)}</span>
+          <small data-presenter-screen-resolution>${escapeHtml(selected?.resolution || "")}</small>
+        </span>
         <select data-presenter-screen-select aria-label="송출 화면 선택">
-          <option value="">${escapeHtml(uiText("presenter.option.auto"))}</option>
+          <option value="" data-name="${escapeAttr(auto)}">${escapeHtml(auto)}</option>
           ${state.presenter.screens.map((screen) => `
-            <option value="${escapeAttr(screen.key)}" ${state.presenter.selectedScreenId === screen.key ? "selected" : ""}>
+            <option value="${escapeAttr(screen.key)}" data-name="${escapeAttr(screen.name || screen.label)}" data-resolution="${escapeAttr(screen.resolution || "")}" ${state.presenter.selectedScreenId === screen.key ? "selected" : ""}>
               ${escapeHtml(screen.label)}
             </option>
           `).join("")}
@@ -268,6 +274,15 @@ function renderPresenterScreenControl() {
       <i data-lucide="monitor"></i>
       <span class="svc-presenter-screen-label">화면 감지</span>
     </button>`;
+}
+
+function updatePresenterScreenCaption(select) {
+  const label = select.closest(".svc-presenter-screen-select");
+  const option = select.selectedOptions[0];
+  if (!label || !option) return;
+  label.title = option.text.trim();
+  label.querySelector("[data-presenter-screen-name]").textContent = option.dataset.name;
+  label.querySelector("[data-presenter-screen-resolution]").textContent = option.dataset.resolution || "";
 }
 
 function renderPresenterAlwaysOnTopControl({ buttonStyle = false } = {}) {

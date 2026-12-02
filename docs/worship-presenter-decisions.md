@@ -5721,6 +5721,10 @@ reuse that exact context instead of recalculating the same hierarchy/signature a
 each step. Stale references still take the existing guarded fallback; slide order,
 output state, drafts and saved worship data are unchanged.
 
+The output screen selector shows its name and resolution on separate lines so the
+resolution remains visible in a narrow controller rail. The native menu and
+the tooltip keep the full display name and resolution.
+
 Sermon title elements accept one authored subtitle line in their existing config.
 Chromakey places the subtitle in the existing scripture citation tab style.
 Fullscreen shows it on its own line between the title and assignee, with a type

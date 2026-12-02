@@ -9816,6 +9816,7 @@ function handleDetailChange(event) {
   const presenterScreenSelect = event.target.closest("[data-presenter-screen-select]");
   if (presenterScreenSelect) {
     state.presenter.selectedScreenId = presenterScreenSelect.value || null;
+    updatePresenterScreenCaption(presenterScreenSelect);
     if (state.presenter.selectedScreenId) {
       safeStorageSet("local", PRESENTER_TARGET_SCREEN_STORAGE_KEY, state.presenter.selectedScreenId);
     } else {
@@ -28407,6 +28408,8 @@ function normalizePresenterScreen(screen = {}, index = 0, currentScreen = null) 
   return {
     key,
     label: labelParts.join(" · "),
+    name: labelParts[0],
+    resolution,
     isPrimary,
     isCurrent,
     rect: {
