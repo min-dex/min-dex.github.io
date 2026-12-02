@@ -31,6 +31,13 @@ try:
               check(subtitleField?.value==='한 줄 부제','subtitle input');
               subtitleField.value='바뀐 부제';updateServiceItemField(subtitleField,{deferPresenterRefresh:true});
               check(parseServiceItemMemo(getServiceItems(sid)[itemIndex].memo).sermonSubtitle==='바뀐 부제','subtitle update');
+              const savedRows=buildWorshipPersistenceRows(service,getServiceItems(sid));
+              const savedSermon=savedRows.elements.find(row=>row.config.sermonSubtitle==='바뀐 부제');
+              check(savedSermon,'subtitle was not included in persisted element config');
+              const reopened=groupWorshipElements(savedRows.sections,savedRows.elements)[sid].find(x=>x.id===savedSermon.id);
+              check(parseServiceItemMemo(reopened.memo).sermonSubtitle==='바뀐 부제','subtitle missing after re-open');
+              const cleared=serviceElementConfigForSave(savedSermon.config,{...parseServiceItemMemo(reopened.memo),sermonSubtitle:''},{item:reopened,service});
+              check(!Object.hasOwn(cleared,'sermonSubtitle'),'cleared subtitle was retained');
               presenterSlideBuildCache.delete(sid);
               const current=getServiceItems(sid)[itemIndex],currentMemo=parseServiceItemMemo(current.memo);
               const sermon=presenterElementSlideFromMemoCore(current,{sectionKey:'sermon',sectionTitle:'설교',sectionHeading:'설교'},itemIndex,currentMemo,current.raw_title,service);

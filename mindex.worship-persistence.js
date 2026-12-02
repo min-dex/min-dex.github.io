@@ -846,6 +846,8 @@ function serviceElementConfigForSave(existingConfig = {}, parsed = emptyServiceI
     delete config.titleSlide;
     delete config.title_slide;
   }
+  if (parsed.sermonSubtitle) config.sermonSubtitle = parsed.sermonSubtitle;
+  else delete config.sermonSubtitle;
   if (outputMode) config.outputMode = outputMode;
   else delete config.outputMode;
   if (contentState.inputMode) config.inputMode = contentState.inputMode;

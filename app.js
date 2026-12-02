@@ -4895,6 +4895,7 @@ function groupWorshipElements(sections = [], elements = []) {
         textHighlights,
         announcementRegions: config.announcementRegions,
         introSlide,
+        sermonSubtitle: config.sermonSubtitle,
         slides: manualSlides,
         asset,
         audioAsset,
