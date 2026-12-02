@@ -43,11 +43,17 @@ try:
               const sermon=presenterElementSlideFromMemoCore(current,{sectionKey:'sermon',sectionTitle:'설교',sectionHeading:'설교'},itemIndex,currentMemo,current.raw_title,service);
               check(sermon?.sermonSubtitle==='바뀐 부제','fullscreen subtitle missing');
               const frame=document.createElement('div');frame.className='presenter-output-root no-chromakey';
-              frame.innerHTML=renderPresenterTitleAssigneeSlide(sermon);
+              frame.innerHTML=renderPresenterSlideFrame(sermon,{noChromakey:true});
               check(frame.querySelector('.presenter-sermon-subtitle')?.textContent==='바뀐 부제','subtitle markup');
               document.body.append(frame);
               const subtitle=frame.querySelector('.presenter-sermon-subtitle');
               check(getComputedStyle(subtitle).display==='block' && getComputedStyle(subtitle).whiteSpace==='nowrap','fullscreen subtitle must take one line');
+              const title=frame.querySelector('.presenter-title-assignee-content'),person=frame.querySelector('.presenter-title-assignee-person');
+              check(title.nextElementSibling===subtitle && subtitle.nextElementSibling===person,'fullscreen order must be title/subtitle/assignee');
+              check(title.getBoundingClientRect().top<subtitle.getBoundingClientRect().top &&
+                subtitle.getBoundingClientRect().top<person.getBoundingClientRect().top,'fullscreen fields must occupy separate rows');
+              check(parseFloat(getComputedStyle(title).fontSize)>parseFloat(getComputedStyle(subtitle).fontSize) &&
+                getComputedStyle(subtitle).fontSize!==getComputedStyle(person).fontSize,'subtitle needs its own type scale '+[title,subtitle,person].map(e=>getComputedStyle(e).fontSize).join(','));
               const mini=document.createElement('div');
               mini.className='svc-slide-mini-output no-chromakey';
               frame.before(mini);mini.append(frame);
@@ -56,7 +62,17 @@ try:
               frame.innerHTML=renderPresenterTitleAssigneeSlide({...sermon,assignee:''});
               check(frame.querySelector('.presenter-sermon-subtitle')?.textContent==='바뀐 부제','subtitle depends on assignee');
               const chroma=presenterElementSlideFromMemoCore(current,{sectionKey:'sermon',sectionTitle:'설교'},itemIndex,currentMemo,current.raw_title,{...service,source_ref:{presenter_output_context:'chromakey'}});
-              check(!chroma?.sermonSubtitle,'subtitle leaked into chromakey');
+              check(chroma?.sermonSubtitle==='바뀐 부제','chromakey subtitle missing from slide');
+              frame.className='presenter-output-root';
+              frame.innerHTML=renderPresenterSlideFrame(chroma,{noChromakey:false});
+              document.body.append(frame);
+              const tab=frame.querySelector('.presenter-citation-tab.presenter-sermon-subtitle-tab');
+              check(tab?.textContent==='바뀐 부제' && !frame.querySelector('.presenter-sermon-subtitle'),'chromakey subtitle must use citation bar only');
+              const bar=getComputedStyle(tab);
+              check(bar.position==='absolute' && bar.backgroundColor==='rgb(255, 255, 255)' && bar.whiteSpace==='nowrap','chromakey bar geometry');
+              frame.innerHTML=renderPresenterSlideFrame({...chroma,sermonSubtitle:''},{noChromakey:false});
+              check(!frame.querySelector('.presenter-sermon-subtitle-tab'),'empty subtitle reserved a bar');
+              frame.remove();
               const savedPresenter={serviceId:state.presenter.serviceId,slides:state.presenter.slides};
               const liveSlides=buildServicePresenterSlidesUncached(sid),directSlideIndex=liveSlides.findIndex(slide=>slide.elementId===current.id);
               check(directSlideIndex>=0,'outline slide fixture missing');

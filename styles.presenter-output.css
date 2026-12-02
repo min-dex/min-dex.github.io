@@ -1113,9 +1113,9 @@
 }
 .presenter-output-root.no-chromakey .presenter-sermon-subtitle {
   display: block;
-  margin-top: 1.25cqh;
+  max-width: 100%;
   overflow: hidden;
-  font-size: 0.48em;
+  font-size: calc(60 * var(--presenter-stage-unit));
   font-weight: var(--presenter-weight-body);
   line-height: 1.2;
   text-overflow: ellipsis;
@@ -1244,6 +1244,21 @@
 /* Bound the assignee's intrinsic grid contribution before fitting long names. */
 :is(.svc-slide-mini-output, .presenter-output-root).no-chromakey .presenter-title-assignee-person {
   max-width: min(100%, 44cqw);
+}
+/* A sermon subtitle takes its own row on the fullscreen output. */
+.presenter-output-root.no-chromakey:not(.svc-slide-mini-canvas) .presenter-title-assignee--sermon:has(> .presenter-sermon-subtitle) {
+  height: auto;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1cqh;
+}
+.presenter-output-root.no-chromakey:not(.svc-slide-mini-canvas) .presenter-title-assignee--sermon:has(> .presenter-sermon-subtitle) > .presenter-title-assignee-person {
+  justify-self: start;
+  text-align: left;
+}
+.presenter-sermon-subtitle-tab {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 /* Fullscreen order headings retain their heading role. */
 :is(.svc-slide-mini-output, .presenter-output-root).no-chromakey :is(.presenter-title-assignee-title, .presenter-title-assignee-order),

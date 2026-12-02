@@ -5722,8 +5722,9 @@ each step. Stale references still take the existing guarded fallback; slide orde
 output state, drafts and saved worship data are unchanged.
 
 Sermon title elements accept one authored subtitle line in their existing config.
-Only clean/fullscreen sermon-title slides show it, directly below the main title.
-Chromakey output, other elements and empty subtitles reserve no space. Preserve
+Chromakey places the subtitle in the existing scripture citation tab style.
+Fullscreen shows it on its own line between the title and assignee, with a type
+size separate from support metadata. Empty subtitles reserve no space. Preserve
 the main title, assignee, drafts and atomic worship save behavior.
 
 ## 2026-11-03 파일 불러오기 안내 간소화

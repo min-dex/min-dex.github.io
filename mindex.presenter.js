@@ -465,9 +465,7 @@ function presenterElementSlideFromMemoCore(item, section, index, memo, displayTe
     const compactLabel = compactSearchValue(safeLabel);
     const orderTitle = String(section.sectionHeading || section.sectionTitle || section.sectionLabel || "").trim();
     const sermonTitle = section.sectionKey === "sermon" || ["설교", "설교제목"].includes(compactLabel);
-    const sermonSubtitle = sermonTitle && !presenterServiceUsesChromakey(service)
-      ? String(memo.sermonSubtitle || "").trim()
-      : "";
+    const sermonSubtitle = sermonTitle ? String(memo.sermonSubtitle || "").trim() : "";
     const contentTitle = sermonTitle
       ? presenterSermonContentTitle(displayText)
       : compactLabel === "특송"
@@ -4243,7 +4241,7 @@ function renderPresenterSlideBody(slide, options = {}) {
   if (layout !== PRESENTER_SLIDE_LAYOUTS.BLANK && elementType === PRESENTER_ELEMENT_TYPES.SCRIPTURE_TEXT && presenterScriptureContextUsesAddressTab(slide?.scriptureContext)) return renderPresenterCitationTabSlide(slide);
   if (elementType === PRESENTER_ELEMENT_TYPES.SCRIPTURE_TEXT && presenterScriptureContextUsesReadingForm(slide?.scriptureContext)) return renderPresenterScriptureReadingSlide(slide);
   if (layout === PRESENTER_SLIDE_LAYOUTS.LOWER_BAR_TEXT && elementType === PRESENTER_ELEMENT_TYPES.TITLE_ASSIGNEE) {
-    return renderPresenterReadingAssigneeTab(slide) + renderPresenterTitleAssigneeSlide(slide);
+    return renderPresenterReadingAssigneeTab(slide) + renderPresenterTitleAssigneeSlide(slide, { noChromakey: Boolean(options.noChromakey) });
   }
   if (layout === PRESENTER_SLIDE_LAYOUTS.LOWER_BAR_TEXT && slide?.type === "song-title" && slide.sectionHeading) return renderPresenterSectionSongTitleSlide(slide);
   if (layout === PRESENTER_SLIDE_LAYOUTS.BLANK) return "";
@@ -4423,7 +4421,7 @@ function renderPresenterReadingAssigneeTab(slide) {
     : "";
 }
 
-function renderPresenterTitleAssigneeSlide(slide) {
+function renderPresenterTitleAssigneeSlide(slide, { noChromakey = true } = {}) {
   const title = String(slide.title || slide.text || slide.label || "").trim();
   const assignee = String(slide.assignee || slide.subtitle || "").trim();
   const orderTitle = String(slide.orderTitle || "").trim();
@@ -4435,10 +4433,14 @@ function renderPresenterTitleAssigneeSlide(slide) {
   const assigneeChars = presenterLineCharEstimate(assignee);
   const orderChars = presenterLineCharEstimate(orderTitle);
   const contentChars = presenterLineCharEstimate(contentTitle);
-  if (presenterTitleAssigneeIsSermon(slide) && contentTitle) {
+  if (presenterTitleAssigneeIsSermon(slide) && (contentTitle || sermonSubtitle)) {
+    const subtitle = sermonSubtitle ? escapeHtml(sermonSubtitle) : "";
+    const heading = contentTitle ? contentMarkup : escapeHtml(title);
     return `
+      ${subtitle && !noChromakey ? `<div class="presenter-citation-tab presenter-sermon-subtitle-tab">${subtitle}</div>` : ""}
       <div class="presenter-slide-text presenter-title-assignee presenter-title-assignee--sermon">
-        <span class="presenter-title-assignee-content" style="--line-chars: ${escapeAttr(contentChars)}"><span>${contentMarkup}</span>${sermonSubtitle ? `<small class="presenter-sermon-subtitle">${escapeHtml(sermonSubtitle)}</small>` : ""}</span>
+        <span class="presenter-title-assignee-content" style="--line-chars: ${escapeAttr(contentTitle ? contentChars : titleChars)}">${heading}</span>
+        ${subtitle && noChromakey ? `<span class="presenter-sermon-subtitle">${subtitle}</span>` : ""}
         ${assignee ? `<span class="presenter-title-assignee-person" style="--line-chars: ${escapeAttr(assigneeChars)}">${escapeHtml(assignee)}</span>` : ""}
       </div>
     `;
