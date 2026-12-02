@@ -1,6 +1,6 @@
 {
   "generator": "terser@5.44.0",
-  "version": "20261201-media-packs-122",
+  "version": "20261202-sermon-display-123",
   "options": {
     "compress": false,
     "mangle": {
