@@ -20,6 +20,7 @@ on:
       - tests/test_internal_updater.cjs
       - tests/test_internal_publication.py
       - package.json
+      - build/mindex-christmas.icns
       - pnpm-lock.yaml
       - pnpm-workspace.yaml
       - tools/broadcast-engine/**

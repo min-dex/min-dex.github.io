@@ -9,6 +9,11 @@ const asar = createRequire(builder.resolve('app-builder-lib'))('@electron/asar')
 const {identity} = require('../scripts/product-identity.cjs');
 const {fileIdentity} = require('../scripts/packaged-encoder-identity.cjs');
 const [resources, target] = process.argv.slice(2);
+if (target.startsWith('mac-')) {
+ const sourceIcon = require('../package.json').build.mac.icon;
+ assert.ok(fs.readFileSync(path.join(resources, 'icon.icns')).equals(fs.readFileSync(sourceIcon)),
+   'packaged Mac icon must match the native .icns');
+}
 const archive = path.join(resources, 'app.asar');
 const packagedPaths = new Set(asar.listPackage(archive).map(name => name.replace(/\\/g, '/').replace(/^\//, '')));
 assert.ok(!packagedPaths.has('tools/broadcast-prototype/encoder-test.mjs'), 'unused encoder rehearsal must stay out of the installer');
