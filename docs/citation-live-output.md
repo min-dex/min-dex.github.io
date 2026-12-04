@@ -1,6 +1,6 @@
 # Citation Quick Insert
 
-- The citation input exposes an `즉시 송출` checkbox, enabled by default.
+- The `즉시 송출` checkbox sits directly below the `실시간 말씀` label and is enabled by default. The 35px address input sits to the right of that group and moves below it when the group is too narrow. Both controls expose a visible keyboard focus.
 - The live scripture composer sits at the right edge of the controller toolbar and wraps within the toolbar when space is limited. The citation section keeps its existing editing controls and has no duplicate shortcut to the toolbar input. Rerendering preserves the toolbar draft and caret.
 - The controller session retains the setting across board renders. Changing the checkbox never changes the current output.
 - Enter captures the setting before asynchronous verse lookup. When enabled, successful lookup jumps to the first added verse and opens the output if needed. When disabled, it adds and saves without explicit selection, output opening, or scrolling.
