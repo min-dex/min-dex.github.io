@@ -6331,10 +6331,11 @@ body[data-module="presenter"] .svc-presenter-toolbar::before {
 /* One live scripture composer in the shared toolbar; wrap using available space. */
 .svc-toolbar-scripture { order:3; flex:1 1 300px; min-width:0; max-width:520px; margin-inline-start:auto; container-type:inline-size; }
 .svc-toolbar-scripture .svc-citation-composer { margin:0; padding:0; border:0; border-radius:0; background:none; display:grid; grid-template-columns:max-content minmax(0, 1fr); align-items:center; gap:6px 10px; }
-.svc-toolbar-scripture .svc-citation-composer-heading { display:grid; justify-content:start; justify-items:start; gap:2px; margin:0; }
+.svc-toolbar-scripture .svc-citation-composer-heading { display:grid; align-self:start; justify-content:start; justify-items:start; gap:2px; margin:0; }
 .svc-toolbar-scripture .svc-citation-composer-heading > span { white-space:nowrap; line-height:16px; }
 .svc-toolbar-scripture .svc-slide-citation-auto-output { min-height:18px; line-height:18px; }
 .svc-toolbar-scripture .svc-slide-citation-reference-input { box-sizing:border-box; }
+.svc-citation-enter-hint { margin-block-start:3px; padding-inline:1px; color:var(--ink-3); font-size:var(--ui-label-size); line-height:16px; }
 .svc-toolbar-scripture .svc-citation-composer + .svc-citation-composer { margin-top:5px; }
 @container (max-width: 215px) {
   .svc-toolbar-scripture .svc-citation-composer { grid-template-columns:minmax(0, 1fr); }

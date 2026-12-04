@@ -4,6 +4,7 @@
 - The live scripture composer sits at the right edge of the controller toolbar and wraps within the toolbar when space is limited. The citation section keeps its existing editing controls and has no duplicate shortcut to the toolbar input. Rerendering preserves the toolbar draft and caret.
 - The controller session retains the setting across board renders. Changing the checkbox never changes the current output.
 - Enter captures the setting before asynchronous verse lookup. When enabled, successful lookup jumps to the first added verse and opens the output if needed. When disabled, it adds and saves without explicit selection, output opening, or scrolling.
+- The address field shows `Enter로 추가` and exposes it as its accessible description. After an immediate send, move focus from the cleared field to the existing Next control so the normal direction keys work before saving finishes. Keep focus with any newer input or another control, and leave focus in the field when immediate send is off.
 - A browser window is reserved synchronously within the Enter gesture when output is closed. It navigates to the presenter only after lookup succeeds, and closes on lookup failure.
 - Duplicate Enter requests for the same element are ignored while resolving. IME composition does not submit. Switching services while resolving prevents automatic navigation on completion.
 - Tests: `smoke_citation_sidebar.py`, `smoke_citation_output_navigation.py` and `smoke_citation_toggle_layout.py`.

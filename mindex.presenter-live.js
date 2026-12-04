@@ -525,6 +525,10 @@ async function appendPresenterCitationReference(input, options = {}) {
         reservedWindow = null;
       }
       if (shouldOpenOutput) await openPresenterOutput(serviceId);
+      if (document.activeElement === input && !input.value && state.selectedServiceId === serviceId) {
+        const next = refs.rightSidebar?.querySelector(`[data-presenter-action="next"][data-service-id="${CSS.escape(serviceId)}"]:enabled`);
+        next?.focus({ preventScroll: true });
+      }
     } else {
       renderPresenterControlState(serviceId);
     }

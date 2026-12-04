@@ -37,6 +37,8 @@ try:
                       assert(input,'toolbar input missing');
                       assert(document.querySelectorAll('[data-presenter-citation-reference-input]').length===1,'duplicate input');
                       const composer=input.closest('.svc-citation-composer');
+                      const hint=document.getElementById(input.getAttribute('aria-describedby'));
+                      assert(hint?.textContent==='Enter로 추가' && hint.getBoundingClientRect().top>=input.getBoundingClientRect().bottom,'Enter hint placement');
                       const rail=refs.songList.querySelector('.svc-presenter-input-rail');
                       const preview=sidebar.querySelector('.svc-presenter-live-panel');
                       assert(!sidebar.querySelector('[data-presenter-citation-reference-input]'),'sidebar duplicate');

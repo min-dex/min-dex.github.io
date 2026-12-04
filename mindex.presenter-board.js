@@ -995,28 +995,6 @@ function renderPresenterBoardSubgroup(subgroup, activeIndex, serviceId, options 
     </div>`;
 }
 
-function renderPresenterCitationComposer(subgroup, serviceId) {
-  const slide = subgroup.slides.find(({ slide }) => slide?.liveScriptureControl)?.slide;
-  if (!slide?.elementId) return "";
-  return `
-    <div class="svc-citation-composer" role="group" aria-label="실시간 말씀 입력">
-      <div class="svc-citation-composer-heading">
-        <span><i data-lucide="radio" aria-hidden="true"></i>실시간 말씀</span>
-        <label class="svc-slide-citation-auto-output">
-          <input type="checkbox" data-presenter-citation-auto-output ${presenterCitationAutoOutput ? "checked" : ""} />
-          <span>즉시 송출</span>
-        </label>
-      </div>
-      <div class="svc-citation-composer-entry">
-        <input class="svc-slide-citation-reference-input" type="text"
-          data-presenter-citation-reference-input data-service-id="${escapeAttr(serviceId)}"
-          data-presenter-citation-element-id="${escapeAttr(slide.elementId)}"
-          data-presenter-citation-slot-key="${escapeAttr(slide.slotKey || "")}"
-          placeholder="예: 롬 5:7–8; 요 15:9" aria-label="실시간 인용 구절" autocomplete="off" />
-      </div>
-    </div>`;
-}
-
 function renderPresenterBoardItemActions(serviceId, context) {
   const photoTiming = servicePraiseInputMode(context.item) === "audio_praise"
     && (context.timingEntries || []).some(({slide}) => slide.serviceTimingPage && slide.songTimingEligible);

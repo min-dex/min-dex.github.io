@@ -695,6 +695,30 @@ function renderPresenterPreparationField(service, field) {
   return `<label class="svc-presenter-preparation-field-row"><span class="svc-presenter-preparation-field-label">${escapeHtml(field.label)}</span>${control}</label>`;
 }
 
+function renderPresenterCitationComposer(subgroup, serviceId) {
+  const slide = subgroup.slides.find(({ slide }) => slide?.liveScriptureControl)?.slide;
+  if (!slide?.elementId) return "";
+  const hintId = escapeAttr(`citation-enter-${serviceId}-${slide.elementId}`);
+  return `
+    <div class="svc-citation-composer" role="group" aria-label="실시간 말씀 입력">
+      <div class="svc-citation-composer-heading">
+        <span><i data-lucide="radio" aria-hidden="true"></i>실시간 말씀</span>
+        <label class="svc-slide-citation-auto-output">
+          <input type="checkbox" data-presenter-citation-auto-output ${presenterCitationAutoOutput ? "checked" : ""} />
+          <span>즉시 송출</span>
+        </label>
+      </div>
+      <div class="svc-citation-composer-entry">
+        <input class="svc-slide-citation-reference-input" type="text"
+          data-presenter-citation-reference-input data-service-id="${escapeAttr(serviceId)}"
+          data-presenter-citation-element-id="${escapeAttr(slide.elementId)}"
+          data-presenter-citation-slot-key="${escapeAttr(slide.slotKey || "")}"
+          placeholder="예: 롬 5:7–8; 요 15:9" aria-label="실시간 인용 구절" aria-describedby="${hintId}" autocomplete="off" />
+        <small class="svc-citation-enter-hint" id="${hintId}">Enter로 추가</small>
+      </div>
+    </div>`;
+}
+
 function renderPresenterToolbarScripture(service, slides) {
   const controls = slides.filter((slide, index) => slide.liveScriptureControl && slide.elementId
     && slides.findIndex(candidate => candidate.liveScriptureControl && candidate.elementId === slide.elementId) === index);

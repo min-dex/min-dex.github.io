@@ -61,6 +61,11 @@ def main():
               const input=document.createElement('input');
               input.dataset.serviceId=serviceId;input.dataset.presenterCitationElementId=elementId;
               input.dataset.presenterCitationReferenceInput='';
+              document.body.append(input);
+              refs.rightSidebar=document.createElement('aside');
+              const nextButton=document.createElement('button');
+              nextButton.dataset.presenterAction='next';nextButton.dataset.serviceId=serviceId;
+              refs.rightSidebar.append(nextButton);document.body.append(refs.rightSidebar);
               let live=false,actions=[],saves=0,resolutions=0,release,opens=0,scrolls=0,reservations=0,closed=0;
               isPresenterOutputWindowOpen=()=>live;
               window.open=()=>{reservations++;return {closed:false,location:{replace:()=>{}},close(){this.closed=true;closed++}}};
@@ -82,7 +87,7 @@ def main():
               resolveServiceScriptureBeforeSave=()=>{resolutions++;return new Promise(resolve=>{release=resolve})};
               for(const autoOutput of [true,false]) for(const isLive of [false,true]) {
                 presenterCitationAutoOutput=autoOutput;
-                setup();live=isLive;actions=[];input.value='마 5:45-48';
+                setup();live=isLive;actions=[];input.value='마 5:45-48';input.focus();
                 const before=resolutions,priorOpens=opens,priorScrolls=scrolls,priorReservations=reservations;
                 const pending=appendPresenterCitationReference(input);
                 await appendPresenterCitationReference(input);
@@ -95,18 +100,29 @@ def main():
                 assert(reservations-priorReservations===(autoOutput&&!isLive?1:0),'gesture window reservation');
                 assert(scrolls===priorScrolls,'citation submission scrolled away from input');
                 assert(input.value==='' && !pendingPresenterCitationRequests.size,'input or lock not cleared');
+                assert(document.activeElement===(autoOutput?nextButton:input),'incorrect keyboard focus after submit');
               }
-              setup();presenterCitationAutoOutput=false;live=true;input.value='마 5:45';
+              setup();presenterCitationAutoOutput=true;live=true;input.value='마 5:45';input.focus();
               resolveServiceScriptureBeforeSave=async()=>{};
               let finishSave,saveOptions;
               saveServiceItemPatch=async(id,index,options)=>{saveOptions=options;return new Promise(resolve=>{finishSave=resolve})};
               const saving=appendPresenterCitationReference(input);
               while(!finishSave) await Promise.resolve();
               assert(pendingPresenterCitationRequests.size===1,'lock released before persistence');
+              assert(document.activeElement===nextButton,'next control must receive focus before persistence');
               assert(saveOptions._itemId===elementId,'save target is not stable identity');
               finishSave(false);const failedSave=await saving;assert(failedSave?.ok===false&&failedSave.message,'failed save acknowledged success');
               assert(input.value==='마 5:45' && !pendingPresenterCitationRequests.size,'failed save did not retain retry input');
               saveServiceItemPatch=async()=>true;
+              input.focus();input.value='마 5:45';
+              resolveServiceScriptureBeforeSave=()=>new Promise(resolve=>{release=resolve});
+              release=null;const typing=appendPresenterCitationReference(input);
+              while(!pendingPresenterCitationRequests.size) await Promise.resolve();
+              input.value='새 주소';
+              while(!release) await Promise.resolve();
+              release();await typing;
+              assert(input.value==='새 주소' && document.activeElement===input,'new draft lost focus');
+              release=null;
               presenterCitationAutoOutput=true;live=false;
               setup();actions=[];input.value='잘못된 성경 주소';
               const before=resolutions;await appendPresenterCitationReference(input);
