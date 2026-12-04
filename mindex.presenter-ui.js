@@ -1057,6 +1057,39 @@ function applyPresenterBackgroundVideo(root, source = "", options = {}) {
   start();
 }
 
+function patchPresenterSidebarOutline(service, slides, reuse = false) {
+  return withServiceItemsScope(() => patchPresenterSidebarOutlineUnscoped(service, slides, reuse));
+}
+
+function patchPresenterSidebarOutlineUnscoped(service, slides, reuse) {
+  const current = refs.songList?.querySelector(".service-sidebar-section--current");
+  if (!current || !service) return;
+  if (reuse && current._presenterOutlineSlides === slides && !current.contains(document.activeElement)) return;
+  current._presenterOutlineSlides = null;
+  const markup = renderServiceCurrentSidebar(service, slides).trim();
+  if (current._presenterOutlineMarkup === markup) {
+    current._presenterOutlineSlides = slides;
+    return;
+  }
+  const scrollTop = refs.songList.scrollTop;
+  const focusedIndex = current.contains(document.activeElement)
+    ? document.activeElement.closest("[data-service-outline-item-index]")?.dataset.serviceOutlineItemIndex
+    : null;
+  const template = document.createElement("template");
+  template.innerHTML = markup;
+  const next = template.content.firstElementChild;
+  // A focused inline editor defers its patch. Do not acknowledge markup that
+  // has not reached the DOM; the same refresh must still apply after blur.
+  if (!patchPresenterControlTree(current, next)) return;
+  current._presenterOutlineMarkup = markup;
+  current._presenterOutlineSlides = slides;
+  if (focusedIndex != null && !current.contains(document.activeElement)) {
+    current.querySelector(`[data-service-outline-item-index="${CSS.escape(focusedIndex)}"]`)?.focus({ preventScroll: true });
+  }
+  refs.songList.scrollTop = scrollTop;
+  refreshIcons(next);
+}
+
 function renderServiceOutlineGroup(service, group, groupIndex, selectedIndex, slides = [], slideIndexByItemId = null, inlineFields = new Map(), groupCount = 0) {
   if (!group?.items?.length) return "";
   const firstEntry = group.items[0];

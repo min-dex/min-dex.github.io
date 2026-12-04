@@ -24426,34 +24426,6 @@ function patchPresenterSidebarServiceSummary(serviceId = state.selectedServiceId
   refreshIcons(next);
 }
 
-function patchPresenterSidebarOutline(service, slides) {
-  return withServiceItemsScope(() => patchPresenterSidebarOutlineUnscoped(service, slides));
-}
-
-function patchPresenterSidebarOutlineUnscoped(service, slides) {
-  const current = refs.songList?.querySelector(".service-sidebar-section--current");
-  if (!current || !service) return;
-  const markup = renderServiceCurrentSidebar(service, slides).trim();
-  if (current._presenterOutlineMarkup === markup) return;
-  const scrollTop = refs.songList.scrollTop;
-  const focusedIndex = current.contains(document.activeElement)
-    ? document.activeElement.closest("[data-service-outline-item-index]")?.dataset.serviceOutlineItemIndex
-    : null;
-  const template = document.createElement("template");
-  template.innerHTML = markup;
-  const next = template.content.firstElementChild;
-  next._presenterOutlineMarkup = markup;
-  // A focused inline editor defers its patch. Do not acknowledge markup that
-  // has not reached the DOM; the same refresh must still apply after blur.
-  if (!patchPresenterControlTree(current, next)) return;
-  current._presenterOutlineMarkup = markup;
-  if (focusedIndex != null && !current.contains(document.activeElement)) {
-    current.querySelector(`[data-service-outline-item-index="${CSS.escape(focusedIndex)}"]`)?.focus({ preventScroll: true });
-  }
-  refs.songList.scrollTop = scrollTop;
-  refreshIcons(next);
-}
-
 function renderUpcomingServiceShortcuts() {
   const services = getUpcomingServiceShortcuts();
   if (!services.length) return "";
