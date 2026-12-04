@@ -16,7 +16,7 @@ def main():
             page.wait_for_function("typeof state !== \"undefined\" && typeof compactSearchValue === \"function\" && !document.body.classList.contains('ui-booting') && (typeof appendPresenterCitationReference === 'function')")
             result = page.evaluate('''async () => {
               const assert=(value,message)=>{if(!value)throw Error(message)};
-              const slide={type:'scripture',elementType:'scripture_text',layout:'lower_bar_text',
+              const slide={id:'verse-45',type:'scripture',elementType:'scripture_text',layout:'lower_bar_text',
                 title:'마태복음 5:45',marker:'마태복음 5:45',referenceBook:'마태복음',referenceRange:'5:45',text:'45   본문 테스트'};
               const mount=document.createElement('div');
               mount.innerHTML=renderPresenterSlideFrame({...slide,scriptureContext:'citation'},{noChromakey:true});
@@ -61,7 +61,9 @@ def main():
               const input=document.createElement('input');
               input.dataset.serviceId=serviceId;input.dataset.presenterCitationElementId=elementId;
               input.dataset.presenterCitationReferenceInput='';
-              document.body.append(input);
+              const status=document.createElement('small');status.dataset.citationStatus='';
+              const entry=document.createElement('div');entry.append(input,status);
+              document.body.append(entry);
               refs.rightSidebar=document.createElement('aside');
               const nextButton=document.createElement('button');
               nextButton.dataset.presenterAction='next';nextButton.dataset.serviceId=serviceId;
@@ -101,6 +103,15 @@ def main():
                 assert(scrolls===priorScrolls,'citation submission scrolled away from input');
                 assert(input.value==='' && !pendingPresenterCitationRequests.size,'input or lock not cleared');
                 assert(document.activeElement===(autoOutput?nextButton:input),'incorrect keyboard focus after submit');
+                assert(status.textContent===(autoOutput?'송출 확인 중…':'추가됨'),'premature output confirmation');
+                if(autoOutput){
+                  const receipt={serviceId,slideId:slide.id,transportIssuedAt:presenterCitationFeedback.issuedAt};
+                  acknowledgePresenterCitationOutput({...receipt,slideId:'other'});
+                  acknowledgePresenterCitationOutput({...receipt,transportIssuedAt:receipt.transportIssuedAt-1});
+                  assert(status.textContent==='송출 확인 중…','unrelated receipt confirmed output');
+                  acknowledgePresenterCitationOutput(receipt);
+                  assert(status.textContent==='송출됨','matching frame was not confirmed');
+                }
               }
               setup();presenterCitationAutoOutput=true;live=true;input.value='마 5:45';input.focus();
               resolveServiceScriptureBeforeSave=async()=>{};
@@ -113,6 +124,7 @@ def main():
               assert(saveOptions._itemId===elementId,'save target is not stable identity');
               finishSave(false);const failedSave=await saving;assert(failedSave?.ok===false&&failedSave.message,'failed save acknowledged success');
               assert(input.value==='마 5:45' && !pendingPresenterCitationRequests.size,'failed save did not retain retry input');
+              assert(status.textContent==='저장 실패 · Enter로 재시도','missing inline retry feedback');
               saveServiceItemPatch=async()=>true;
               input.focus();input.value='마 5:45';
               resolveServiceScriptureBeforeSave=()=>new Promise(resolve=>{release=resolve});

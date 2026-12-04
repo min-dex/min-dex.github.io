@@ -6335,7 +6335,9 @@ body[data-module="presenter"] .svc-presenter-toolbar::before {
 .svc-toolbar-scripture .svc-citation-composer-heading > span { white-space:nowrap; line-height:16px; }
 .svc-toolbar-scripture .svc-slide-citation-auto-output { min-height:18px; line-height:18px; }
 .svc-toolbar-scripture .svc-slide-citation-reference-input { box-sizing:border-box; }
-.svc-citation-enter-hint { margin-block-start:3px; padding-inline:1px; color:var(--ink-3); font-size:var(--ui-label-size); line-height:16px; }
+.svc-citation-field-meta { display:flex; justify-content:space-between; flex-wrap:wrap; gap:0 8px; margin-block-start:3px; padding-inline:1px; color:var(--ink-3); font-size:var(--ui-label-size); line-height:16px; }
+.svc-citation-field-meta small { font-size:inherit; }
+.svc-citation-field-meta [data-citation-status] { color:var(--ink-2); }
 .svc-toolbar-scripture .svc-citation-composer + .svc-citation-composer { margin-top:5px; }
 @container (max-width: 215px) {
   .svc-toolbar-scripture .svc-citation-composer { grid-template-columns:minmax(0, 1fr); }

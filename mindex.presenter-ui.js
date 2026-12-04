@@ -695,10 +695,85 @@ function renderPresenterPreparationField(service, field) {
   return `<label class="svc-presenter-preparation-field-row"><span class="svc-presenter-preparation-field-label">${escapeHtml(field.label)}</span>${control}</label>`;
 }
 
+let presenterCitationFeedback = null;
+
+function focusPresenterCitationNext(input, serviceId) {
+  if (document.activeElement !== input || input.value || state.selectedServiceId !== serviceId) return;
+  refs.rightSidebar?.querySelector(`[data-presenter-action="next"][data-service-id="${CSS.escape(serviceId)}"]:enabled`)
+    ?.focus({ preventScroll: true });
+}
+
+function presenterCitationFeedbackField(feedback) {
+  const { serviceId, elementId } = feedback;
+  return document.querySelector(`[data-presenter-citation-reference-input][data-service-id="${CSS.escape(serviceId)}"][data-presenter-citation-element-id="${CSS.escape(elementId)}"]`);
+}
+
+function beginPresenterCitationFeedback(input, serviceId) {
+  if (!(input instanceof HTMLInputElement)) return null;
+  if (presenterCitationFeedback) clearTimeout(presenterCitationFeedback.timer);
+  const feedback = { serviceId, elementId: input.dataset.presenterCitationElementId, text: "" };
+  presenterCitationFeedback = feedback;
+  finishPresenterCitationFeedback(feedback, "추가 중…");
+  return feedback;
+}
+
+function finishPresenterCitationFeedback(feedback, text) {
+  if (!feedback || presenterCitationFeedback !== feedback) return;
+  feedback.text = text;
+  const status = presenterCitationFeedbackField(feedback)?.parentElement.querySelector("[data-citation-status]");
+  if (status && status.textContent !== text) status.textContent = text;
+}
+
+function expectPresenterCitationOutput(feedback, slide) {
+  if (!feedback || presenterCitationFeedback !== feedback || !slide?.id) return;
+  feedback.slideId = slide.id;
+  feedback.issuedAt = nextPresenterTransportIssuedAt();
+  feedback.timer = setTimeout(() => {
+    feedback.timer = null;
+    if (feedback.saved) finishPresenterCitationFeedback(feedback, "저장됨 · 송출 미확인");
+  }, 5000);
+}
+
+function cancelPresenterCitationOutput(feedback) {
+  if (!feedback) return;
+  clearTimeout(feedback.timer);
+  feedback.slideId = null;
+}
+
+function acknowledgePresenterCitationOutput(message) {
+  const feedback = presenterCitationFeedback;
+  if (!feedback?.slideId || feedback.serviceId !== message.serviceId
+    || feedback.slideId !== message.slideId || !(message.transportIssuedAt >= feedback.issuedAt)) return;
+  cancelPresenterCitationOutput(feedback);
+  feedback.displayed = true;
+  finishPresenterCitationFeedback(feedback, "송출됨");
+}
+
+function completePresenterCitationSave(feedback, saved, autoOutput, submittedInput, rawValue) {
+  if (!saved) {
+    if (!submittedInput.value.trim()) submittedInput.value = rawValue;
+    if (feedback) {
+      const mounted = presenterCitationFeedbackField(feedback);
+      if (mounted && !mounted.value.trim()) mounted.value = rawValue;
+      cancelPresenterCitationOutput(feedback);
+      finishPresenterCitationFeedback(feedback, "저장 실패 · Enter로 재시도");
+    }
+    return;
+  }
+  if (!feedback || presenterCitationFeedback !== feedback) return;
+  feedback.saved = true;
+  if (!autoOutput) finishPresenterCitationFeedback(feedback, "추가됨");
+  else if (!feedback.displayed) {
+    finishPresenterCitationFeedback(feedback, feedback.timer ? "송출 확인 중…" : "저장됨 · 송출 미확인");
+  }
+}
+
 function renderPresenterCitationComposer(subgroup, serviceId) {
   const slide = subgroup.slides.find(({ slide }) => slide?.liveScriptureControl)?.slide;
   if (!slide?.elementId) return "";
   const hintId = escapeAttr(`citation-enter-${serviceId}-${slide.elementId}`);
+  const feedback = presenterCitationFeedback;
+  const status = feedback?.serviceId === serviceId && feedback.elementId === slide.elementId ? feedback.text : "";
   return `
     <div class="svc-citation-composer" role="group" aria-label="실시간 말씀 입력">
       <div class="svc-citation-composer-heading">
@@ -714,7 +789,8 @@ function renderPresenterCitationComposer(subgroup, serviceId) {
           data-presenter-citation-element-id="${escapeAttr(slide.elementId)}"
           data-presenter-citation-slot-key="${escapeAttr(slide.slotKey || "")}"
           placeholder="예: 롬 5:7–8; 요 15:9" aria-label="실시간 인용 구절" aria-describedby="${hintId}" autocomplete="off" />
-        <small class="svc-citation-enter-hint" id="${hintId}">Enter로 추가</small>
+        <div class="svc-citation-field-meta"><small class="svc-citation-enter-hint" id="${hintId}">Enter로 추가</small>
+          <small data-citation-status role="status">${escapeHtml(status)}</small></div>
       </div>
     </div>`;
 }

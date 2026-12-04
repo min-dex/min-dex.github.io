@@ -1733,6 +1733,10 @@ function acceptsPresenterOutputMessage(message) {
 
 function handlePresenterControllerMessage(message = {}) {
   if (!acceptsPresenterOutputMessage(message)) return;
+  if (message.type === "presenter-citation-displayed") {
+    acknowledgePresenterCitationOutput(message);
+    return;
+  }
   if (["presenter-ready", "presenter-heartbeat"].includes(message.type)) {
     state.presenter.outputTransportVersion = Number(message.transportVersion) || 0;
   }
@@ -2220,7 +2224,12 @@ function initPresenterOutputCore() {
     }
     currentPayload = normalizePresenterPayload(payload);
     syncPresenterOutputDocumentTitle(currentPayload);
-    renderPresenterOutput(currentPayload, { onAutoAdvance: requestPresenterOutputNext });
+    renderPresenterOutput(currentPayload, {
+      onAutoAdvance: requestPresenterOutputNext,
+      onCitationDisplayed: (receipt) => sendControllerMessage({
+        ...receipt, type: "presenter-citation-displayed", clientId: outputClientId,
+      }),
+    });
   };
   const applyInitialPresenterState = (payload) => {
     applyPayload(payload);
@@ -2788,12 +2797,17 @@ function commitPresenterOutputFrame(root, payload, slide, frameState, token, opt
   const html = slide ? renderPresenterSlideFrame(slide, { noChromakey: frameState.noChromakey, emergencyMode: frameState.emergencyMode, serviceId: payload.serviceId, transitionLogo: payload.transitionLogo, presentationDesign: payload.presentationDesign, backgroundImages: payload.backgroundImages, backgroundImage: payload.backgroundImage }) : "";
   const activeImageSource = presenterSlideImageSource(slide);
   const frameKey = presenterOutputFrameKey(payload, slide, frameState);
+  const reportCitation = () => {
+    if (slide?.type !== "scripture" || !slide.citationQuickInsert) return;
+    options.onCitationDisplayed?.({ serviceId: payload.serviceId, slideId: slide.id, transportIssuedAt: payload.transportIssuedAt });
+  };
   const commit = () => {
     if (token !== presenterOutputRenderState.token) return;
     const layers = presenterOutputLayers(root);
     if (!layers) return;
     if (layers.active?.dataset?.presenterFrameKey === frameKey) {
       applyPresenterOutputFrameState(root, frameState);
+      reportCitation();
       bindPresenterOutputAutoAdvance(root, payload, slide, options, token);
       warmPresenterOutputImages(payload, slide || null);
       return;
@@ -2813,6 +2827,7 @@ function commitPresenterOutputFrame(root, payload, slide, frameState, token, opt
     nextLayer.classList.add("is-next");
     activatePresenterOutputLayer(root, layers.active, nextLayer, frameState, token, () => {
       fitPresenterChromakeyScriptureText(nextLayer, frameState);
+      reportCitation();
       fitPresenterSongTitleText(nextLayer);
       fitPresenterSermonTitleText(nextLayer);
       bindPresenterOutputAutoAdvance(root, payload, slide, options, token);

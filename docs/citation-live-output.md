@@ -5,6 +5,7 @@
 - The controller session retains the setting across board renders. Changing the checkbox never changes the current output.
 - Enter captures the setting before asynchronous verse lookup. When enabled, successful lookup jumps to the first added verse and opens the output if needed. When disabled, it adds and saves without explicit selection, output opening, or scrolling.
 - The address field shows `Enter로 추가` and exposes it as its accessible description. After an immediate send, move focus from the cleared field to the existing Next control so the normal direction keys work before saving finishes. Keep focus with any newer input or another control, and leave focus in the field when immediate send is off.
+- The composer reports `추가됨` after a successful save with immediate output off. With it on, `송출됨` requires a matching committed frame receipt from the current output window. A failed save takes priority over the receipt and retains the submitted address for Enter retry whenever the input is still empty.
 - A browser window is reserved synchronously within the Enter gesture when output is closed. It navigates to the presenter only after lookup succeeds, and closes on lookup failure.
 - Duplicate Enter requests for the same element are ignored while resolving. IME composition does not submit. Switching services while resolving prevents automatic navigation on completion.
 - Tests: `smoke_citation_sidebar.py`, `smoke_citation_output_navigation.py` and `smoke_citation_toggle_layout.py`.
