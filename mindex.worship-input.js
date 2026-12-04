@@ -1091,9 +1091,8 @@ function presenterPreparationTargetLabel(key = "", service = null, content = "")
   }[compactKey] || String(key || "").trim();
 }
 
-function findPresenterPreparationProjectedItem(service, label) {
+function findPresenterPreparationProjectedItem(service, label, items = servicePrepEditorItems(service.id)) {
   const labelKey = compactSearchValue(label);
-  const items = servicePrepEditorItems(service.id);
   const exact = items.filter((item) => compactSearchValue(item.label || "") === labelKey);
   if (exact.length === 1) return exact[0];
   const aliases = items.filter((item) => compactSearchValue(normalizePresenterPreparationInputLabel(item.label || "")) === labelKey);
@@ -1124,7 +1123,7 @@ function findPresenterPreparationProjectedItem(service, label) {
         && ["설교", "설교제목"].includes(compactSearchValue(item.label || ""))
       ));
   }
-  const dynamicPraise = createDynamicMainPraiseProjectedItem(service, label);
+  const dynamicPraise = createDynamicMainPraiseProjectedItem(service, label, items);
   if (dynamicPraise) return dynamicPraise;
   const numbered = labelKey.match(/^(.*?)(\d+)$/);
   if (numbered) {

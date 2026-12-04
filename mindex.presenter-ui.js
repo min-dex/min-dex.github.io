@@ -415,9 +415,9 @@ function presenterInlineInputKey(serviceId, itemId) { return `${serviceId}:${ite
 function presenterInlineInputFields(service, groups) {
   const items = groups.flatMap(group => group.items.filter(({item}) => !isServiceConnectedPraiseSecondaryItem(item)).map(({item}) => item));
   const result = new Map(items.map(item => [item.id, []]));
-  const draft = presenterPreparationDisplayTextForService(service);
-  const values = presenterPreparationFieldValues(service, draft);
   const definitions = presenterPreparationStructuredFields(service);
+  const draft = presenterPreparationDisplayTextForService(service, definitions);
+  const values = presenterPreparationFieldValues(service, draft, definitions);
   // Upgrade only the display/input boundary of an older in-memory text draft.
   const fields = draft?.kind === 'fields' ? values : definitions.map(definition => {
     const value = values.find(field => compactSearchValue(field.label) === compactSearchValue(definition.targetLabel))?.value || '';
@@ -635,10 +635,10 @@ function serviceItemsAreHydrating(serviceId = "") {
 // Each visible input owns one value; labels and separators are never storage.
 function presenterPreparationStructuredFields(service) {
   const items = servicePrepEditorItems(service.id);
-  return presenterPreparationFieldsForService(service).flatMap(definition => {
+  return presenterPreparationFieldsForService(service, items).flatMap(definition => {
     const number = Number(compactSearchValue(definition.label).match(/^공동기도(\d+)$/)?.[1]);
     const group = number && items.find(item => isMonthlyCorporatePrayerGroupItem(item) && monthlyCorporatePrayerOrdinalsForItem(item).includes(number));
-    const item = group || findPresenterPreparationProjectedItem(service, definition.label);
+    const item = group || findPresenterPreparationProjectedItem(service, definition.label, items);
     const context = item && presenterServiceInputItem(item, service);
     if (!context) return [{ ...definition, value: '', role: 'content', targetLabel: definition.label }];
     const { mode, model, memo } = context;
@@ -664,8 +664,8 @@ function presenterPreparationStructuredFields(service) {
     return fields;
   });
 }
-function presenterPreparationStructuredDraft(service) {
-  return { kind: 'fields', fields: presenterPreparationStructuredFields(service) };
+function presenterPreparationStructuredDraft(service, fields = presenterPreparationStructuredFields(service)) {
+  return { kind: 'fields', fields };
 }
 function presenterPreparationStructuredEntries(service, draft) {
   const groups = new Map();

@@ -28250,12 +28250,12 @@ function serviceAllowsDynamicMainPraiseCount(service = null) {
   return Boolean(service);
 }
 
-function createDynamicMainPraiseProjectedItem(service, label) {
+function createDynamicMainPraiseProjectedItem(service, label, items) {
   if (!serviceAllowsDynamicMainPraiseCount(service)) return null;
   const match = compactSearchValue(label).match(/^찬양(\d+)$/);
   const ordinal = Number(match?.[1]) || 0;
   if (ordinal < 1) return null;
-  const existingPraiseItems = servicePrepEditorItems(service.id)
+  const existingPraiseItems = (items ?? servicePrepEditorItems(service.id))
     .filter((item) => isMainPraiseServiceItem(item))
     .sort((a, b) => (Number(a._worshipElementOrder) || 0) - (Number(b._worshipElementOrder) || 0));
   const base = existingPraiseItems.find((item) => compactSearchValue(item.label || "") === "찬양1")
@@ -28490,10 +28490,10 @@ function resolvePresenterTargetScreenRect() {
   return selected.rect;
 }
 
-function presenterPreparationDisplayTextForService(service) {
+function presenterPreparationDisplayTextForService(service, definitions) {
   const drafts = state.presenterPreparationDrafts;
   if (Object.prototype.hasOwnProperty.call(drafts, service.id)) return drafts[service.id] || "";
-  return presenterPreparationStructuredDraft(service);
+  return presenterPreparationStructuredDraft(service, definitions);
 }
 
 function presenterPreparationDefaultDraftForService(service) {
@@ -28558,8 +28558,8 @@ function presenterPreparationDefaultDraftForService(service) {
   })));
 }
 
-function presenterPreparationFieldsForService(service) {
-  return presenterPreparationPlaceholderForService(service)
+function presenterPreparationFieldsForService(service, items) {
+  return presenterPreparationPlaceholderForService(service, items)
     .split(/\r\n?|\n/)
     .map((line) => {
       const colon = line.search(/[:：]/);
@@ -28572,9 +28572,9 @@ function presenterPreparationFieldsForService(service) {
     .filter(Boolean);
 }
 
-function presenterPreparationFieldValues(service, draft = "") {
+function presenterPreparationFieldValues(service, draft = "", structuredFields) {
   if (draft?.kind === "fields") {
-    const definitions = presenterPreparationStructuredFields(service);
+    const definitions = structuredFields ?? presenterPreparationStructuredFields(service);
     return draft.fields.map(field => ({ ...definitions.find(row => row.label === field.label), ...field }));
   }
   const fields = presenterPreparationFieldsForService(service);
@@ -28674,7 +28674,7 @@ function presenterPreparationDraftNearApplyButton(button) {
   return presenterPreparationDraftFromRoot(root, service);
 }
 
-function presenterPreparationPlaceholderForService(service) {
+function presenterPreparationPlaceholderForService(service, sourceItems) {
   if (!service?.id) return "";
   const lines = [];
   const seen = new Set();
@@ -28685,15 +28685,16 @@ function presenterPreparationPlaceholderForService(service) {
     seen.add(key);
     lines.push(text);
   };
-  const items = servicePrepEditorItems(service.id)
-    .filter((item) => presenterServiceInputHasEditableField(item, service));
-  for (const item of items) {
+  const candidates = sourceItems ?? servicePrepEditorItems(service.id);
+  const contexts = candidates.flatMap(item => {
     const context = presenterServiceInputItem(item, service);
-    if (!context) continue;
+    return context && presenterServiceInputHasEditableField(item, service, context) ? [{ item, context }] : [];
+  });
+  for (const { item, context } of contexts) {
     for (const line of presenterPreparationPlaceholderLinesForItem(item, service, { ...context, exampleIndex: lines.length })) {
-      const sameLabelItems = items.filter((candidate) => compactSearchValue(candidate.label) === compactSearchValue(item.label));
+      const sameLabelItems = contexts.filter(({ item: candidate }) => compactSearchValue(candidate.label) === compactSearchValue(item.label));
       const numberedLine = sameLabelItems.length > 1 && !/\d$/.test(compactSearchValue(item.label))
-        ? `${item.label}${sameLabelItems.indexOf(item) + 1}${line.slice(line.indexOf(":"))}`
+        ? `${item.label}${sameLabelItems.findIndex(entry => entry.item === item) + 1}${line.slice(line.indexOf(":"))}`
         : line;
       addLine(numberedLine);
     }
@@ -29191,8 +29192,7 @@ function isAnnouncementTextInputItem(item = {}) {
     && ["body", "plain_text"].includes(serviceMemoElementType(parseServiceItemMemo(item.memo)));
 }
 
-function presenterServiceInputHasEditableField(item, service) {
-  const context = presenterServiceInputItem(item, service);
+function presenterServiceInputHasEditableField(item, service, context = presenterServiceInputItem(item, service)) {
   if (!context) return false;
   if (context.mode === "benediction") return true;
   if (isMonthlyCorporatePrayerGroupItem(item, context.memo)) return true;
