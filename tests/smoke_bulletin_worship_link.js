@@ -24,6 +24,21 @@ async () => {
  const warmSource=await loadServiceBulletinSource(id,{});
  if(JSON.stringify(aggregate)!==before)throw Error('Warm catalog mutated aggregate');
  if(!warmSource.order.some(r=>r.content.includes('연결 찬양')))throw Error('Warm native praise link lost');
+ const linkedData={aggregate:{...structuredClone(aggregate),revision:"1"},songs:{native:records,legacy:[]},
+   scriptures:[],calendar:[],services:[aggregate.service],history:[],monthly:window.monthlySchedule};
+ let monthlyChanged=false;
+ const readDelta=B.createSourceLoader({rpc:async (_name,{known})=>{
+   const tokens=Object.fromEntries(Object.keys(linkedData).map(key=>[key,key==="monthly"&&monthlyChanged?"2":"1"]));
+   const changed=Object.fromEntries(Object.entries(linkedData).filter(([key])=>known[key]!==tokens[key]));
+   if(monthlyChanged)changed.monthly={...linkedData.monthly,events:'새 일정',revision:2};
+   return {data:{tokens,changed}};
+ }},loadServiceBulletinSource);
+ const comparable=value=>JSON.stringify({...value,loadedAt:undefined});
+ if(comparable(await readDelta(id))!==comparable(warmSource))throw Error('Linked delta differs from full read');
+ monthlyChanged=true;
+ const updatedSchedule=await readDelta(id);
+ if(updatedSchedule.monthlySchedule.events!=='새 일정'||JSON.stringify(updatedSchedule.order)!==JSON.stringify(warmSource.order))
+   throw Error('Schedule-only delta modified linked order');
  const praise=aggregate.elements[0];delete praise.praise_record_id;
  praise.song_id=records[0].legacy.songId;praise.song_version_id=records[0].legacy.versionId;
  const legacyBefore=JSON.stringify(aggregate);

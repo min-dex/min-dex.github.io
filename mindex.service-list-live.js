@@ -1,4 +1,22 @@
 // List metadata only: full documents, atomic baselines and open editors stay intact.
+async function readWorshipListRowsById(buildQuery, pageSize = SUPABASE_PAGE_SIZE) {
+  const rows = [];
+  let cursor = "";
+  while (true) {
+    let query = buildQuery().order("id").limit(pageSize);
+    if (cursor) query = query.gt("id", cursor);
+    const {data, error} = await query;
+    if (error) throw error;
+    if (!Array.isArray(data)) throw Error("Incomplete service list page");
+    for (const row of data) {
+      if (typeof row?.id !== "string" || row.id <= cursor) throw Error("Invalid service list cursor");
+      cursor = row.id;
+      rows.push(row);
+    }
+    if (data.length < pageSize) return rows;
+  }
+}
+
 (() => {
   if (isPresenterOutputRoute()) return;
   let edit=0,busy=false,retryAfter=0,retryContext='';
@@ -18,16 +36,7 @@
     for(const documents of bulletinTabSessions.values())if(documents.get(id)?.dirty||documents.get(id)?.saving)return true;
     return false;
   }
-  async function readRows(client,table,select,filter=q=>q){
-    const result=await fetchAllRows(()=>({async range(from,to){
-      const response=await filter(client.from(table).select(select)).order('id').range(from,to);
-      if(!response?.error&&!Array.isArray(response?.data))throw Error('Incomplete service list page');
-      return response;
-    }}));
-    if(result.error)throw result.error;
-    if(!Array.isArray(result.data))throw Error('Incomplete service list');
-    return result.data;
-  }
+  const readRows=(client,table,select,filter=q=>q)=>readWorshipListRowsById(()=>filter(client.from(table).select(select)));
   async function readNew(client,ids){
     const records=[];
     for(let i=0;i<ids.length;i+=100){

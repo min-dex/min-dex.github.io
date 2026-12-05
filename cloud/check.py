@@ -94,6 +94,7 @@ NODE_TESTS = (
     "test_bulletin.cjs",
     "test_bulletin_liturgy.cjs",
     "test_saved_bulletin_list.cjs",
+    "test_bulletin_source_delta.cjs",
     "test_live_update.cjs",
     "test_bible_translation_sidebar.cjs",
     "test_scripture_packs.cjs",

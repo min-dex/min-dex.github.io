@@ -15069,7 +15069,7 @@ async function runServiceBulletinAction(action = "", serviceId = "") {
   syncBrowserHistory();
 }
 
-async function loadServiceBulletinSource(serviceId, settings = {}) {
+async function loadServiceBulletinSource(serviceId, settings = {}, delta = null) {
   if (!state.client) throw new Error("DB 연결이 필요합니다.");
   const read = async query => {
     const {data, error} = await query;
@@ -15078,8 +15078,7 @@ async function loadServiceBulletinSource(serviceId, settings = {}) {
   };
   // Read an independent committed aggregate. Never adopt it into the active
   // Presenter draft/baseline and never fall back to cached/emergency content.
-  const atomic = await worshipAtomicClient();
-  const aggregate = await atomic.read(serviceId, {adopt: false});
+  const aggregate = delta?.aggregate || await (await worshipAtomicClient()).read(serviceId, {adopt: false});
   if (!aggregate?.service || !Array.isArray(aggregate.sections) || !Array.isArray(aggregate.elements)) throw new Error("저장된 예배 자료를 확인하지 못했습니다.");
   const normalized = normalizeWorshipService(aggregate.service);
   if (!serviceSupportsBulletin(normalized)) throw new Error("주보를 지원하는 부서 예배를 선택해 주세요.");
@@ -15089,7 +15088,9 @@ async function loadServiceBulletinSource(serviceId, settings = {}) {
   const [year, month] = months[months.length - 1].split("-").map(Number);
   const rangeEnd = new Date(Date.UTC(year, month, 7)).toISOString().slice(0, 10);
   const scriptureIds = [...new Set(aggregate.elements.map(row => row.scripture_id).filter(Boolean))];
-  const [songs, scriptures, calendar, bulletinServices, history, monthlySchedule] = await Promise.all([
+  const [songs, scriptures, calendar, bulletinServices, history, monthlySchedule] = delta
+    ? [delta.songs,delta.scriptures,delta.calendar,delta.services,delta.history,delta.monthly]
+    : await Promise.all([
     window.MindexBulletin.readLinkedSongs(state.client, aggregate.elements),
     scriptureIds.length ? read(state.client.from("mindex_scriptures").select("id,reference").in("id", scriptureIds)) : [],
     read(state.client.from("mindex_sunday_calendar").select("date,liturgical,note,church_schedule,young_adult_prayer,children_prayer,youth_prayer").gte("date", monthStart).lte("date", rangeEnd).order("date")),
@@ -15222,7 +15223,7 @@ function mountServiceBulletinWorkbench(service) {
     saveMonthlySchedule: (...args) => window.MindexBulletin.writeMonthlySchedule(bulletinClient, ...args),
     loadTemplate: loadBulletinTemplate,
     saveTemplate: saveBulletinTemplate,
-    loadSource: loadServiceBulletinSource,
+    loadSource: window.MindexBulletin.createSourceLoader(bulletinClient, loadServiceBulletinSource),
     onServiceChange: id => {
       const selected = state.services.find(candidate => candidate.id === id);
       if (!selected || !serviceSupportsBulletin(selected)) return false;

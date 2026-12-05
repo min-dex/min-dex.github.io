@@ -382,12 +382,61 @@
       legacyIds.length ? client.from("mindex_songs").select("id,title,hymn_no").in("id", legacyIds) : {data:[]},
     ]);
     if (legacy.error) throw legacy.error;
-    if (!ids.length) return legacy.data || [];
+    return linkedSongMetadata(ids, records, legacy.data || []);
+  }
+
+  function linkedSongMetadata(ids, records, legacy) {
+    if (!ids.length) return legacy;
     const catalog = window.MindexSingleSong.createCatalog(records);
-    return [...(legacy.data || []), ...ids.map(id => {
+    return [...legacy, ...ids.map(id => {
       const {title, hymn_no} = catalog.appSong(id);
       return {id, title, hymn_no};
     })];
+  }
+
+  function createSourceLoader(client, projectSource) {
+    const rpc = "get_bulletin_source_delta_v1";
+    const groups = ["aggregate", "songs", "scriptures", "calendar", "services", "history", "monthly"];
+    let supported = typeof client?.rpc === "function", cache = null, request = 0;
+    return async (id, settings = {}) => {
+      if (!supported) return projectSource(id, settings);
+      const eventsMonth = settings.eventsMonth || null, rosterMonth = settings.rosterMonth || null;
+      const key = JSON.stringify([id, eventsMonth, rosterMonth]);
+      const prior = cache?.key === key ? cache : null;
+      const serial = ++request;
+      const {data, error} = await client.rpc(rpc, {
+        service_id: id, events_month: eventsMonth, roster_month: rosterMonth, known: prior?.tokens || {},
+      });
+      if (error?.code === "PGRST202" && String(error.message).includes(rpc)) {
+        supported = false;
+        cache = null;
+        return projectSource(id, settings);
+      }
+      if (error) throw error;
+      if (!data) throw Error("저장된 예배 자료를 확인하지 못했습니다.");
+      const {tokens, changed} = data;
+      const values = {};
+      for (const group of groups) {
+        const token = tokens?.[group];
+        if (typeof token !== "string" || !token || !changed) throw Error("주보 연동 자료 리비전 응답이 올바르지 않습니다.");
+        if (Object.hasOwn(changed, group)) values[group] = changed[group];
+        else if (token === prior?.tokens[group]) values[group] = prior.values[group];
+        else throw Error("변경된 주보 연동 자료가 누락됐습니다.");
+      }
+      const {aggregate, songs} = values;
+      if (aggregate?.service?.id !== id || !Array.isArray(aggregate.sections) || !Array.isArray(aggregate.elements)
+          || typeof aggregate.revision !== "string" || !Array.isArray(songs?.native) || !Array.isArray(songs.legacy)
+          || !["scriptures", "calendar", "services", "history"].every(group => Array.isArray(values[group]))) {
+        throw Error("저장된 주보 연동 자료 응답이 올바르지 않습니다.");
+      }
+      const ids = [...new Set(aggregate.elements.map(row => row.praise_record_id).filter(Boolean))];
+      const songMetadata = prior?.values.songs === songs && prior.values.aggregate === aggregate
+        ? prior.songMetadata : linkedSongMetadata(ids, songs.native, songs.legacy);
+      const source = await projectSource(id, settings, {...values, songs: songMetadata,
+        monthly: values.monthly === null ? null : validateMonthlySchedule(values.monthly, eventsMonth || aggregate.service.service_date.slice(0, 7))});
+      if (serial === request) cache = {key, tokens, values, songMetadata};
+      return source;
+    };
   }
   function resolveSource({service, sections=[], elements=[], songs=[], scriptures=[], calendar=[], settings={}, services=[], history=[], linkedWorship=false}) {
     const compactOrder=settings.compactOrder!==false;
@@ -2399,5 +2448,5 @@
     }
     return {state: savedState, remember, load, select, renderStatus};
   }
-  window.MindexBulletin=Object.freeze({automaticIssue,departmentName,supportsDepartment,createSavedList,mount,readLinkedSongs,readMonthlySchedule,writeMonthlySchedule,resolveSource,orderRowsForDisplay,reusableContent,fieldValue,defaultFrames,renderPages,readyAssets,TOKENS,wrap,profileForDate,monthlyView,storedValue,applyStored,normalizeSnapshot,applySourceSnapshot,templateValue,normalizeTemplate,applyTemplate,followTemplate,TEMPLATE_KEY,TEMPLATE_KEYS,templateKeyFor});
+  window.MindexBulletin=Object.freeze({automaticIssue,departmentName,supportsDepartment,createSavedList,mount,createSourceLoader,readLinkedSongs,readMonthlySchedule,writeMonthlySchedule,resolveSource,orderRowsForDisplay,reusableContent,fieldValue,defaultFrames,renderPages,readyAssets,TOKENS,wrap,profileForDate,monthlyView,storedValue,applyStored,normalizeSnapshot,applySourceSnapshot,templateValue,normalizeTemplate,applyTemplate,followTemplate,TEMPLATE_KEY,TEMPLATE_KEYS,templateKeyFor});
 })();

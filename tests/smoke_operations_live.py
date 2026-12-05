@@ -25,14 +25,18 @@ try:
       state.calendarData=[row];window.calendarDB=structuredClone(row);window.serviceDB=[{id:sid,service_type_id:'children',service_date:'2026-10-25',title:'Original'}];
       state.services=serviceDB.map(normalizeWorshipService);state.loadedWorshipServiceIds.add(sid);state.selectedServiceId=null;state.selectedServiceTypeId=SERVICE_LIST_PANEL_ID;
       state.client={channel:()=>({on(event,filter,fn){window.receivers??={};receivers[filter.event]=fn;return this},subscribe(fn){window.remoteStatus=fn;return this},send:remoteSend}),removeChannel:async()=>{},
-        from(table){let fields='',ids=null,start=0,end=999,patch=null;
-          const q={select(s){fields=s;return q},eq(){return q},in(k,value){if(k==='id')ids=value;return q},order(){return q},range(a,b){start=a;end=b;return q},update(value){patch=value;return q},
+        from(table){let fields='',ids=null,start=0,end=999,patch=null,cursor='',sortById=false;
+          const q={select(s){fields=s;return q},eq(){return q},in(k,value){if(k==='id')ids=value;return q},
+          order(key){if(key==='id')sortById=true;return q},limit(n){end=n-1;return q},
+          gt(key,value){if(key==='id')cursor=value;return q},range(a,b){start=a;end=b;return q},update(value){patch=value;return q},
           async then(resolve,reject){try{reads++;if(window.onRead){const fn=onRead;onRead=null;await fn()};
             if(patch){writes++;if(window.failWrite)return resolve({error:{message:'Rejected'}});Object.assign(calendarDB,patch);return resolve({data:null});}
             if(window.failRead)return resolve({error:{message:'Offline'}});
             if(window.missingView&&table==='mindex_worship_services_list')return resolve({error:{code:'42P01',message:'Missing view'}});
             const data=table==='mindex_sunday_calendar'?[calendarDB]:table==='mindex_worship_services'&&fields==='id'?serviceDB.map(s=>({id:s.id})):serviceDB.filter(s=>!ids||ids.includes(s.id));
-            resolve({data:structuredClone(data.slice(start,end+1))});}catch(e){reject(e)}}};return q;}};
+            const filtered=data.filter(row=>!cursor||row.id>cursor);
+            if(sortById)filtered.sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
+            resolve({data:structuredClone(filtered.slice(start,end+1))});}catch(e){reject(e)}}};return q;}};
       document.body.innerHTML='<div id="list" style="height:150px;overflow:auto"><div style="height:1000px">list</div></div><div id="pane" style="height:200px;overflow:auto"><table><tbody><tr>'+CALENDAR_LIVE_FIELDS.map(field=>'<td contenteditable="true" data-cal-id="'+row.id+'" data-cal-field="'+field+'">'+row[field]+'</td>').join('')+'</tr></tbody></table><div style="height:2000px"></div></div><button id="outside">Outside</button>';
       refs.detailPane=document.getElementById('pane');refs.songList=document.getElementById('list');refs.detailPane.scrollTop=200;refs.songList.scrollTop=100;
       renderServiceList=()=>{renders++;refs.songList.innerHTML='<div style="height:1000px">'+state.services.map(s=>s.title).join(',')+'</div>';refs.songList.scrollTop=0};
