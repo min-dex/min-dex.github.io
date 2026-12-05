@@ -134,3 +134,5 @@ GitHub 장애로 artifact가 없으면 로컬 journal의 관찰 구간과 함께
 는 sparse checkout에 blob filter를 사용한다. 다운로드 범위 축소는 이 기존 기능을 사용한다.
 
 1.0.18 후보는 기존 네 published upgrade 기준을 유지하며, 현재 공개 1.0.17의 immutable receipt/asset ID/크기/해시도 같은 fixture에 추가한다. 다섯 기준 모두 실제 재설치 및 합성 자료 보존을 확인한다.
+
+1.2.5 후보는 기존 다섯 공개 upgrade 기준을 유지하고 1.2.4 `7d5b13ed`의 세 공개 설치본도 추가한다. 각 OS runner는 고정 asset ID의 전체 바이트·크기·SHA-256을 검증한 뒤 실제 설치·재시작·합성 자료 보존을 검사한다. 이 전체 다운로드 결과는 1.2.4 독립 readback 증빙으로도 사용하며, 미완료 로컬 다운로드를 완료로 보고하지 않는다.

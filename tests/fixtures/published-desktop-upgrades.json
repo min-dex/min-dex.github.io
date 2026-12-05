@@ -123,5 +123,30 @@
         "id": 777369375
       }
     ]
+  },
+  "1.2.4": {
+    "version": "1.2.4",
+    "channel": "internal",
+    "sourceCommit": "7d5b13ed78ea104ab142a20c9ef7ecf4ce0d813c",
+    "assets": [
+      {
+        "file": "Mindex-1.2.4-mac-arm64.dmg",
+        "bytes": 1891497156,
+        "sha256": "879a73d74d323bf15ae77315f6c11174feaaf77353e91fb7c553a0b8b1500bc3",
+        "id": 835939114
+      },
+      {
+        "file": "Mindex-1.2.4-mac-x64.dmg",
+        "bytes": 1901503725,
+        "sha256": "c4ad6ad5a1781b64641ea7b294bc01732d46f26941d67cd7962b32f1d1acd31f",
+        "id": 835939108
+      },
+      {
+        "file": "Mindex-1.2.4-win-x64.exe",
+        "bytes": 1869450826,
+        "sha256": "fd979e637559276e9fd61b45d9cdc647411177286a8bb22b19b7541bdd503f10",
+        "id": 835939107
+      }
+    ]
   }
 }
