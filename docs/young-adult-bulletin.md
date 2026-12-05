@@ -954,3 +954,18 @@ a hydrated catalog, its transient display projection moves the native ID into
 `song_id` and clears `praise_record_id`. Stored aggregates remain unchanged.
 The registered worship-link browser regression covers cold catalog, hydrated
 native and hydrated legacy rows, automatic edits/deletions and authored drafts.
+
+
+## Swiss 주보의 일정·소식 간격 · 2026-12-05
+
+세 부서 Swiss 양식의 미리보기와 인쇄는 검수한 PDF와 동일한 간격을 쓴다.
+일정 행 사이 1.25mm, 마지막 일정 뒤 소식 제목까지 3.75mm, 환영 문구 뒤
+2.5mm, 소식의 일반/세부 항목 사이 1.25mm를 둔다. 소식·상시 안내와
+섬김이 명단 사이 배치 계산에서 기본 여백은 5mm이며 남는 공간은 기존처럼
+소식과 상시 안내에 분배한다. 일정이 한 줄이면 행 기준선 간격은 7.5mm다.
+
+글자 크기·문구·일정 시간·양면 크기·표지·예배 순서·명단의 고정 하단은
+유지한다. 여전히 맞지 않는 내용은 넘침 경고와 인쇄 차단을 유지하며, 잘라내거나
+자동 축소하지 않는다. 서버 주보/양식 저장값은 재작성하지 않는다. 합성 5개 일정,
+긴 소식과 명단의 양엔진 미리보기·인쇄 일치 및 과도한 내용 차단을 기존
+`smoke_bulletin_swiss.py`에서 검사한다.
