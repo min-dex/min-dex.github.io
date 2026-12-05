@@ -24288,11 +24288,11 @@ function getRecentServiceShortcuts(limit = 8) {
   return sortServicesByDate(state.services, "desc").slice(0, limit);
 }
 
-function getUpcomingServiceShortcuts(limit = 8, baseDate = new Date()) {
+function getUpcomingServiceShortcuts(baseDate = new Date()) {
   const today = upcomingServiceBaseDate(baseDate);
   return sortServicesByDate(serviceUpcomingDisplayServices(state.services).filter((service) => {
     return worshipAppServiceTypeId(service.type_id) !== "external" && worshipServicePeriod(service, today).end >= toLocalDateStr(today);
-  })).slice(0, limit);
+  }));
 }
 
 function homeSidebarServiceWeekRange(baseDate = new Date()) {
@@ -24303,11 +24303,11 @@ function homeSidebarServiceWeekRange(baseDate = new Date()) {
   return { start, end };
 }
 
-function getHomeSidebarRecentServiceShortcuts(limit = 8, baseDate = new Date()) {
+function getHomeSidebarRecentServiceShortcuts(baseDate = new Date()) {
   const { start, end } = homeSidebarServiceWeekRange(baseDate);
   return sortServicesByDate(serviceUpcomingDisplayServices(state.services).filter((service) => {
     return worshipAppServiceTypeId(service.type_id) !== "external" && worshipServiceOverlapsDates(service, start, end);
-  })).slice(0, limit);
+  }));
 }
 
 function renderServiceList() {

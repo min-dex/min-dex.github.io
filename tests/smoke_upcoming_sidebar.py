@@ -27,9 +27,16 @@ try:
     const readLabel=service=>{const host=document.createElement('div');host.innerHTML=renderServiceSidebarCard(service,{showDate:false,upcoming:true});return [host.querySelector('.service-sidebar-title').textContent,host.querySelector('button').getAttribute('aria-label')];};
     if(JSON.stringify(readLabel(light))!==JSON.stringify(readLabel(full))||readLabel(full)[0]!=='수요예배 (다니엘기도회)')throw Error('label changed after hydration');
     const external={id:'school',date:'2026-11-01',type_id:'external',alias:'학교 채플'};
-    state.services=[external,...rows];
-    for(const shortcuts of [getUpcomingServiceShortcuts,getHomeSidebarRecentServiceShortcuts]){
-      const list=shortcuts(1,new Date(2026,10,1));if(list.length!==1||list[0].id==='school')throw Error('external took upcoming slot');
+    const ninth={id:'ninth',date:'2026-11-06',type_id:'friday',title:'금요기도회'};
+    const later={id:'later',date:'2026-11-08',type_id:'wednesday'};
+    const past={id:'past',date:'2026-10-31',type_id:'wednesday'};
+    state.services=[later,ninth,external,past,...rows];
+    const date=new Date(2026,10,1,12);
+    for(const [shortcuts,count,last] of [[getUpcomingServiceShortcuts,10,'later'],[getHomeSidebarRecentServiceShortcuts,9,'ninth']]){
+      const list=shortcuts(date);
+      if(list.length!==count||list.at(-1).id!==last||list.some(s=>s.id==='school'||s.id==='past'))throw Error('upcoming count, dates or filter');
+      const host=document.createElement('div');host.innerHTML=renderServiceSidebarDateGroups(list,{upcoming:true});
+      if(host.querySelectorAll('.service-sidebar-card').length!==count||!host.querySelector('[data-service-id="ninth"]'))throw Error('ninth card missing');
     }
     if(!getServicesByType('external').includes(external))throw Error('external missing from service list');
     if(serviceNavigationName(rows[1])!=='온세대 찬양예배')throw Error('other screen naming changed');
