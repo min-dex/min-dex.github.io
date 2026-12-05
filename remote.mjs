@@ -20,43 +20,6 @@ for(const form of [$('pairForm'),$('slidesSearch'),$('scriptureForm')]){
 
 const currentPreview=createPreview($('current'),'현재 슬라이드'),nextPreview=createPreview($('next'),'다음 슬라이드');
 let session,view=null,opening=false,ending=false,feedbackAction='',scriptureSubmission='';
-const expandedDialog=$('expandedPreview'), expandedStage=expandedDialog.querySelector('.expanded-preview-stage');
-let expandedDraw=null,swipe=null;
-const previewAvailable=()=>view?.total>0&&!['standby','starting'].includes(view.outputState);
-const previewText=value=>value.transparent?'투명':value.blank?'암전 중':value.current||'내용 없음';
-function drawExpandedPreview(){
- expandedDraw??=createPreview($('expandedCurrent'),'현재 송출 슬라이드');
- expandedDraw(view.previewCurrent,previewText(view));
- $('expandedPosition').textContent=$('position').textContent;
-}
-$('expandPreview').onclick=()=>{if(previewAvailable()){expandedDialog.showModal();drawExpandedPreview();}};
-$('closePreview').onclick=()=>expandedDialog.close();
-expandedDialog.addEventListener('close',()=>{
- if(expandedDialog.open)return;
- swipe=null;
- expandedDraw?.dispose();
- expandedDraw=null;
- $('expandedCurrent').replaceChildren();
-});
-const previewStepButtons=expandedDialog.querySelectorAll('[data-preview-step]');
-const controllerStep=action=>document.querySelector(`.slide-stepper [data-action="${action}"]`);
-const stepExpandedPreview=action=>controllerStep(action)?.click();
-for(const button of previewStepButtons)button.onclick=()=>stepExpandedPreview(button.dataset.previewStep);
-expandedStage.addEventListener('pointerdown',event=>{
- if(event.pointerType==='touch'&&event.isPrimary)swipe={id:event.pointerId,x:event.clientX,y:event.clientY};
-});
-expandedStage.addEventListener('pointercancel',()=>{swipe=null;});
-expandedStage.addEventListener('pointerup',event=>{
- if(!swipe||swipe.id!==event.pointerId)return;
- const dx=event.clientX-swipe.x,dy=event.clientY-swipe.y;
- swipe=null;
- if(Math.abs(dx)>=56&&Math.abs(dx)>1.5*Math.abs(dy))stepExpandedPreview(dx<0?'next':'prev');
-});
-expandedDialog.addEventListener('keydown',event=>{
- if(event.altKey||event.ctrlKey||event.metaKey||!['ArrowLeft','ArrowRight'].includes(event.key))return;
- event.preventDefault();
- stepExpandedPreview(event.key==='ArrowRight'?'next':'prev');
-});
 let client;
 let adminToken=null,adminLink=null,listBusy=false,selectedOutput=null;
 function getClient(){
@@ -150,8 +113,7 @@ function paint(){
  connectionForms();
  screenAwake.update({active:!!session?.connected,visible:!document.hidden});
  const usable=session?.usable&&!document.hidden;
- $('expandPreview').disabled=!previewAvailable();
- $('slidesOpen').disabled=!usable||!view?.allowed?.includes('jump');
+ $('allSlidesOpen').disabled=$('slidesOpen').disabled=!usable||!view?.allowed?.includes('jump');
  paintSlides(usable);
  const group=selectedMedia?.key===view?.catalogKey?selectedMedia:null;
  const liveGroup=!group||(view.index>=group.index&&view.index<=group.endIndex);
@@ -168,7 +130,6 @@ function paint(){
   const ownerAvailable=liveGroup||(button.closest('#audioControls')?audioActive:button.closest('#videoControls')?videoActive:true);
   button.disabled=!usable||!ownerAvailable||!view?.allowed?.includes(button.dataset.action);
  }
- for(const button of previewStepButtons)button.disabled=controllerStep(button.dataset.previewStep).disabled;
  const query=$('scriptureQuery').value.trim();
  $('scriptureShow').disabled=!usable||!view?.allowed?.includes('scripture-show')||!query;
  const scriptureAction=view?.scriptureSave==='failed'&&scriptureSubmission===query?'다시 송출':'말씀 송출';
@@ -181,14 +142,12 @@ function paint(){
 function state(value){
  view=value;$('controller').hidden=!value;
  $('controller').dataset.outputState=value?.outputState||'';
- if(expandedDialog.open&&!previewAvailable())expandedDialog.close();
  const saveStatus={saving:'말씀 저장 중…',saved:'말씀 저장됨',failed:'말씀 저장 실패 · 주소를 확인하고 다시 송출해 주세요.'}[value?.scriptureSave]||'';
  if($('scriptureSaveStatus').textContent!==saveStatus)$('scriptureSaveStatus').textContent=saveStatus;
  if(!value){currentPreview('','');nextPreview('','');$('nextPreview').open=false;$('nextTitle').textContent='마지막 슬라이드';return paint();}
  $('pairForm').hidden=true;$('position').textContent=value.outputState==='standby'?'송출 대기':value.outputState==='starting'?'송출 준비 중':`${value.index+1} / ${value.total}`;
  $('phonePosition').textContent=$('position').textContent;
- if(expandedDialog.open)drawExpandedPreview();
- currentPreview(value.previewCurrent,previewText(value));nextPreview(value.previewNext,value.next||'마지막 슬라이드');
+ currentPreview(value.previewCurrent,value.transparent?'투명':value.blank?'암전 중':value.current||'내용 없음');nextPreview(value.previewNext,value.next||'마지막 슬라이드');
  $('nextTitle').textContent=value.nextTitle||String(value.next||'마지막 슬라이드').split('\n')[0].slice(0,200);
  $('music').textContent=value.music;
  $('scriptureStatus').textContent=value.liveReference||'송출 중인 실시간 말씀 없음';
@@ -215,7 +174,7 @@ function state(value){
 }
 const slidePreviews=[];
 let slidesData=null,slidesLoading=false,slidesTimer=null,jumpPending=false,slidesMode='groups',selectedGroup=null;
-let selectedMedia=null,orderDirectory=null;
+let selectedMedia=null,orderDirectory=null,slideListTrigger=null;
 function browseOrder(item,focus=false){
  if(!session?.usable||!item||orderDirectory?.key!==view?.catalogKey)return;
  selectedMedia={...item,endIndex:item.endIndex??item.index,key:orderDirectory.key};
@@ -228,6 +187,13 @@ let slidesDraftRevision=0,requestedSlidesDraft=null,slidesBatch=null,slidesFocus
 $('slidesQuery').addEventListener('input',()=>{slidesDraftRevision++;slidesBatch=null;slidesData=null;slidesLoading=false;clearTimeout(slidesTimer);$('slidesStatus').textContent='검색을 눌러 새 목록을 받아 주세요.';paint();});
 function paintSlides(usable){
  if($('slidesPanel').hidden)return;
+ const fullPage=slidesMode==='all'&&slidesData?.mode==='slides';
+ $('slidePages').hidden=!fullPage;
+ if(fullPage){
+  const ready=usable&&!slidesLoading&&!jumpPending&&slidesData.key===view?.catalogKey;
+  $('slidePagePrev').disabled=!ready||slidesData.offset<=0;
+  $('slidePageNext').disabled=!ready||slidesData.offset+slidesData.items.length>=slidesData.total;
+ }
  const directoryReady=!!orderDirectory&&orderDirectory.key===view?.catalogKey;
  $('orderTools').hidden=!directoryReady;
  $('orderPicker').disabled=!usable||jumpPending;
@@ -241,9 +207,9 @@ function paintSlides(usable){
  else if(current&&$('slidesStatus').textContent==='연결 확인 중 · 이동 잠김')$('slidesStatus').textContent=slidesData.mode==='groups'?'예배 순서를 선택하세요.':'원하는 슬라이드를 선택하세요.';
  else if(slidesData&&!current)$('slidesStatus').textContent='슬라이드가 변경됐어요. 검색을 눌러 새 목록을 받아 주세요.';
 }
-async function loadSlides(){
+async function loadSlides(offset=0,atCurrent=false){
  if(!session?.usable)return;
- const batch={revision:slidesDraftRevision,query:$('slidesQuery').value,mode:slidesMode,groupIndex:selectedGroup,key:selectedMedia?.key??slidesData?.key,items:[],offset:0};
+ const batch={revision:slidesDraftRevision,query:$('slidesQuery').value,mode:slidesMode,groupIndex:selectedGroup,key:selectedMedia?.key??slidesData?.key,items:[],offset,atCurrent};
  requestedSlidesDraft=batch;slidesBatch=batch;slidesLoading=true;
  $('slidesStatus').textContent='불러오는 중…';paint();void requestSlideBatch(batch);
 }
@@ -251,21 +217,27 @@ async function requestSlideBatch(batch){
  clearTimeout(slidesTimer);
  const fail=message=>{if(slidesBatch!==batch)return;slidesBatch=null;slidesLoading=false;clearTimeout(slidesTimer);$('slidesStatus').textContent=message;paint();};
  slidesTimer=setTimeout(()=>fail('목록을 받지 못했어요. 검색을 눌러 다시 시도해 주세요.'),5000);
- try{await session.requestSlides({offset:batch.offset,query:batch.query,mode:batch.mode,groupIndex:batch.groupIndex,key:batch.key});}
+ try{await session.requestSlides({offset:batch.offset,query:batch.query,mode:batch.mode,groupIndex:batch.groupIndex,key:batch.key,atCurrent:batch.atCurrent});}
  catch(e){fail(e.message);}
 }
 function renderSlides(data){
  if($('slidesPanel').hidden||!data||!Array.isArray(data.items)||requestedSlidesDraft?.revision!==slidesDraftRevision||requestedSlidesDraft?.query!==$('slidesQuery').value)return;
  const batch=slidesBatch;
  if(!batch)return;
- if(data.offset!==batch.offset||(batch.items.length&&(data.key!==batch.key||data.total!==batch.total||data.mode!==batch.responseMode))){
+ if((!batch.atCurrent&&data.offset!==batch.offset)||(batch.items.length&&(data.key!==batch.key||data.total!==batch.total||data.mode!==batch.responseMode))){
   clearTimeout(slidesTimer);slidesBatch=null;slidesLoading=false;slidesData=null;$('slidesStatus').textContent='목록이 변경됐어요. 검색을 눌러 다시 받아 주세요.';paint();return;
  }
- batch.key=data.key;batch.total=data.total;batch.responseMode=data.mode;batch.items.push(...data.items);
- batch.offset+=data.items.length;
- if(batch.offset<data.total&&data.items.length){$('slidesStatus').textContent=`불러오는 중… ${batch.offset} / ${data.total}`;void requestSlideBatch(batch);return;}
- if(batch.offset!==data.total){clearTimeout(slidesTimer);slidesBatch=null;slidesLoading=false;$('slidesStatus').textContent='목록을 받지 못했어요. 다시 검색해 주세요.';paint();return;}
- data={...data,offset:0,items:batch.items};slidesBatch=null;
+ if(batch.mode!=='all'){
+  batch.key=data.key;batch.total=data.total;batch.responseMode=data.mode;batch.items.push(...data.items);
+  batch.offset+=data.items.length;
+  if(batch.offset<data.total&&data.items.length){$('slidesStatus').textContent=`불러오는 중… ${batch.offset} / ${data.total}`;void requestSlideBatch(batch);return;}
+  if(batch.offset!==data.total){clearTimeout(slidesTimer);slidesBatch=null;slidesLoading=false;$('slidesStatus').textContent='목록을 받지 못했어요. 다시 검색해 주세요.';paint();return;}
+  data={...data,offset:0,items:batch.items};
+ }
+ slidesBatch=null;
+ if(batch.mode==='all'){
+  $('slidePageRange').textContent=data.total?`${data.offset+1}–${data.offset+data.items.length} / ${data.total}`:'0 / 0';
+ }
  clearTimeout(slidesTimer);slidesLoading=false;slidesData=data;
  for(const preview of slidePreviews.splice(0))preview.dispose();
  if(data.mode==='groups'){
@@ -276,7 +248,7 @@ function renderSlides(data){
  $('orderPicker').value=data.mode==='slides'&&selectedMedia?String(selectedMedia.index):'';
  const list=$('slidesList');
  const restoreFocus=slidesFocusRequested&&(document.activeElement===document.body||list.contains(document.activeElement)||document.activeElement===$('orderLive')||document.activeElement===$('slideGroups'));
- list.replaceChildren();list.classList.toggle('groups',data.mode==='groups');$('slideGroups').hidden=data.mode==='groups';let group='';
+ list.replaceChildren();list.classList.toggle('groups',data.mode==='groups');$('slideGroups').hidden=data.mode==='groups'||batch.mode==='all';let group='';
  for(const item of data.items){
   if(data.mode==='groups'){
    const button=document.createElement('button'),label=document.createElement('span'),count=document.createElement('small');
@@ -315,17 +287,23 @@ function remoteResult(r){
 }
 function closeSlides(){
  selectedMedia=null;orderDirectory=null;$('orderPicker').replaceChildren();
- $('slidesPanel').hidden=true;$('slidesOpen').setAttribute('aria-expanded','false');
+ $('slidesPanel').hidden=true;slideListTrigger?.setAttribute('aria-expanded','false');
  clearTimeout(slidesTimer);slidesLoading=false;slidesData=null;slidesBatch=null;slidesFocusRequested=false;
  for(const preview of slidePreviews.splice(0))preview.dispose();$('slidesList').replaceChildren();
 }
-$('slidesOpen').onclick=()=>{
- if(!$('slidesPanel').hidden){closeSlides();paint();return;}
- $('slidesPanel').hidden=false;$('slidesOpen').setAttribute('aria-expanded','true');$('slidesQuery').value='';slidesMode='groups';selectedGroup=null;void loadSlides();
-};
-$('slidesClose').onclick=()=>{closeSlides();paint();$('slidesOpen').focus();};
+function openSlideList(trigger, mode){
+ if(!$('slidesPanel').hidden&&slideListTrigger===trigger){closeSlides();paint();return;}
+ closeSlides();slideListTrigger=trigger;
+ $('slidesPanel').hidden=false;trigger.setAttribute('aria-expanded','true');$('slidesQuery').value='';slidesMode=mode;selectedGroup=null;
+ void loadSlides(0,mode==='all');
+}
+$('allSlidesOpen').onclick=()=>openSlideList($('allSlidesOpen'),'all');
+$('slidesOpen').onclick=()=>openSlideList($('slidesOpen'),'groups');
+$('slidesClose').onclick=()=>{closeSlides();paint();slideListTrigger?.focus();};
+$('slidePagePrev').onclick=()=>void loadSlides(Math.max(0,slidesData.offset-slidesData.pageSize));
+$('slidePageNext').onclick=()=>void loadSlides(slidesData.offset+slidesData.pageSize);
 $('slideGroups').onclick=()=>{selectedMedia=null;slidesFocusRequested=true;slidesMode='groups';selectedGroup=null;$('slidesQuery').value='';void loadSlides();};
-$('slidesSearch').onsubmit=e=>{e.preventDefault();if(compositionSubmitBlocked(e.currentTarget))return;selectedMedia=null;slidesMode=$('slidesQuery').value.trim()?'slides':'groups';selectedGroup=null;void loadSlides();};
+$('slidesSearch').onsubmit=e=>{e.preventDefault();if(compositionSubmitBlocked(e.currentTarget))return;selectedMedia=null;slidesMode=$('slidesQuery').value.trim()?'slides':slideListTrigger===$('allSlidesOpen')?'all':'groups';selectedGroup=null;void loadSlides(0,slidesMode==='all');};
 $('pairForm').addEventListener('submit',async e=>{
  e.preventDefault();if(compositionSubmitBlocked(e.currentTarget)||opening||ending||session||!selectedOutput)return;const chosen=selectedOutput,code=$('code').value.trim();opening=true;paint();$('result').textContent='';
  try{

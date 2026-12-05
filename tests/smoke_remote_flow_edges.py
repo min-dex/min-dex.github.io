@@ -62,29 +62,6 @@ try:
     assert 0<=box['y'] and box['y']+box['height']<=845 and box['height']>=44
     b.click()
    assert page.evaluate('commands.length')==2
-   page.click('#expandPreview')
-   assert page.locator('#expandedPreview').is_visible()
-   assert page.locator('#expandedPosition').inner_text()=='2 / 60'
-   page.click('[data-preview-step=next]')
-   assert page.evaluate("commands.at(-1).action")=='next'
-   page.evaluate("""()=>{
-    const stage=document.querySelector('.expanded-preview-stage');
-    const gesture=(x,y)=>{const options={pointerType:'touch',isPrimary:true,pointerId:1};
-     stage.dispatchEvent(new PointerEvent('pointerdown',{...options,clientX:150,clientY:150}));
-     stage.dispatchEvent(new PointerEvent('pointerup',{...options,clientX:x,clientY:y}));};
-    gesture(147,148);gesture(148,240);gesture(230,153);
-   }""")
-   assert page.evaluate('commands.length')==4
-   assert page.evaluate("commands.at(-1).action")=='prev'
-   page.evaluate("setRemoteState({...currentState,index:2,allowed:['prev']})")
-   assert page.locator('#expandedPosition').inner_text()=='3 / 60'
-   assert page.locator('[data-preview-step=next]').is_disabled()
-   page.set_viewport_size({'width':844,'height':390})
-   box=page.locator('#expandedCurrent').bounding_box()
-   assert 0<=box['y'] and box['y']+box['height']<390 and abs(box['width']/box['height']-16/9)<0.04
-   page.click('#closePreview')
-   assert not page.locator('#expandedPreview').is_visible()
-
    page.set_viewport_size({'width':900,'height':844});assert page.locator('#phonePosition').is_hidden() and page.locator('#position').is_visible()
    page.set_viewport_size({'width':390,'height':844})
    for output_state in ('standby','starting'):
@@ -92,6 +69,24 @@ try:
     assert page.locator('.slide-stepper').is_hidden() and page.locator('#position').is_visible()
    page.evaluate('setRemoteState(currentState)')
    page.click('#slidesClose');assert page.evaluate("document.activeElement===document.querySelector('#slidesOpen')")
+   page.evaluate("setRemoteState({...currentState,index:14,allowed:['prev','next','jump','scripture-show','sermon-title']})")
+   page.click('#allSlidesOpen')
+   assert page.evaluate("slideRequests.at(-1).mode==='all'&&slideRequests.at(-1).atCurrent")
+   page.evaluate("""setSlides({key:'fixture',mode:'slides',pageSize:6,total:60,offset:12,items:Array.from({length:6},(_,i)=>({index:i+12,title:'슬라이드',text:'본문',group:'말씀'}))})""")
+   assert page.locator('#slidePageRange').inner_text()=='13–18 / 60'
+   assert page.locator('#slidesList button[data-index="14"]').get_attribute('aria-current')=='true'
+   page.locator('#slidesList button[data-index="16"]').click()
+   assert page.evaluate("commands.at(-1).action==='jump'&&commands.at(-1).target.index===16")
+   page.evaluate("setRemoteState({...currentState,index:16});setRemoteResult({ok:true,message:'처리 완료'})")
+   assert page.locator('#slidesList button[data-index="16"]').get_attribute('aria-current')=='true'
+   page.click('#slidePageNext')
+   assert page.evaluate("slideRequests.at(-1).offset===18&&!slideRequests.at(-1).atCurrent")
+   page.evaluate("""setSlides({key:'fixture',mode:'slides',pageSize:6,total:60,offset:18,items:Array.from({length:6},(_,i)=>({index:i+18,title:'슬라이드',text:'본문',group:'말씀'}))})""")
+   assert page.locator('#slidePageRange').inner_text()=='19–24 / 60'
+   page.click('#slidesClose')
+   assert page.locator('#allSlidesOpen').evaluate('el=>el===document.activeElement')
+   page.evaluate("setRemoteState(currentState)")
+
    page.fill('#scriptureQuery','시 23:1');page.evaluate("document.querySelector('#scriptureQuery').setSelectionRange(2,2)")
    page.evaluate('setRemoteState({...currentState,liveReference:"요한복음 3:16"})')
    assert page.locator('#scriptureQuery').input_value()=='시 23:1'

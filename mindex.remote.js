@@ -220,8 +220,10 @@
     return '';
    }
    const pageSize=directory?12:6, source=directory?groups:rows;
-   const currentGroup=groups.findIndex(g=>g.rows.some(r=>r.index===state.presenter.index));
-   const requested=directory&&options?.atCurrent?Math.floor(Math.max(0,currentGroup)/pageSize)*pageSize:options?.offset;
+   const currentPosition=options?.atCurrent
+    ? (directory?groups.findIndex(g=>g.rows.some(r=>r.index===state.presenter.index)):rows.findIndex(row=>row.index===state.presenter.index))
+    : -1;
+   const requested=options?.atCurrent?Math.floor(Math.max(0,currentPosition)/pageSize)*pageSize:options?.offset;
    const offset=Number.isSafeInteger(requested)?Math.min(Math.max(0,requested),Math.max(0,Math.floor((source.length-1)/pageSize)*pageSize)):0;
    const result={key:catalogKey(),mode:directory?'groups':'slides',pageSize,offset,total:source.length,groupIndex:chosen?.index??null,items:directory?groups.slice(offset,offset+pageSize).map(g=>({index:g.index,title:g.title,audio:g.rows.some(r=>slideMedia(r.slide).audio),video:g.rows.some(r=>slideMedia(r.slide).video),count:g.rows.length,endIndex:g.rows.at(-1).index,current:g.rows.some(r=>r.index===state.presenter.index)})):rows.slice(offset,offset+pageSize).map(({slide,index})=>({index,groupKey:String(slide.elementId||slide.sectionId||'').slice(0,120),group:[...new Set([slide.elementLabel||slide.sectionLabel,slide.elementTitle].filter(Boolean))].join(' · ').slice(0,160)||'예배',title:String(slide.title||slide.elementLabel||'슬라이드').slice(0,80),text:text(slide).slice(0,300),...(needle&&!number?{matchLine:matchingLine(slide)}:{}),preview:preview(slide)}))};
    // Keep each encrypted response below the transport envelope limit.

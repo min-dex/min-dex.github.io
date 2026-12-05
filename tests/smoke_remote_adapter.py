@@ -73,6 +73,16 @@ try:
     check(!state.presenter.liveScripture.active,'late scripture remained active');
     validateScriptureReferences=originalValidate;resolveServiceScriptureBeforeSave=originalResolve;saveServiceItemPatch=originalSave;
     await adapter.execute('jump',{index:0,key:adapter.read().catalogKey});
+    const deck=state.presenter.slides;
+    try{
+     state.presenter.slides=Array.from({length:19},(_,index)=>({...deck[0],id:'full-'+index,elementId:'part-'+Math.floor(index/2),hidden:index===2}));
+     state.presenter.index=10;
+     const near=adapter.browse({mode:'all',atCurrent:true});
+     check(near.mode==='slides'&&near.offset===6&&near.total===18&&near.items.some(item=>item.index===10),'whole deck did not open on current visible page');
+     const last=adapter.browse({mode:'all',offset:12,key:near.key});
+     check(last.items.map(item=>item.index).join(',')==='13,14,15,16,17,18','whole deck pager changed slide indexes');
+    }finally{state.presenter.slides=deck;state.presenter.index=0;}
+
     const catalog=adapter.browse({offset:0});check(catalog.total===state.presenter.slides.filter(s=>!presenterSlideIsHidden(s)).length&&catalog.items.length===Math.min(6,catalog.total),'visible catalog');
     const sample=state.presenter.slides[1],savedBody=sample.body;
     sample.body='주는 나의'+String.fromCharCode(10)+'목자';

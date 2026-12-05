@@ -622,11 +622,10 @@ successful scripture command dismisses the keyboard only if the submitted draft
 still owns focus. A failed save keeps the address and labels the same action
 as a retry until the query changes.
 
-The phone's `크게 보기` control opens the current output preview across the
-viewport. Use its previous/next controls or swipe the preview horizontally to
-send the normal slide command. Vertical gestures and taps do not navigate.
-Closing the preview or losing output leaves the controller's existing connection
-and current position intact.
+The `전체 슬라이드` entry opens the six-slide page containing the current
+output without choosing a service section. Paging reaches the entire visible
+deck. Tapping a card sends its actual slide index and leaves the list open
+with the new output highlighted. Section browsing and search remain available.
 
 ## Input composition and search drafts ·2026-10-30
 
