@@ -210,40 +210,6 @@ function liturgicalBodyTextHighlights(item = {}, memo = parseServiceItemMemo(ite
   ];
 }
 
-// Derived display pages only: never replace the authored announcement regions.
-function presenterAnnouncementPages(items) {
-  const pages=[];
-  for(const item of items) {
-    let lines=[],line='',width=0,rows=1,bold=false;
-    const flush=()=>{lines.push(line);pages.push({...item,lines});lines=[];line='';width=0;rows=1;bold=false;};
-    for(const [index,raw] of item.lines.entries()) {
-      if(index) {
-        lines.push(line);line='';width=0;bold=false;
-        if(++rows>5){pages.push({...item,lines});lines=[];rows=1;}
-      }
-      const tokens=[];
-      for(const run of window.MindexInlineText.runs(raw))for(const text of run.text.match(/\s+|\S+/gu)||[]) {
-        const space=/^\s/u.test(text),last=tokens.at(-1),part={text,bold:run.bold};
-        if(last&&last.space===space){last.text+=text;last.parts.push(part);}
-        else tokens.push({text,space,parts:[part]});
-      }
-      for(const token of tokens) {
-        // Conservative 22em columns at the existing 60px news size. Split at
-        // word boundaries; the normal fitter handles an indivisible long word.
-        const size=Array.from(token.text).reduce((n,c)=>n+(/\s/u.test(c)?.5:/[ -~]/.test(c)?.65:1),0);
-        if(width&&width+size>22) {
-          width=0;
-          if(++rows>5){flush();}
-        }
-        for(const part of token.parts){line=part.bold&&bold?line.slice(0,-2)+part.text+'**':line+(part.bold?`**${part.text}**`:part.text);bold=!!part.bold;}
-        width+=size;
-      }
-    }
-    if(line||lines.length)flush();
-  }
-  return pages;
-}
-
 function buildPresenterLiturgicalBodySlides(item, section, index, service, memo, displayText) {
   if (!isLiturgicalBodyServiceItem(item)) return [];
   const text = liturgicalBodyText(item, memo, displayText, service);
@@ -272,7 +238,7 @@ function buildPresenterLiturgicalBodySlides(item, section, index, service, memo,
       const regions=explicit
         ? Object.fromEntries(Object.entries(explicit).map(([key,value])=>[key,presenterAnnouncementItems(value)]))
         : presenterAnnouncementRegions(announcementItems);
-      const pages=presenterAnnouncementPages(regions.news);
+      const pages=window.MindexInlineText.announcementPages(regions.news);
       const serialize=items=>items.map(entry=>entry.lines.map((line,i)=>i===0&&entry.marker?`${entry.marker} ${line}`:line).join("\n")).join("\n");
       if(pages.length)return pages.map((page,pageIndex)=>{
         const pageRegions={welcome:explicit?.welcome??serialize(regions.welcome),news:serialize([page]),footer:explicit?.footer??serialize(regions.footer)};

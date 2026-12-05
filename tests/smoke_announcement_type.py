@@ -52,7 +52,7 @@ try:
     check(pages[1].announcementRegions.news.includes('장소 안내'),'unmarked continuation lost');
     check(JSON.stringify(memo)===before,'authored memo mutated');
     const long='④ **'+('여름 수련회 준비와 신청 안내 '.repeat(35))+'**\\n　 마지막 설명';
-    const longItems=presenterAnnouncementItems(long),chunks=presenterAnnouncementPages(longItems);
+    const longItems=presenterAnnouncementItems(long),chunks=window.MindexInlineText.announcementPages(longItems);
     check(chunks.length>1,'long item not paginated');
     const plain=items=>items.flatMap(i=>i.lines).map(t=>MindexInlineText.plain(t)).join('').replace(/\\s/g,'');
     check(plain(chunks)===plain(longItems),'pagination lost or duplicated words');

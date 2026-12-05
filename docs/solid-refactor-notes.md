@@ -160,3 +160,9 @@ and zero collisions remain unchanged. The current upstream audit passes; the
 prior strict thresholds still fail in six metrics. No thresholds were changed.
 This reduces the stateful wrapper's responsibility, not total runtime size.
 Production-config-dependent smoke cases remain unverified without credentials.
+
+## 2026-12-05 광고 페이지 분할
+
+1.2.7 합본의 순수 텍스트 페이지 분할은 기존 `MindexInlineText.announcementPages`에
+둔다. presenter는 그 결과를 슬라이드로 구성하고 원문은 바꾸지 않는다. presenter
+line ratchet을 5,130에서 5,118로 낮추고 동일한 광고·주보 browser 회귀를 유지한다.

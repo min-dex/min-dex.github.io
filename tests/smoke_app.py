@@ -8477,7 +8477,7 @@ def main() -> int:
                               announcementRawTitle: preparedAnnouncement?.raw_title || '',
                               announcementInputHtml: renderPresenterServiceTextInputs(preparedAnnouncement, announcementIndex, serviceItemEditorModel(preparedAnnouncement, { service }), parseServiceItemMemo(preparedAnnouncement?.memo)),
                               readingSlides: preparedSlides.filter((slide) => slide?.sectionKey === 'scripture_reading').map((slide) => slide.type),
-                              announcement: preparedSlides.find((slide) => slide?.elementLabel === '광고') || {},
+                              announcements: preparedSlides.filter((slide) => slide?.elementLabel === '광고'),
                             };
                           } finally {
                             state.loadedWorshipServiceIds.delete(service.id);
@@ -8496,10 +8496,14 @@ def main() -> int:
                         == ["missing", "missing", "missing", "missing"]
                         and youth_missing_input_guard["missingSlides"] >= 3
                         and youth_missing_input_guard["readingSlides"] == ["title-content", "scripture"]
-                        and youth_missing_input_guard["announcement"].get("type") == "liturgical-body"
-                        and youth_missing_input_guard["announcement"].get("title") == "광고"
-                        and youth_missing_input_guard["announcement"].get("text", "") == "① 다음 주 토요일 여름수련회 준비 모임\n준비물은 개인 물병입니다\n② 반별 사진 제출"
-                        and youth_missing_input_guard["announcement"].get("announcementItems") == [
+                        and youth_missing_input_guard["announcementRawTitle"] == "1. 다음 주 토요일 여름수련회 준비 모임\n준비물은 개인 물병입니다\n2. 반별 사진 제출"
+                        and youth_missing_input_guard["announcementMemo"].get("slides") == [youth_missing_input_guard["announcementRawTitle"]]
+                        and [slide.get("type") for slide in youth_missing_input_guard["announcements"]] == ["liturgical-body", "liturgical-body"]
+                        and all(slide.get("title") == "광고" for slide in youth_missing_input_guard["announcements"])
+                        and [slide.get("text") for slide in youth_missing_input_guard["announcements"]] == [
+                            "① 다음 주 토요일 여름수련회 준비 모임\n준비물은 개인 물병입니다", "② 반별 사진 제출",
+                        ]
+                        and [entry for slide in youth_missing_input_guard["announcements"] for entry in slide.get("announcementItems", [])] == [
                             {"marker": "①", "lines": ["다음 주 토요일 여름수련회 준비 모임", "준비물은 개인 물병입니다"]},
                             {"marker": "②", "lines": ["반별 사진 제출"]},
                         ]

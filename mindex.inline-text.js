@@ -87,7 +87,41 @@
     const end=numbered(input.value,input.selectionEnd,markersOnly,isFooter(input)).caret,direction=input.selectionDirection;
     input.value=result.value;input.setSelectionRange(result.caret,end,direction);
   }
-  window.MindexInlineText=Object.freeze({runs,plain:value=>runs(value).map(r=>r.text).join(''),toggle,numbered,listLine,footerLine});
+  // Derived display pages only: never replace the authored announcement regions.
+  function announcementPages(items) {
+    const pages=[];
+    for(const item of items) {
+      let lines=[],line='',width=0,rows=1,bold=false;
+      const flush=()=>{lines.push(line);pages.push({...item,lines});lines=[];line='';width=0;rows=1;bold=false;};
+      for(const [index,raw] of item.lines.entries()) {
+        if(index) {
+          lines.push(line);line='';width=0;bold=false;
+          if(++rows>5){pages.push({...item,lines});lines=[];rows=1;}
+        }
+        const tokens=[];
+        for(const run of runs(raw))for(const text of run.text.match(/\s+|\S+/gu)||[]) {
+          const space=/^\s/u.test(text),last=tokens.at(-1),part={text,bold:run.bold};
+          if(last&&last.space===space){last.text+=text;last.parts.push(part);}
+          else tokens.push({text,space,parts:[part]});
+        }
+        for(const token of tokens) {
+          // Conservative 22em columns at the existing 60px news size. Split at
+          // word boundaries; the normal fitter handles an indivisible long word.
+          const size=Array.from(token.text).reduce((n,c)=>n+(/\s/u.test(c)?.5:/[ -~]/.test(c)?.65:1),0);
+          if(width&&width+size>22) {
+            width=0;
+            if(++rows>5){flush();}
+          }
+          for(const part of token.parts){line=part.bold&&bold?line.slice(0,-2)+part.text+'**':line+(part.bold?`**${part.text}**`:part.text);bold=!!part.bold;}
+          width+=size;
+        }
+      }
+      if(line||lines.length)flush();
+    }
+    return pages;
+  }
+
+  window.MindexInlineText=Object.freeze({runs,plain:value=>runs(value).map(r=>r.text).join(''),toggle,numbered,listLine,footerLine,announcementPages});
   if(typeof document==='undefined')return;
   const numberedInput=input=>input.matches?.('[data-announcement-numbered],[data-announcement-footer]')&&!input.disabled&&!input.readOnly;
   const histories=new WeakMap(),pending=new WeakMap(),composing=new WeakSet();

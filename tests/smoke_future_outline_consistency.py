@@ -45,7 +45,11 @@ def main():
                   controller.innerHTML = renderPresenterBoardSubgroup(subgroup,-1,service.id,{showHead:true});
                   const title = sidebar.querySelector('strong')?.textContent || '';
                   const heading = controller.querySelector('.svc-board-subgroup-head');
-                  check((heading?.querySelector('strong')?.textContent || '') === title, type_id + ': title ' + item.label);
+                  if (isAnnouncementTextInputItem(item)) {
+                    check(!heading?.querySelector('strong'), type_id + ': duplicate announcement title');
+                    check(Boolean(controller.querySelector('textarea[aria-label="주간 소식"]')), type_id + ': announcement editor missing');
+                    check(controller.querySelectorAll('[data-service-item-field="assignee"]').length === 1, type_id + ': announcement assignee duplicated');
+                  } else check((heading?.querySelector('strong')?.textContent || '') === title, type_id + ': title ' + item.label);
                   check(heading?.querySelector('span')?.textContent === sidebar.querySelector('.service-outline-kind')?.textContent, type_id + ': label ' + item.label);
                   check(Boolean(sidebar.querySelector('.service-outline-badge')) === [...controller.querySelectorAll('.svc-presenter-warning')].some(x=>x.textContent==='입력 필요'), type_id + ': missing badge ' + item.label);
                   const assignee = controller.querySelector('[data-service-item-field="assignee"]');
