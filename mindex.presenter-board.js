@@ -959,6 +959,12 @@ function renderPresenterBoardSubgroup(subgroup, activeIndex, serviceId, options 
   const headerDbContext = options.showHead && inputContexts.length === 1 ? inputContexts[0] : null;
   const inputControls = renderPresenterBoardSubgroupInputControls(serviceId, subgroup, { headerActions: Boolean(headerContext), headerDbLink: Boolean(headerDbContext) });
   const headerActions = headerContext && inputControls ? renderPresenterBoardItemActions(serviceId, headerContext) : "";
+  const announcementAssignee = headerContext && isAnnouncementTextInputItem(headerContext.item)
+    ? `<input class="svc-presenter-input-control svc-board-announcement-assignee" type="text"
+        data-service-item-field="assignee" data-service-id="${escapeAttr(serviceId)}" data-service-item-index="${headerContext.index}"
+        value="${escapeAttr(headerContext.item.assignee || "")}"
+        placeholder="${escapeAttr(worshipAnnouncementDefaultAssignee(headerContext.service) || "담당")}" aria-label="광고 담당"
+        onkeydown="handleDetailKeydown(event)" />` : "";
   const structureActions = context ? renderPresenterBoardStructureActions(serviceId, context) : "";
   const itemIndexAttr = context ? ` data-service-item-index="${escapeAttr(String(context.index))}"` : "";
   const elementIdAttr = context?.item?.id ? ` data-service-element-id="${escapeAttr(context.item.id)}"` : "";
@@ -970,7 +976,7 @@ function renderPresenterBoardSubgroup(subgroup, activeIndex, serviceId, options 
   return `
     <div class="svc-board-subgroup${active ? " active" : ""}${showHead ? "" : " collapsed-head"}"${itemIndexAttr}${elementIdAttr}>
       ${showHead ? `
-        <header class="svc-board-subgroup-head-row">
+        <header class="svc-board-subgroup-head-row${announcementAssignee ? " has-announcement-assignee" : ""}">
           <button class="svc-board-subgroup-head" type="button"
             ${firstIndex < 0 ? "disabled" : ""}
             data-presenter-action="jump"
@@ -983,6 +989,7 @@ function renderPresenterBoardSubgroup(subgroup, activeIndex, serviceId, options 
             ${hidden ? `<span class="svc-element-hidden-badge">숨김</span>` : ""}
             <span data-live-form-warnings data-static-warnings="${escapeAttr(JSON.stringify(staticWarnings))}">${renderPresenterWarnings(warnings)}</span>
           </button>
+          ${announcementAssignee}
           ${headerDbContext ? renderServiceItemLinkControl(headerDbContext.item, headerDbContext.index) : ""}
           ${headerActions}
           ${structureActions}
@@ -991,28 +998,6 @@ function renderPresenterBoardSubgroup(subgroup, activeIndex, serviceId, options 
       ${renderServiceSlotMusic(context)}
       <div class="svc-board-grid">
         ${renderPresenterBoardSlideBlocks(slides, activeIndex, serviceId, subgroup.scriptureColorStarts)}
-      </div>
-    </div>`;
-}
-
-function renderPresenterCitationComposer(subgroup, serviceId) {
-  const slide = subgroup.slides.find(({ slide }) => slide?.liveScriptureControl)?.slide;
-  if (!slide?.elementId) return "";
-  return `
-    <div class="svc-citation-composer" role="group" aria-label="실시간 말씀 입력">
-      <div class="svc-citation-composer-heading">
-        <span><i data-lucide="radio" aria-hidden="true"></i>실시간 말씀</span>
-        <label class="svc-slide-citation-auto-output">
-          <input type="checkbox" data-presenter-citation-auto-output ${presenterCitationAutoOutput ? "checked" : ""} />
-          <span>즉시 송출</span>
-        </label>
-      </div>
-      <div class="svc-citation-composer-entry">
-        <input class="svc-slide-citation-reference-input" type="text"
-          data-presenter-citation-reference-input data-service-id="${escapeAttr(serviceId)}"
-          data-presenter-citation-element-id="${escapeAttr(slide.elementId)}"
-          data-presenter-citation-slot-key="${escapeAttr(slide.slotKey || "")}"
-          placeholder="예: 롬 5:7–8; 요 15:9" aria-label="실시간 인용 구절" autocomplete="off" />
       </div>
     </div>`;
 }

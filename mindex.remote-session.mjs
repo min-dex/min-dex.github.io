@@ -20,7 +20,7 @@ export async function openRemote({client,code,host=false,registration:providedRe
   if(closed||!subscribed||paused)throw transportError();
   const generation=transport;
   const epoch=sendEpoch;
-  // Serialize encryption/dispatch so a newer snapshot cannot overtake a result.
+  // Serialize encryption/dispatch to preserve message order.
   // Transport acknowledgements do not block later dispatches or shutdown.
   const dispatch=sendQueue.then(async()=>{
    if(closed||generation!==transport||epoch!==sendEpoch||!subscribed||paused)return {};
@@ -104,8 +104,8 @@ export async function openRemote({client,code,host=false,registration:providedRe
    }
    else if(ready&&m.type==='command'){
     let result;try{if(held)throw Error('최신 연결 상태를 확인해 주세요.');result=await gate.command(other,m.command);}catch(e){result={id:m.command?.id,ok:false,message:e.message};}
-    // sendQueue preserves result/state order while both relay acknowledgements are pending.
-    await Promise.all([send({type:'result',result}),publish()]);
+    // Install the fresh command ticket before the result unlocks the next action.
+    await Promise.all([publish(),send({type:'result',result})]);
    }
   }else if(m.type==='state'){
    if(!m.snapshot?.state||typeof m.snapshot.ticket!=='string')return;

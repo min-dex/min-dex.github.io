@@ -13,7 +13,10 @@ try:
    page.route('**/*',lambda r:r.continue_() if r.request.method=='GET' and urlsplit(r.request.url).netloc==urlsplit(url).netloc else r.abort())
    page.goto(url);page.wait_for_function("typeof state!=='undefined' && window.MindexBulletin && typeof loadServiceBulletinSource==='function'")
    result=page.evaluate(Path(__file__).with_suffix('.js').read_text())
-   page.wait_for_function("document.querySelector('[data-bulletin-linked=news]') && document.querySelector('[data-bulletin-print]')?.disabled===false")
+   try:
+    page.wait_for_function("document.querySelector('[data-bulletin-linked=news]') && document.querySelector('[data-bulletin-print]')?.disabled===false")
+   except Exception as error:
+    raise AssertionError(page.locator('.bulletin-status').text_content()) from error
    assert page.locator('[data-bulletin-field=news]').count()==0
    assert page.locator('[data-bulletin-linked=sermonReference] strong').text_content()=='요한복음 1:9',page.locator('[data-bulletin-linked=sermonReference]').inner_text()
    field=page.locator('[data-bulletin-field=outline]');field.fill('1. 작성 중 대지');field.focus()
@@ -23,5 +26,22 @@ try:
    assert field.input_value()=='1. 작성 중 대지'
    assert field.evaluate('(el)=>el===document.activeElement && el.selectionStart===4')
    assert '변경된 소식' in page.locator('.bulletin-canvas').inner_text()
+   page.locator('[data-bulletin-section=monthly] summary').click()
+   schedule = page.locator('[data-bulletin-shared-schedule]')
+   assert '세 부서 공통' in schedule.locator('..').text_content()
+   assert schedule.input_value()=='22일 공통 일정'
+   schedule.fill('29일 세 부서 공통 일정')
+   page.get_by_role('button',name='공통 일정 저장',exact=True).click()
+   page.wait_for_function("window.monthlySchedule.revision===2 && document.querySelector('.bulletin-canvas').textContent.includes('세 부서 공통 일정')")
+   assert field.input_value()=='1. 작성 중 대지'
+   schedule.fill('충돌 뒤에도 남는 초안')
+   page.evaluate("window.monthlySchedule = {month:'2026-11',events:'29일 다른 기기 수정',revision:3}")
+   page.get_by_role('button',name='공통 일정 저장',exact=True).click()
+   try:
+    page.wait_for_function("""document.querySelector('[data-bulletin-shared-schedule-status]')?.textContent === '공통 일정이 변경되었습니다.'""",timeout=5000)
+   except Exception as error:
+    raise AssertionError(page.locator('[data-bulletin-shared-schedule-status]').text_content()) from error
+   assert schedule.input_value()=='충돌 뒤에도 남는 초안'
+   assert page.evaluate("window.monthlySchedule.revision") == 3
    assert result['pass']; print('PASS',engine,'canonical projection, live changes/deletes and authored-input preservation');b.close()
 finally:s.shutdown();s.server_close()

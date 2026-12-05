@@ -415,9 +415,9 @@ function presenterInlineInputKey(serviceId, itemId) { return `${serviceId}:${ite
 function presenterInlineInputFields(service, groups) {
   const items = groups.flatMap(group => group.items.filter(({item}) => !isServiceConnectedPraiseSecondaryItem(item)).map(({item}) => item));
   const result = new Map(items.map(item => [item.id, []]));
-  const draft = presenterPreparationDisplayTextForService(service);
-  const values = presenterPreparationFieldValues(service, draft);
   const definitions = presenterPreparationStructuredFields(service);
+  const draft = presenterPreparationDisplayTextForService(service, definitions);
+  const values = presenterPreparationFieldValues(service, draft, definitions);
   // Upgrade only the display/input boundary of an older in-memory text draft.
   const fields = draft?.kind === 'fields' ? values : definitions.map(definition => {
     const value = values.find(field => compactSearchValue(field.label) === compactSearchValue(definition.targetLabel))?.value || '';
@@ -635,10 +635,10 @@ function serviceItemsAreHydrating(serviceId = "") {
 // Each visible input owns one value; labels and separators are never storage.
 function presenterPreparationStructuredFields(service) {
   const items = servicePrepEditorItems(service.id);
-  return presenterPreparationFieldsForService(service).flatMap(definition => {
+  return presenterPreparationFieldsForService(service, items).flatMap(definition => {
     const number = Number(compactSearchValue(definition.label).match(/^공동기도(\d+)$/)?.[1]);
     const group = number && items.find(item => isMonthlyCorporatePrayerGroupItem(item) && monthlyCorporatePrayerOrdinalsForItem(item).includes(number));
-    const item = group || findPresenterPreparationProjectedItem(service, definition.label);
+    const item = group || findPresenterPreparationProjectedItem(service, definition.label, items);
     const context = item && presenterServiceInputItem(item, service);
     if (!context) return [{ ...definition, value: '', role: 'content', targetLabel: definition.label }];
     const { mode, model, memo } = context;
@@ -664,8 +664,8 @@ function presenterPreparationStructuredFields(service) {
     return fields;
   });
 }
-function presenterPreparationStructuredDraft(service) {
-  return { kind: 'fields', fields: presenterPreparationStructuredFields(service) };
+function presenterPreparationStructuredDraft(service, fields = presenterPreparationStructuredFields(service)) {
+  return { kind: 'fields', fields };
 }
 function presenterPreparationStructuredEntries(service, draft) {
   const groups = new Map();
@@ -693,6 +693,106 @@ function renderPresenterPreparationField(service, field) {
     ? `<textarea ${attributes} rows="3">${escapeHtml(field.value)}</textarea>`
     : `<input ${attributes} type="text" value="${escapeAttr(field.value)}" />`;
   return `<label class="svc-presenter-preparation-field-row"><span class="svc-presenter-preparation-field-label">${escapeHtml(field.label)}</span>${control}</label>`;
+}
+
+let presenterCitationFeedback = null;
+
+function focusPresenterCitationNext(input, serviceId) {
+  if (document.activeElement !== input || input.value || state.selectedServiceId !== serviceId) return;
+  refs.rightSidebar?.querySelector(`[data-presenter-action="next"][data-service-id="${CSS.escape(serviceId)}"]:enabled`)
+    ?.focus({ preventScroll: true });
+}
+
+function presenterCitationFeedbackField(feedback) {
+  const { serviceId, elementId } = feedback;
+  return document.querySelector(`[data-presenter-citation-reference-input][data-service-id="${CSS.escape(serviceId)}"][data-presenter-citation-element-id="${CSS.escape(elementId)}"]`);
+}
+
+function beginPresenterCitationFeedback(input, serviceId) {
+  if (!(input instanceof HTMLInputElement)) return null;
+  if (presenterCitationFeedback) clearTimeout(presenterCitationFeedback.timer);
+  const feedback = { serviceId, elementId: input.dataset.presenterCitationElementId, text: "" };
+  presenterCitationFeedback = feedback;
+  finishPresenterCitationFeedback(feedback, "추가 중…");
+  return feedback;
+}
+
+function finishPresenterCitationFeedback(feedback, text) {
+  if (!feedback || presenterCitationFeedback !== feedback) return;
+  feedback.text = text;
+  const status = presenterCitationFeedbackField(feedback)?.parentElement.querySelector("[data-citation-status]");
+  if (status && status.textContent !== text) status.textContent = text;
+}
+
+function expectPresenterCitationOutput(feedback, slide) {
+  if (!feedback || presenterCitationFeedback !== feedback || !slide?.id) return;
+  feedback.slideId = slide.id;
+  feedback.issuedAt = nextPresenterTransportIssuedAt();
+  feedback.timer = setTimeout(() => {
+    feedback.timer = null;
+    if (feedback.saved) finishPresenterCitationFeedback(feedback, "저장됨 · 송출 미확인");
+  }, 5000);
+}
+
+function cancelPresenterCitationOutput(feedback) {
+  if (!feedback) return;
+  clearTimeout(feedback.timer);
+  feedback.slideId = null;
+}
+
+function acknowledgePresenterCitationOutput(message) {
+  const feedback = presenterCitationFeedback;
+  if (!feedback?.slideId || feedback.serviceId !== message.serviceId
+    || feedback.slideId !== message.slideId || !(message.transportIssuedAt >= feedback.issuedAt)) return;
+  cancelPresenterCitationOutput(feedback);
+  feedback.displayed = true;
+  finishPresenterCitationFeedback(feedback, "송출됨");
+}
+
+function completePresenterCitationSave(feedback, saved, autoOutput, submittedInput, rawValue) {
+  if (!saved) {
+    if (!submittedInput.value.trim()) submittedInput.value = rawValue;
+    if (feedback) {
+      const mounted = presenterCitationFeedbackField(feedback);
+      if (mounted && !mounted.value.trim()) mounted.value = rawValue;
+      cancelPresenterCitationOutput(feedback);
+      finishPresenterCitationFeedback(feedback, "저장 실패 · Enter로 재시도");
+    }
+    return;
+  }
+  if (!feedback || presenterCitationFeedback !== feedback) return;
+  feedback.saved = true;
+  if (!autoOutput) finishPresenterCitationFeedback(feedback, "추가됨");
+  else if (!feedback.displayed) {
+    finishPresenterCitationFeedback(feedback, feedback.timer ? "송출 확인 중…" : "저장됨 · 송출 미확인");
+  }
+}
+
+function renderPresenterCitationComposer(subgroup, serviceId) {
+  const slide = subgroup.slides.find(({ slide }) => slide?.liveScriptureControl)?.slide;
+  if (!slide?.elementId) return "";
+  const hintId = escapeAttr(`citation-enter-${serviceId}-${slide.elementId}`);
+  const feedback = presenterCitationFeedback;
+  const status = feedback?.serviceId === serviceId && feedback.elementId === slide.elementId ? feedback.text : "";
+  return `
+    <div class="svc-citation-composer" role="group" aria-label="실시간 말씀 입력">
+      <div class="svc-citation-composer-heading">
+        <span><i data-lucide="radio" aria-hidden="true"></i>실시간 말씀</span>
+        <label class="svc-slide-citation-auto-output">
+          <input type="checkbox" data-presenter-citation-auto-output ${presenterCitationAutoOutput ? "checked" : ""} />
+          <span>즉시 송출</span>
+        </label>
+      </div>
+      <div class="svc-citation-composer-entry">
+        <input class="svc-slide-citation-reference-input" type="text"
+          data-presenter-citation-reference-input data-service-id="${escapeAttr(serviceId)}"
+          data-presenter-citation-element-id="${escapeAttr(slide.elementId)}"
+          data-presenter-citation-slot-key="${escapeAttr(slide.slotKey || "")}"
+          placeholder="예: 롬 5:7–8; 요 15:9" aria-label="실시간 인용 구절" aria-describedby="${hintId}" autocomplete="off" />
+        <div class="svc-citation-field-meta"><small class="svc-citation-enter-hint" id="${hintId}">Enter로 추가</small>
+          <small data-citation-status role="status">${escapeHtml(status)}</small></div>
+      </div>
+    </div>`;
 }
 
 function renderPresenterToolbarScripture(service, slides) {
@@ -1055,6 +1155,39 @@ function applyPresenterBackgroundVideo(root, source = "", options = {}) {
     if (!restoring) play();
   };
   start();
+}
+
+function patchPresenterSidebarOutline(service, slides, reuse = false) {
+  return withServiceItemsScope(() => patchPresenterSidebarOutlineUnscoped(service, slides, reuse));
+}
+
+function patchPresenterSidebarOutlineUnscoped(service, slides, reuse) {
+  const current = refs.songList?.querySelector(".service-sidebar-section--current");
+  if (!current || !service) return;
+  if (reuse && current._presenterOutlineSlides === slides && !current.contains(document.activeElement)) return;
+  current._presenterOutlineSlides = null;
+  const markup = renderServiceCurrentSidebar(service, slides).trim();
+  if (current._presenterOutlineMarkup === markup) {
+    current._presenterOutlineSlides = slides;
+    return;
+  }
+  const scrollTop = refs.songList.scrollTop;
+  const focusedIndex = current.contains(document.activeElement)
+    ? document.activeElement.closest("[data-service-outline-item-index]")?.dataset.serviceOutlineItemIndex
+    : null;
+  const template = document.createElement("template");
+  template.innerHTML = markup;
+  const next = template.content.firstElementChild;
+  // A focused inline editor defers its patch. Do not acknowledge markup that
+  // has not reached the DOM; the same refresh must still apply after blur.
+  if (!patchPresenterControlTree(current, next)) return;
+  current._presenterOutlineMarkup = markup;
+  current._presenterOutlineSlides = slides;
+  if (focusedIndex != null && !current.contains(document.activeElement)) {
+    current.querySelector(`[data-service-outline-item-index="${CSS.escape(focusedIndex)}"]`)?.focus({ preventScroll: true });
+  }
+  refs.songList.scrollTop = scrollTop;
+  refreshIcons(next);
 }
 
 function renderServiceOutlineGroup(service, group, groupIndex, selectedIndex, slides = [], slideIndexByItemId = null, inlineFields = new Map(), groupCount = 0) {

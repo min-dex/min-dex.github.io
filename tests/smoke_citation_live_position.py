@@ -27,7 +27,21 @@ SCRIPT = '''async ({autoOutput, startVerse, added}) => {
   presenterCitationAutoOutput=autoOutput;input.value=added;
   const result=await appendPresenterCitationReference(input);
   check(result.ok,'append failed '+JSON.stringify(result));
-  return {verse:verseOf(),slide:state.presenter.slides[state.presenter.index]?.id,count:state.presenter.slides.length};
+  const position={verse:verseOf(),slide:state.presenter.slides[state.presenter.index]?.id,count:state.presenter.slides.length};
+  const reuse=[];
+  renderPresenterControlState=(_id, sameOutline)=>reuse.push(Boolean(sameOutline));
+  const step=(direction)=>runPresenterAction(direction,serviceId,{scroll:false,scrollOutline:false});
+  step('next');
+  check(verseOf()===48 && reuse.at(-1),'next verse must reuse the same citation outline');
+  step('prev');
+  check(verseOf()===47 && reuse.at(-1),'previous verse must reuse the same citation outline');
+  runPresenterAction('jump',serviceId,{index:state.presenter.index,scroll:false,scrollOutline:false});
+  check(!reuse.at(-1),'jump must check the outline');
+  state.presenter.index=state.presenter.slides.findIndex(s=>s.liveScriptureControl)-1;
+  const lastVerse=verseOf();
+  step('next');
+  check(verseOf()!==lastVerse && !reuse.at(-1),'crossing out of the citation reused the outline');
+  return position;
 }'''
 
 

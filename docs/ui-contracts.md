@@ -498,12 +498,18 @@ preview refreshes preserve the mounted editor while focused, including IME compo
 The board toolbar sticks inside the actual scroll container (detail pane on desktop,
 document on narrow screens); view/scale/music/help controls keep their existing actions. The separate order editor retains
 structural editing without a duplicate preparation form. Screen detection and always-on-top live in the `송출·음악` popover.
+
 A compact topbar launcher opens it without widening tabs or extending a sidebar.
 State refresh preserves the open panel; Esc closes it without stopping output.
 `송출 종료` and `음악 정지` use explicit text and keep independent owners/actions.
 The launcher is available before output in Presenter and across modules during
 active output/music. Blackout uses the existing jump-to-zero pipeline and is
 available only for this service's open output.
+
+Within one outline render, build the preparation field definitions from a single
+editor-item projection. Use those definitions for both field ownership and
+draft display, including projected templates. The next render reads fresh items
+and preserves the existing field labels, edit targets and save flow.
 
 Conflict review labels pending fields as `내 편집 항목`, not proven conflicts.
 `편집 계속하기` closes without saving and works even when inspection fails.

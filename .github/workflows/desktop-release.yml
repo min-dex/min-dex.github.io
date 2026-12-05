@@ -20,6 +20,7 @@ on:
       - tests/test_internal_updater.cjs
       - tests/test_internal_publication.py
       - package.json
+      - build/mindex-christmas.icns
       - pnpm-lock.yaml
       - pnpm-workspace.yaml
       - tools/broadcast-engine/**
@@ -35,6 +36,7 @@ on:
       - mindex.presenter-lifetime.js
       - mindex.icons.js
       - tools/minimatch-compat/**
+      - tools/glob-compat/**
       - tests/verify_candidate_package.cjs
       - tests/test_desktop_youtube_local.cjs
       - tests/test_desktop_upgrade.cjs

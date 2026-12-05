@@ -19,5 +19,6 @@ overrides:
   'minimatch@10.2.6': 11.0.10
 
   # Keep the packaging toolchain on patched transitive releases.
-  'cross-spawn@7.0.6': 7.1.0
+  'cross-spawn@7.0.6': 7.1.1
+  'glob@7.2.3': file:tools/glob-compat
   'tar@7.5.22': 8.0.2

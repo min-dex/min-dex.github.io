@@ -46,7 +46,8 @@ function runPresenterAction(action, serviceId = state.selectedServiceId, options
   // A board selection is for offline editing. Once the controller is live, the
   // active output slide is the only meaningful focus state.
   if (presenterControllerIsLive(serviceId)) clearPresenterBoardSelection({ render: false });
-  preparePresenterNavigation(serviceId);
+  const previousSlide = p.slides[p.index];
+  const sameDeck = preparePresenterNavigation(serviceId);
 
   p.jumpDraft = "";
   if (["next", "prev", "first", "last", "jump"].includes(action)) {
@@ -95,7 +96,12 @@ function runPresenterAction(action, serviceId = state.selectedServiceId, options
   syncSelectedServiceItemToPresenterSlide(serviceId);
   syncServiceMusicWithPresenterContext(serviceId, { render: false });
   publishPresenterState();
-  renderPresenterControlState(serviceId);
+  const currentSlide = p.slides[p.index];
+  const sameCitation = sameDeck && (action === "next" || action === "prev")
+    && previousSlide?.type === "scripture" && previousSlide.citationQuickInsert
+    && currentSlide?.type === "scripture" && currentSlide.citationQuickInsert
+    && previousSlide.elementId && previousSlide.elementId === currentSlide.elementId;
+  renderPresenterControlState(serviceId, sameCitation);
   if (options.scrollOutline !== false) scrollPresenterOutlineToActive(serviceId);
   if (options.scroll !== false && ["next", "prev", "first", "last", "jump"].includes(action)) {
     scrollPresenterBoardToIndexStable(serviceId, p.index, { force: false });
@@ -686,14 +692,14 @@ function stopPresenterOutputWindowMonitor() {
   state.presenter.outputWindowMonitor = null;
 }
 
-function renderPresenterControlState(serviceId = state.selectedServiceId) {
+function renderPresenterControlState(serviceId = state.selectedServiceId, reuseOutline = false) {
   window.MindexRemote?.notify();
-  const result = withServiceItemsScope(() => renderPresenterControlStateUnscoped(serviceId));
+  const result = withServiceItemsScope(() => renderPresenterControlStateUnscoped(serviceId, reuseOutline));
   syncPresenterFocusView();
   return result;
 }
 
-function renderPresenterControlStateUnscoped(serviceId) {
+function renderPresenterControlStateUnscoped(serviceId, reuseOutline) {
   updateServiceMusicTransportControls();
   renderLiveServiceReturnControl();
   if (state.module === "presenter" && state.selectedServiceId === serviceId) {
@@ -706,7 +712,7 @@ function renderPresenterControlStateUnscoped(serviceId) {
       const index = active ? clampPresenterIndex(state.presenter.index, slides.length) : 0;
       const boardKey = presenterControlBoardKey(service, slides, active, presenterServiceUsesChromakey(service));
       patchPresenterSidebarServiceSummary(serviceId);
-      patchPresenterSidebarOutline(service, slides);
+      patchPresenterSidebarOutline(service, slides, reuseOutline && root.dataset.boardKey === boardKey);
       if (root.dataset.boardKey === boardKey) {
         delete root.dataset.presenterBoardPatchQueuedAt;
         root.className = presenterControlsClassName(active, presenterServiceUsesChromakey(service));

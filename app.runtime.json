@@ -1,6 +1,6 @@
 {
   "generator": "terser@5.44.0",
-  "version": "20261202-sermon-display-123",
+  "version": "20261205-monthly-bulletin-124",
   "options": {
     "compress": false,
     "mangle": {
@@ -14,10 +14,10 @@
       "comments": "@license|@preserve|^!"
     }
   },
-  "source_sha256": "2dee6ef43c0b35d3993974338af1ad22b394f53536eddb8b6190057ce3b9f322",
-  "runtime_sha256": "6de0dabb1b370acbc2868b51d469af3273d5ca15706632624a3380ce91c469b5",
-  "source_bytes": 1359325,
-  "runtime_bytes": 969853,
-  "source_gzip": 312173,
-  "runtime_gzip": 244532
+  "source_sha256": "da5b072da5ae0dd530b606b8abdcc0d8760cb45db8608fe4cc1e78644ba23a98",
+  "runtime_sha256": "6fd251b940eeb722c75e49625b93d336f4e1afad80070d4352076830a604a930",
+  "source_bytes": 1358558,
+  "runtime_bytes": 969232,
+  "source_gzip": 312028,
+  "runtime_gzip": 244435
 }

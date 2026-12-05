@@ -3,6 +3,7 @@
  if(isPresenterOutputRoute())return;
  const trigger=document.createElement('button');trigger.type='button';trigger.className='icon-btn';trigger.id='remotePanelBtn';trigger.innerHTML='<i data-lucide="smartphone"></i>';trigger.title='원격 조작';trigger.setAttribute('aria-label','원격 조작');
  document.getElementById('desktopBroadcastBtn')?.before(trigger);window.lucide?.createIcons({root:trigger});
+ let citationSave=null;
  let ending=false,remoteRevision=0,remoteBusy=false,remoteState={code:'',connected:false,available:false};
  const buttonLabel=()=>remoteState.code||'원격 조작';
  const codeFor=id=>hostContext()?.serviceId===id?remoteState.code||'':'';
@@ -98,16 +99,35 @@
    const canOutput=()=>read().live&&p.outputSessionId===session&&p.index===index&&presenterTransportSequence===transport;
    await validateScriptureReferences(query);
    if(!canOutput())throw Error('PC 화면이나 말씀이 바뀌었어요. 확인 후 다시 송출해 주세요.');
+   citationSave=null;
    const input={value:query,dataset:{serviceId,presenterCitationElementId:citation.elementId,presenterCitationSlotKey:citation.slotKey||''}};
-   const result=await appendPresenterCitationReference(input,{autoOutput:true,canOutput});
-   if(!result?.ok)throw Error(result?.message||'말씀을 추가하지 못했습니다.');
+   return new Promise((resolve,reject)=>{
+    const save={serviceId,session,status:''};
+    const finish=saved=>{
+     if(citationSave!==save || save.status!=='saving')return;
+     save.status=saved?'saved':'failed';
+     registry?.notify();
+    };
+    void appendPresenterCitationReference(input,{
+     autoOutput:true,canOutput,
+     onOutputSelected(){
+      citationSave=save;save.status='saving';resolve();
+     },
+     onSaveResult:finish,
+    }).then(result=>{
+     if(!result?.ok){finish(false);reject(Error(result?.message||'말씀을 추가하지 못했습니다.'));return;}
+     resolve();
+    },error=>{finish(false);reject(error);});
+   });
   }
   function read(){
    if(followOutput&&state.presenter.outputSessionId===outputSession&&state.presenter.outputWindow===outputWindow)serviceId=state.presenter.serviceId;
    const {p,m,slide,sync,own,intro}=context();
    const live=p.serviceId===serviceId&&(followOutput||state.selectedServiceId===serviceId)&&p.outputSessionId===outputSession&&p.outputWindow===outputWindow&&presenterControllerIsLive(serviceId)&&isPresenterOutputWindowOpen();
    const transparent=p.safetyBlank&&p.safetyBlankMode==='transparent';
-   const allowed=['scripture-show','jump','prev','next',p.safetyBlank&&!transparent?'unblank':'blank',transparent?'untransparent':'transparent'];
+   const scriptureSave=citationSave?.session===outputSession&&citationSave.serviceId===serviceId?citationSave.status:'';
+   const allowed=['jump','prev','next',p.safetyBlank&&!transparent?'unblank':'blank',transparent?'untransparent':'transparent'];
+   if(scriptureSave!=='saving')allowed.push('scripture-show');
    if(window.mindexElectron?.fullscreenPresenterOutput)allowed.push('output-fullscreen');
    if(window.mindexElectron?.setPresenterAlwaysOnTop)allowed.push(p.alwaysOnTop?'output-unpin':'output-pin');
    if(admin)allowed.push('output-stop');
@@ -121,7 +141,7 @@
    const video=presenterRemoteVideoState(serviceId);
    if(video?.ready)allowed.push(...(video.status==='playing'?['video-pause']:['video-play']), 'video-restart');
    const next=p.slides.slice(p.index+1).find(s=>!presenterSlideIsHidden(s));
-   return {live,video,media:slideMedia(slide),audioActive:!!(own&&(m.playing||m.pending||m.fadeStop)),liveReference:slide?.scriptureContext==='citation'?slide.title||slide.marker||'':p.liveScripture?.active?p.liveScripture.reference:'',serviceTitle:serviceDisplayTypeName(state.services.find(s=>s.id===serviceId))||'예배',catalogKey:catalogKey(),index:p.index,total:p.slides.length,blank:!!p.safetyBlank&&!transparent,transparent:!!transparent,alwaysOnTop:!!p.alwaysOnTop,current:text(p.liveScripture?.active?p.liveScripture.slide:slide),next:text(next),nextTitle:[...new Set([next?.elementLabel||next?.sectionLabel,next?.elementTitle||next?.title].filter(Boolean))].join(' · ').slice(0,200),allowed,
+   return {live,scriptureSave,video,media:slideMedia(slide),audioActive:!!(own&&(m.playing||m.pending||m.fadeStop)),liveReference:slide?.scriptureContext==='citation'?slide.title||slide.marker||'':p.liveScripture?.active?p.liveScripture.reference:'',serviceTitle:serviceDisplayTypeName(state.services.find(s=>s.id===serviceId))||'예배',catalogKey:catalogKey(),index:p.index,total:p.slides.length,blank:!!p.safetyBlank&&!transparent,transparent:!!transparent,alwaysOnTop:!!p.alwaysOnTop,current:text(p.liveScripture?.active?p.liveScripture.slide:slide),next:text(next),nextTitle:[...new Set([next?.elementLabel||next?.sectionLabel,next?.elementTitle||next?.title].filter(Boolean))].join(' · ').slice(0,200),allowed,
     previewCurrent:p.safetyBlank&&p.safetyBlankMode==='transparent'?preview(presenterSafetyBlankSlide('transparent')):p.safetyBlank?'<div style="width:100%;height:100%;background:#000"></div>':preview(p.liveScripture?.active?p.liveScripture.slide:slide),previewNext:preview(next),
     music:!own&&!intro?'연결된 음원 없음':m.pending?'음원 준비 중':m.fadeStop?'페이드아웃 중':`${m.playing?'재생 중':'정지 / 일시정지'}${sync?.localTiming?m.autoSyncSuspended?' · 자동 넘김 해제':' · 자동 넘김':''}`,
     // Compare identities without disclosing media URLs or the full worship source.
@@ -200,8 +220,10 @@
     return '';
    }
    const pageSize=directory?12:6, source=directory?groups:rows;
-   const currentGroup=groups.findIndex(g=>g.rows.some(r=>r.index===state.presenter.index));
-   const requested=directory&&options?.atCurrent?Math.floor(Math.max(0,currentGroup)/pageSize)*pageSize:options?.offset;
+   const currentPosition=options?.atCurrent
+    ? (directory?groups.findIndex(g=>g.rows.some(r=>r.index===state.presenter.index)):rows.findIndex(row=>row.index===state.presenter.index))
+    : -1;
+   const requested=options?.atCurrent?Math.floor(Math.max(0,currentPosition)/pageSize)*pageSize:options?.offset;
    const offset=Number.isSafeInteger(requested)?Math.min(Math.max(0,requested),Math.max(0,Math.floor((source.length-1)/pageSize)*pageSize)):0;
    const result={key:catalogKey(),mode:directory?'groups':'slides',pageSize,offset,total:source.length,groupIndex:chosen?.index??null,items:directory?groups.slice(offset,offset+pageSize).map(g=>({index:g.index,title:g.title,audio:g.rows.some(r=>slideMedia(r.slide).audio),video:g.rows.some(r=>slideMedia(r.slide).video),count:g.rows.length,endIndex:g.rows.at(-1).index,current:g.rows.some(r=>r.index===state.presenter.index)})):rows.slice(offset,offset+pageSize).map(({slide,index})=>({index,groupKey:String(slide.elementId||slide.sectionId||'').slice(0,120),group:[...new Set([slide.elementLabel||slide.sectionLabel,slide.elementTitle].filter(Boolean))].join(' · ').slice(0,160)||'예배',title:String(slide.title||slide.elementLabel||'슬라이드').slice(0,80),text:text(slide).slice(0,300),...(needle&&!number?{matchLine:matchingLine(slide)}:{}),preview:preview(slide)}))};
    // Keep each encrypted response below the transport envelope limit.
@@ -264,7 +286,7 @@
   if(!registryActive||registry||registryLoading||!hostContext())return;
   registryLoading=true;const epoch=registryEpoch;
   try{
-   const {createOutputRegistry}=await import('./mindex.remote-admin.mjs?v=12');
+   const {createOutputRegistry}=await import('./mindex.remote-admin.mjs?v=13');
    if(!registryActive||epoch!==registryEpoch)return;
    registry=createOutputRegistry(()=>{
     const c=hostContext();if(!c)return null;

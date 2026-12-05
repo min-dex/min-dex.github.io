@@ -59,7 +59,18 @@ def main():
                     check(!blank.errors.length && !blank.entries.length,`${type}: blank form must apply nothing: ${blank.errors.join(', ')} ${blank.entries.map(e=>e.label+'='+e.content).join(', ')}`);
                     const host=document.createElement('div');
                     host.style.width='300px';
-                    host.innerHTML=renderServiceCurrentSidebar(service,[]);
+                    const originalFields=presenterPreparationStructuredFields;
+                    const originalProjection=servicePrepEditorItems;
+                    let definitionBuilds=0, projections=0;
+                    presenterPreparationStructuredFields=(...args)=>{definitionBuilds++;return originalFields(...args)};
+                    servicePrepEditorItems=(...args)=>{projections++;return originalProjection(...args)};
+                    try {
+                      host.innerHTML=renderServiceCurrentSidebar(service,[]);
+                    } finally {
+                      presenterPreparationStructuredFields=originalFields;
+                      servicePrepEditorItems=originalProjection;
+                    }
+                    check(definitionBuilds===1 && projections===1, `${type} ${date}: reused field definitions/projection ${definitionBuilds}/${projections}`);
                     document.body.append(host);
                     const inputs=[...host.querySelectorAll('[data-presenter-preparation-field]')];
                     check(inputs.length===presenterPreparationStructuredFields(service).length,`${type} ${date}: rendered field count differs ${JSON.stringify({actual:inputs.map(input=>input.dataset.presenterPreparationFieldLabel),expected:presenterPreparationStructuredFields(service).map(field=>field.label),items:items.map(item=>({label:item.label,id:item.id}))})}`);

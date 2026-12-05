@@ -10653,8 +10653,15 @@ async function resolveAndSaveCommittedServiceItem(serviceId, index, options = {}
   }
 }
 
+function serviceInputFeedbackFields(editor) {
+  const fields = [...editor.querySelectorAll("[data-service-item-field]")];
+  const announcementAssignee = editor.closest(".svc-board-subgroup")?.querySelector(".svc-board-announcement-assignee");
+  if (announcementAssignee && announcementAssignee.dataset.serviceItemIndex === editor.dataset.serviceItemIndex) fields.push(announcementAssignee);
+  return fields;
+}
+
 function serviceInputFeedbackSignature(editor) {
-  return JSON.stringify([...editor.querySelectorAll("input[data-service-item-field], textarea[data-service-item-field], select[data-service-item-field]")]
+  return JSON.stringify(serviceInputFeedbackFields(editor)
     .map((field) => [field.dataset.serviceItemField, field.value, field.checked]));
 }
 
@@ -10683,7 +10690,9 @@ function setServiceInputFeedback(editor, status) {
 }
 
 function markServiceInputFeedbackChanged(field) {
-  const editor = field.closest(".svc-board-subgroup-control-item");
+  const editor = field.closest(".svc-board-subgroup-control-item")
+    || (field.matches(".svc-board-announcement-assignee")
+      ? field.closest(".svc-board-subgroup")?.querySelector(".svc-board-subgroup-control-item") : null);
   if (editor) setServiceInputFeedback(editor, "modified");
 }
 
@@ -10702,7 +10711,7 @@ function beginServiceInputFeedback(serviceId, itemId) {
 function finishServiceInputFeedback(snapshots, saved) {
   for (const { editor, signature } of snapshots) {
     if (!editor.isConnected) continue;
-    const pending = [...editor.querySelectorAll("[data-service-item-field]")]
+    const pending = serviceInputFeedbackFields(editor)
       .some((field) => isDeferredServiceTextInput(field)
         && field.dataset.initialValue !== undefined && field.dataset.initialValue !== field.value);
     setServiceInputFeedback(editor, !saved ? "error"
@@ -13864,17 +13873,21 @@ async function copyPreviousDepartmentAnnouncements(service, scaffold) {
 
 async function calendarAssigneeRowsForNewService(service) {
   const scaffold = buildWorshipServiceScaffold(service.id, service.type_id, { service });
+  const isChildren = worshipAppServiceTypeId(service.type_id) === "children";
   applyChildrenOfferingCreationDefault(service, scaffold);
   const copiedAnnouncementElementIds = await copyPreviousDepartmentAnnouncements(service, scaffold);
   const elements = scaffold.elements.flatMap((element) => {
     const label = compactSearchValue(element.source_ref?.label || "");
     const person = label === "대표기도" || label === "기도"
       ? defaultServicePrayerLeader(service)
-      : label === "봉헌기도" && worshipAppServiceTypeId(service.type_id) === "children"
+        : label === "봉헌기도" && isChildren
         ? calendarAssigneeValueForService(service, ["children_prayer"])
         : label === "봉헌기도" && worshipAppServiceTypeId(service.type_id) === "youth"
           ? calendarAssigneeValueForService(service, ["youth_offering_prayer"]) : "";
-    if (!person && !copiedAnnouncementElementIds.has(element.id)) return worshipAppServiceTypeId(service.type_id) === "children" ? [element] : [];
+    if (isChildren && element.source_ref?.slotKey === "sermon.title" && !element.person) {
+      return [{ ...element, person: "박소영 전도사님" }];
+    }
+    if (!person && !copiedAnnouncementElementIds.has(element.id)) return isChildren ? [element] : [];
     return [{ ...element, person: cleanServiceAssignee(person),
       source_ref: { ...element.source_ref, placeholder: false } }];
   });
@@ -13953,15 +13966,6 @@ function defaultServiceOfferingPrayerLeaderForService(service = null) {
 function serviceItemDefaultAssignee(item = {}, service = selectedServiceForEditor()) {
   const label = compactSearchValue(item?.label || "");
   if (label === "예배의부름") return "인도자";
-  if (["광고", "교회소식"].includes(label)) {
-    const typeId = worshipAppServiceTypeId(service?.type_id || service?.service_type_id);
-    if (typeId === "youth") return "허호범 선생님";
-    if (typeId === "young-adult") {
-      const date = String(service?.date || service?.service_date || "");
-      return date && date >= "2026-12-06" ? "이슬 총무" : "박지훈 서기";
-    }
-    return "인도자";
-  }
   if (label === "대표기도" || label === "기도") return "";
   if (label === "설교" || label === "설교제목") return defaultServiceSermonLeader(service?.type_id, service);
   if (label === "봉헌기도") return defaultServiceOfferingPrayerLeaderForService(service);
@@ -14047,7 +14051,7 @@ function buildWorshipServiceScaffold(serviceId, typeId, options = {}) {
         sort_order: elementIndex + 1,
         element_type: elementType,
         title: ready ? "" : (defaultSong ? "" : independentServiceContentTitle(elementLabel, elementStep.default_text || elementStep.title, elementStep.elementType || elementStep.element_type || elementType)),
-        person: cleanServiceAssignee(elementStep.person || elementStep.assignee || ""),
+        person: cleanServiceAssignee(elementStep.person || elementStep.assignee),
         body: "",
         scripture_reference: "",
         song_id: defaultSong?.song.id || null,
@@ -15090,12 +15094,13 @@ async function loadServiceBulletinSource(serviceId, settings = {}) {
   const [year, month] = months[months.length - 1].split("-").map(Number);
   const rangeEnd = new Date(Date.UTC(year, month, 7)).toISOString().slice(0, 10);
   const scriptureIds = [...new Set(aggregate.elements.map(row => row.scripture_id).filter(Boolean))];
-  const [songs, scriptures, calendar, bulletinServices, history] = await Promise.all([
+  const [songs, scriptures, calendar, bulletinServices, history, monthlySchedule] = await Promise.all([
     window.MindexBulletin.readLinkedSongs(state.client, aggregate.elements),
     scriptureIds.length ? read(state.client.from("mindex_scriptures").select("id,reference").in("id", scriptureIds)) : [],
     read(state.client.from("mindex_sunday_calendar").select("date,liturgical,note,church_schedule,young_adult_prayer,children_prayer,youth_prayer").gte("date", monthStart).lte("date", rangeEnd).order("date")),
     read(state.client.from("mindex_worship_services").select("id,service_type_id,service_date,title,service_alias,source_ref").gte("service_date", monthStart).lte("service_date", rangeEnd).order("service_date")),
     loadBulletinReusableContent(aggregate.service),
+    window.MindexBulletin.readMonthlySchedule(state.client, settings.eventsMonth || normalized.date.slice(0, 7)),
   ]);
   const linkedWorship = normalized.date >= "2026-11-22";
   // Hydrated catalogs own native/legacy identity conversion. Never add a second
@@ -15120,6 +15125,7 @@ async function loadServiceBulletinSource(serviceId, settings = {}) {
       .map(s=>({date:s.date,noGathering:serviceIsNoGathering(s)})), history);
   source.issue = source.automaticIssue;
   source.linkedWorship = linkedWorship;
+  source.monthlySchedule = monthlySchedule;
   source.autoBackground = bulletinBackgroundForService(normalized, (calendar || []).find(row => row.date === normalized.date));
   return source;
 }
@@ -15218,6 +15224,7 @@ function mountServiceBulletinWorkbench(service) {
       .map(({fileName,path}) => ({key:fileName,url:state.worshipBackgroundRegistry[fileName]?.dataUrl || path})),
     loadDraft: loadBulletinDraft,
     saveDraft: saveBulletinDraft,
+    saveMonthlySchedule: (...args) => window.MindexBulletin.writeMonthlySchedule(bulletinClient, ...args),
     loadTemplate: loadBulletinTemplate,
     saveTemplate: saveBulletinTemplate,
     loadSource: loadServiceBulletinSource,
@@ -24441,34 +24448,6 @@ function patchPresenterSidebarServiceSummary(serviceId = state.selectedServiceId
   refreshIcons(next);
 }
 
-function patchPresenterSidebarOutline(service, slides) {
-  return withServiceItemsScope(() => patchPresenterSidebarOutlineUnscoped(service, slides));
-}
-
-function patchPresenterSidebarOutlineUnscoped(service, slides) {
-  const current = refs.songList?.querySelector(".service-sidebar-section--current");
-  if (!current || !service) return;
-  const markup = renderServiceCurrentSidebar(service, slides).trim();
-  if (current._presenterOutlineMarkup === markup) return;
-  const scrollTop = refs.songList.scrollTop;
-  const focusedIndex = current.contains(document.activeElement)
-    ? document.activeElement.closest("[data-service-outline-item-index]")?.dataset.serviceOutlineItemIndex
-    : null;
-  const template = document.createElement("template");
-  template.innerHTML = markup;
-  const next = template.content.firstElementChild;
-  next._presenterOutlineMarkup = markup;
-  // A focused inline editor defers its patch. Do not acknowledge markup that
-  // has not reached the DOM; the same refresh must still apply after blur.
-  if (!patchPresenterControlTree(current, next)) return;
-  current._presenterOutlineMarkup = markup;
-  if (focusedIndex != null && !current.contains(document.activeElement)) {
-    current.querySelector(`[data-service-outline-item-index="${CSS.escape(focusedIndex)}"]`)?.focus({ preventScroll: true });
-  }
-  refs.songList.scrollTop = scrollTop;
-  refreshIcons(next);
-}
-
 function renderUpcomingServiceShortcuts() {
   const services = getUpcomingServiceShortcuts();
   if (!services.length) return "";
@@ -28296,12 +28275,12 @@ function serviceAllowsDynamicMainPraiseCount(service = null) {
   return Boolean(service);
 }
 
-function createDynamicMainPraiseProjectedItem(service, label) {
+function createDynamicMainPraiseProjectedItem(service, label, items) {
   if (!serviceAllowsDynamicMainPraiseCount(service)) return null;
   const match = compactSearchValue(label).match(/^찬양(\d+)$/);
   const ordinal = Number(match?.[1]) || 0;
   if (ordinal < 1) return null;
-  const existingPraiseItems = servicePrepEditorItems(service.id)
+  const existingPraiseItems = (items ?? servicePrepEditorItems(service.id))
     .filter((item) => isMainPraiseServiceItem(item))
     .sort((a, b) => (Number(a._worshipElementOrder) || 0) - (Number(b._worshipElementOrder) || 0));
   const base = existingPraiseItems.find((item) => compactSearchValue(item.label || "") === "찬양1")
@@ -28536,10 +28515,10 @@ function resolvePresenterTargetScreenRect() {
   return selected.rect;
 }
 
-function presenterPreparationDisplayTextForService(service) {
+function presenterPreparationDisplayTextForService(service, definitions) {
   const drafts = state.presenterPreparationDrafts;
   if (Object.prototype.hasOwnProperty.call(drafts, service.id)) return drafts[service.id] || "";
-  return presenterPreparationStructuredDraft(service);
+  return presenterPreparationStructuredDraft(service, definitions);
 }
 
 function presenterPreparationDefaultDraftForService(service) {
@@ -28604,8 +28583,8 @@ function presenterPreparationDefaultDraftForService(service) {
   })));
 }
 
-function presenterPreparationFieldsForService(service) {
-  return presenterPreparationPlaceholderForService(service)
+function presenterPreparationFieldsForService(service, items) {
+  return presenterPreparationPlaceholderForService(service, items)
     .split(/\r\n?|\n/)
     .map((line) => {
       const colon = line.search(/[:：]/);
@@ -28618,9 +28597,9 @@ function presenterPreparationFieldsForService(service) {
     .filter(Boolean);
 }
 
-function presenterPreparationFieldValues(service, draft = "") {
+function presenterPreparationFieldValues(service, draft = "", structuredFields) {
   if (draft?.kind === "fields") {
-    const definitions = presenterPreparationStructuredFields(service);
+    const definitions = structuredFields ?? presenterPreparationStructuredFields(service);
     return draft.fields.map(field => ({ ...definitions.find(row => row.label === field.label), ...field }));
   }
   const fields = presenterPreparationFieldsForService(service);
@@ -28720,7 +28699,7 @@ function presenterPreparationDraftNearApplyButton(button) {
   return presenterPreparationDraftFromRoot(root, service);
 }
 
-function presenterPreparationPlaceholderForService(service) {
+function presenterPreparationPlaceholderForService(service, sourceItems) {
   if (!service?.id) return "";
   const lines = [];
   const seen = new Set();
@@ -28731,15 +28710,16 @@ function presenterPreparationPlaceholderForService(service) {
     seen.add(key);
     lines.push(text);
   };
-  const items = servicePrepEditorItems(service.id)
-    .filter((item) => presenterServiceInputHasEditableField(item, service));
-  for (const item of items) {
+  const candidates = sourceItems ?? servicePrepEditorItems(service.id);
+  const contexts = candidates.flatMap(item => {
     const context = presenterServiceInputItem(item, service);
-    if (!context) continue;
+    return context && presenterServiceInputHasEditableField(item, service, context) ? [{ item, context }] : [];
+  });
+  for (const { item, context } of contexts) {
     for (const line of presenterPreparationPlaceholderLinesForItem(item, service, { ...context, exampleIndex: lines.length })) {
-      const sameLabelItems = items.filter((candidate) => compactSearchValue(candidate.label) === compactSearchValue(item.label));
+      const sameLabelItems = contexts.filter(({ item: candidate }) => compactSearchValue(candidate.label) === compactSearchValue(item.label));
       const numberedLine = sameLabelItems.length > 1 && !/\d$/.test(compactSearchValue(item.label))
-        ? `${item.label}${sameLabelItems.indexOf(item) + 1}${line.slice(line.indexOf(":"))}`
+        ? `${item.label}${sameLabelItems.findIndex(entry => entry.item === item) + 1}${line.slice(line.indexOf(":"))}`
         : line;
       addLine(numberedLine);
     }
@@ -29240,8 +29220,7 @@ function isAnnouncementTextInputItem(item = {}) {
     && ["body", "plain_text"].includes(serviceMemoElementType(parseServiceItemMemo(item.memo)));
 }
 
-function presenterServiceInputHasEditableField(item, service) {
-  const context = presenterServiceInputItem(item, service);
+function presenterServiceInputHasEditableField(item, service, context = presenterServiceInputItem(item, service)) {
   if (!context) return false;
   if (context.mode === "benediction") return true;
   if (isMonthlyCorporatePrayerGroupItem(item, context.memo)) return true;
@@ -29471,8 +29450,7 @@ function renderPresenterServiceAssetInput(item, index, memo, options = {}) {
   const unknownKind = reference && asset.url && !detected && !asset.original;
   return `
     <div class="svc-reference-media-input${commonLayout ? ` svc-reference-media-input--asset svc-reference-media-input--${escapeAttr(kind)}` : ""}">
-      ${renderChildrenOfferingVideoPicker(item, memo, serviceId)}
-      ${renderChildrenOfferingVideoTitle(item, index, memo, serviceId)}
+      ${renderChildrenOfferingVideoFields(item, index, memo, serviceId)}
       ${kind === "video" ? renderPresenterInputVideoControls(asset, [serviceId,item.id||index]) : ""}
       ${reference ? renderPresenterMediaPlacementInput(item, serviceId) : ""}
       <div class="svc-reference-media-toolbar${commonLayout ? " svc-reference-media-toolbar--asset" : ""}">

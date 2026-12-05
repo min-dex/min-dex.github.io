@@ -10,7 +10,10 @@ async () => {
  worshipAtomicClient=async()=>({read:async(sid,options)=>{if(options.adopt!==false)throw Error('adopt');return structuredClone(aggregate);}});
  loadBulletinReusableContent=async()=>[];
  window.MindexBulletin=Object.freeze({...B,readLinkedSongs:async()=>[{id:'SONG-CONT-0001-0001',title:'연결 찬양'}]});
- state.client={from(table){return {select(){return this},in(){return this},gte(){return this},lte(){return this},order(){return this},then(resolve){return Promise.resolve({data:table==='mindex_worship_services'?[aggregate.service]:[],error:null}).then(resolve)}}}};
+ window.monthlySchedule={month:'2026-11',events:'22일 공통 일정',revision:1};
+ state.client={from(table){return {select(){return this},eq(){return this},
+   maybeSingle:async()=>{if(table!=='mindex_bulletin_monthly_schedules')throw Error('Unexpected scalar query');return {data:structuredClone(window.monthlySchedule),error:null}},
+   in(){return this},gte(){return this},lte(){return this},order(){return this},then(resolve){return Promise.resolve({data:table==='mindex_worship_services'?[aggregate.service]:[],error:null}).then(resolve)}}}};
  state.serviceItems[id]=[{id:'draft',raw_title:'UNSAVED',memo:''}];state.dirty.service=true;
  const savedState=JSON.stringify({items:state.serviceItems,dirty:state.dirty,suppression:state.templateElementSuppressions});
  const source=await loadServiceBulletinSource(id,{});
@@ -43,6 +46,12 @@ async () => {
  const host=document.createElement('div');document.body.replaceChildren(host);
  const cache=new Map();window.MINDEX_SERVER_STORAGE={ready:true,getItem:(_,k)=>cache.get(k),keys:()=>[...cache.keys()],setItem:async(_,k,v)=>cache.set(k,v),queue:(_,k,v)=>{cache.set(k,v);return true}};
  window.linkDocuments=new Map();window.linkSource=doc.source;
- window.linkEditor=B.mount(host,{serviceId:id,scope:'linked-fixture',documents:linkDocuments,services:[{id,label:'청소년부'}],loadSource:async()=>structuredClone(window.linkSource),loadDraft:async()=>({revision:1,...B.storedValue(doc)}),saveDraft:async()=>{throw Error('Unexpected write')}});
+ window.linkEditor=B.mount(host,{serviceId:id,scope:'linked-fixture',documents:linkDocuments,services:[{id,label:'청소년부'}],
+   loadSource:async()=>({...structuredClone(window.linkSource),monthlySchedule:structuredClone(window.monthlySchedule)}),
+   loadDraft:async()=>({revision:1,...B.storedValue(doc)}),saveDraft:async()=>{throw Error('Unexpected weekly write')},
+   saveMonthlySchedule:async(month,events,revision)=>{
+     if(month!==window.monthlySchedule.month||revision!==window.monthlySchedule.revision)throw Error('공통 일정이 변경되었습니다.');
+     return window.monthlySchedule={month,events,revision:revision+1};
+   }});
  return {order,pass:true};
 }

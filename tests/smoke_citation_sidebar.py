@@ -37,6 +37,8 @@ try:
                       assert(input,'toolbar input missing');
                       assert(document.querySelectorAll('[data-presenter-citation-reference-input]').length===1,'duplicate input');
                       const composer=input.closest('.svc-citation-composer');
+                      const hint=document.getElementById(input.getAttribute('aria-describedby'));
+                      assert(hint?.textContent==='Enter로 추가' && hint.getBoundingClientRect().top>=input.getBoundingClientRect().bottom,'Enter hint placement');
                       const rail=refs.songList.querySelector('.svc-presenter-input-rail');
                       const preview=sidebar.querySelector('.svc-presenter-live-panel');
                       assert(!sidebar.querySelector('[data-presenter-citation-reference-input]'),'sidebar duplicate');
@@ -46,7 +48,11 @@ try:
                       assert(toolbar.querySelector('.svc-presenter-toolbar-layout').lastElementChild===composer.closest('.svc-toolbar-scripture'),'scripture is not the final toolbar group');
                       const inputRect=input.getBoundingClientRect();
                       assert(inputRect.width>0&&inputRect.left>=composerRect.left-1&&inputRect.right<=composerRect.right+1,'input overflows composer');
-                      assert(composer.querySelector('.svc-citation-composer-heading > span').getClientRects().length,'label hidden');
+                      const label=composer.querySelector('.svc-citation-composer-heading > span');
+                      const autoOutput=composer.querySelector('.svc-slide-citation-auto-output');
+                      const labelRect=label.getBoundingClientRect(), toggleRect=autoOutput.getBoundingClientRect();
+                      assert(labelRect.width>0 && toggleRect.top>=labelRect.bottom && Math.abs(toggleRect.left-labelRect.left)<1,'toggle must sit below the label');
+                      assert(inputRect.height===35 && (inputRect.left>=Math.max(labelRect.right,toggleRect.right) || inputRect.top>=toggleRect.bottom),'input must sit beside or below the label group');
                       assert(rail&&!sidebar.querySelector('.svc-presenter-input-rail'),'order input belongs to left rail '+JSON.stringify({rail:!!rail,side:!!sidebar.querySelector('.svc-presenter-input-rail'),list:refs.songList.innerHTML.slice(0,500)}));
                       assert(innerWidth<1000||sidebar.clientWidth>0,'desktop sidebar collapsed');
                       assert(sidebar.scrollWidth<=sidebar.clientWidth+1,'sidebar overflow');

@@ -410,7 +410,6 @@ function updateLiveScriptureDraft(value, serviceId = state.selectedServiceId || 
   state.presenterScriptureDrafts[serviceId] = String(value || "");
   if (state.presenter.serviceId === serviceId) state.presenter.liveScripture.draft = String(value || "");
 }
-
 const pendingPresenterCitationRequests = new Set();
 let presenterCitationAutoOutput = true;
 
@@ -496,18 +495,21 @@ async function appendPresenterCitationReference(input, options = {}) {
   state.dirty.service = true;
   markServiceElementDirty(serviceId, item);
 
+  const feedback = beginPresenterCitationFeedback(input, serviceId);
   pendingPresenterCitationRequests.add(requestKey);
   try {
     await validateScriptureReferences(rawValue);
     await resolveServiceScriptureBeforeSave(serviceId, index);
     const targetReference = parseBibleReference(addedReferences[0]);
     const targetElementId = String(item.id || elementId).trim();
-    const targetIndex = presenterSlidesForService(serviceId).findIndex((slide) => (
+    const slides = presenterSlidesForService(serviceId);
+    const targetIndex = slides.findIndex((slide) => (
       String(slide?.elementId || "") === targetElementId
       && slide?.type === "scripture"
       && presenterSlideMatchesScriptureReference(slide, targetReference)
     ));
     if (targetIndex < 0) {
+      finishPresenterCitationFeedback(feedback, "구절 확인 필요");
       restoreCitationDraft();
       showToast("해당 성구를 찾지 못했습니다.", "error");
       return { ok: false, message: "해당 성구를 찾지 못했습니다." };
@@ -516,6 +518,7 @@ async function appendPresenterCitationReference(input, options = {}) {
     const outputStillCurrent = !options.canOutput || options.canOutput();
     if (autoOutput && outputStillCurrent && state.selectedServiceId === serviceId) {
       const shouldOpenOutput = !presenterControllerIsLive(serviceId);
+      expectPresenterCitationOutput(feedback, slides[targetIndex]);
       runPresenterAction("jump", serviceId, { index: targetIndex, scroll: false, scrollOutline: false });
       if (reservedWindow && !reservedWindow.closed) {
         const url = new URL(presenterOutputUrl());
@@ -525,17 +528,22 @@ async function appendPresenterCitationReference(input, options = {}) {
         reservedWindow = null;
       }
       if (shouldOpenOutput) await openPresenterOutput(serviceId);
+      if (state.presenter.serviceId === serviceId && state.presenter.slides[state.presenter.index]?.id === slides[targetIndex].id && !state.presenter.safetyBlank) options.onOutputSelected?.();
+      focusPresenterCitationNext(input, serviceId);
     } else {
       renderPresenterControlState(serviceId);
     }
     const saved = await saveServiceItemPatch(serviceId, index, {
       _itemId: targetElementId, renderAfterSave: false, silent: true,
     });
-    if (!saved && !input.value.trim()) input.value = rawValue;
+    completePresenterCitationSave(feedback, saved, autoOutput, input, rawValue);
+    options.onSaveResult?.(saved);
     if (!saved) return { ok: false, message: "말씀 저장을 완료하지 못했습니다. PC의 저장 상태를 확인해 주세요." };
     if (autoOutput && (!outputStillCurrent || state.selectedServiceId !== serviceId)) return { ok: false, message: "구절은 추가했지만 PC 화면이 바뀌어 송출하지 않았습니다." };
     return { ok: true, index: targetIndex };
   } catch (error) {
+    cancelPresenterCitationOutput(feedback);
+    finishPresenterCitationFeedback(feedback, "말씀 추가 실패");
     restoreCitationDraft();
     showToast(error.message || "성구를 불러오지 못했습니다.", "error");
     return { ok: false, message: error.message || "성구를 불러오지 못했습니다." };
@@ -544,7 +552,6 @@ async function appendPresenterCitationReference(input, options = {}) {
     pendingPresenterCitationRequests.delete(requestKey);
   }
 }
-
 function presenterSlideMatchesScriptureReference(slide = {}, targetReference = null) {
   if (!targetReference?.book?.code) return false;
   const slideReference = parseBibleReference(slide?.title || slide?.marker || "");

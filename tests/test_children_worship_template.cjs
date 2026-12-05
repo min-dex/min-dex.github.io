@@ -67,14 +67,14 @@ assert.equal(presenterServiceInputItem(openingItem,service).mode,'text');
 assert.equal(presenterServiceTextInputSpec(openingItem,serviceItemEditorModel(openingItem,{service}),parseServiceItemMemo(openingItem.memo)).needsTitle,false);
 for(const type_id of ['children','youth','young-adult','sunday-main']) {
  const svc={...service,type_id};
- for(const label of ['예배의 부름','광고','교회소식']) {
+ for(const label of ['예배의 부름']) {
   assert.equal(serviceItemEditableAssigneeValue({...openingItem,label,assignee:''},svc),label==='예배의 부름'?'인도자':type_id==='youth'?'허호범 선생님':type_id==='young-adult'?'박지훈 서기':'인도자');
   assert.equal(serviceItemEditableAssigneeValue({...openingItem,label,assignee:'직접 담당'},svc),'직접 담당');
  }
 }
 for(const [date,expected] of [['2026-11-29','박지훈 서기'],['2026-12-06','이슬 총무'],['2026-12-13','이슬 총무']]) {
  const svc={...service,type_id:'young-adult',date};
- assert.equal(serviceItemEditableAssigneeValue({...openingItem,label:'광고',assignee:''},svc),expected);
+ assert.equal(worshipAnnouncementDefaultAssignee(svc),expected);
  assert.equal(serviceItemEditableAssigneeValue({...openingItem,label:'광고',assignee:'직접 지정'},svc),'직접 지정');
  assert.equal(serviceItemDefaultAssignee({...openingItem,label:'예배의 부름'},svc),'인도자');
 }
@@ -114,7 +114,7 @@ const items=groupWorshipElements(rows.sections,rows.elements)[service.id];
 const offeringVideo={id:'offering-media-fixture',label:'봉헌영상',service_id:service.id,_worshipSectionKey:'offering',_worshipSlotKey:'offering.media',
  memo:serializeServiceItemMemo({elementType:'video',inputMode:'asset',asset:{kind:'video',url:CHILDREN_OFFERING_VIDEO_URL,name:CHILDREN_OFFERING_VIDEO_NAME}})};
 const storedVideoMemo=offeringVideo.memo;
-assert.match(renderChildrenOfferingVideoTitle(offeringVideo,0,parseServiceItemMemo(storedVideoMemo),service.id),/봉헌찬양 곡명/);
+assert.match(renderChildrenOfferingVideoFields(offeringVideo,0,parseServiceItemMemo(storedVideoMemo),service.id),/봉헌찬양 곡명/);
 const originalSlides=withPresenterElementTrailingBlanks(buildPresenterSlidesForServiceItem(offeringVideo,service,0,{allowHydration:false}),service);
 assert.deepEqual(Array.from(originalSlides,s=>s.type),['title-content','video','blank']);
 assert.equal(originalSlides[0].title,CHILDREN_OFFERING_VIDEO_TITLE);

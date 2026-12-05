@@ -1091,9 +1091,8 @@ function presenterPreparationTargetLabel(key = "", service = null, content = "")
   }[compactKey] || String(key || "").trim();
 }
 
-function findPresenterPreparationProjectedItem(service, label) {
+function findPresenterPreparationProjectedItem(service, label, items = servicePrepEditorItems(service.id)) {
   const labelKey = compactSearchValue(label);
-  const items = servicePrepEditorItems(service.id);
   const exact = items.filter((item) => compactSearchValue(item.label || "") === labelKey);
   if (exact.length === 1) return exact[0];
   const aliases = items.filter((item) => compactSearchValue(normalizePresenterPreparationInputLabel(item.label || "")) === labelKey);
@@ -1124,7 +1123,7 @@ function findPresenterPreparationProjectedItem(service, label) {
         && ["설교", "설교제목"].includes(compactSearchValue(item.label || ""))
       ));
   }
-  const dynamicPraise = createDynamicMainPraiseProjectedItem(service, label);
+  const dynamicPraise = createDynamicMainPraiseProjectedItem(service, label, items);
   if (dynamicPraise) return dynamicPraise;
   const numbered = labelKey.match(/^(.*?)(\d+)$/);
   if (numbered) {
@@ -1898,16 +1897,30 @@ function applyChildrenOfferingVideoBulletinTitles(rows, items, service) {
   }
 }
 
-function renderChildrenOfferingVideoPicker(item, memo, serviceId) {
+function renderChildrenOfferingVideoFields(item, index, memo, serviceId) {
   const service = state.services.find(entry => entry.id === serviceId);
   if (!isChildrenOfferingVideoItem(item, memo, service)) return "";
-  return `<form class="svc-offering-video-search" data-offering-video-search
-      data-service-id="${escapeAttr(serviceId)}" data-item-id="${escapeAttr(item.id)}">
-    <div><label>DB: 영상 <input type="search" name="query" placeholder="저장된 봉헌영상 곡명" /></label>
-      <button class="btn secondary" type="submit">검색</button></div>
-    <p role="status" hidden></p>
-    <ul hidden></ul>
-  </form>`;
+  return `<div class="svc-offering-video-fields">
+    <label>
+      <span>봉헌찬양 곡명</span>
+      <input class="svc-presenter-input-control" type="text" data-service-item-field="offering_video_title"
+        data-service-item-index="${index}" data-service-id="${escapeAttr(serviceId)}"
+        value="${escapeAttr(childrenOfferingVideoIntro(item, memo, service)?.title || "")}"
+        placeholder="송출·주보에 표시할 곡명" />
+    </label>
+    <form class="svc-offering-video-search" data-offering-video-search
+        data-service-id="${escapeAttr(serviceId)}" data-item-id="${escapeAttr(item.id)}">
+      <div>
+        <label>
+          <span>DB: 영상</span>
+          <input class="svc-presenter-input-control" type="search" name="query" placeholder="곡명 검색" />
+        </label>
+        <button class="btn secondary" type="submit">검색</button>
+      </div>
+      <p role="status" hidden></p>
+      <ul hidden></ul>
+    </form>
+  </div>`;
 }
 
 function childrenOfferingVideoResult(row) {
@@ -2024,17 +2037,6 @@ function handleOfferingVideoChoice(event) {
   refreshPresenterForService(serviceId, { publish: false });
   updateSaveState();
   return true;
-}
-
-function renderChildrenOfferingVideoTitle(item, index, memo, serviceId) {
-  const service = state.services.find(entry => entry.id === serviceId);
-  if (!isChildrenOfferingVideoItem(item, memo, service)) return "";
-  return `<label class="svc-presenter-input-field svc-reference-media-title">
-    <input class="svc-presenter-input-control" type="text" data-service-item-field="offering_video_title"
-      data-service-item-index="${index}" data-service-id="${escapeAttr(serviceId)}"
-      value="${escapeAttr(childrenOfferingVideoIntro(item, memo, service)?.title || "")}"
-      placeholder="봉헌찬양 곡명" aria-label="봉헌찬양 곡명" />
-  </label>`;
 }
 
 function childrenOfferingVideoDisplay(sectionKey, elementType, slotKey, label, asset) {

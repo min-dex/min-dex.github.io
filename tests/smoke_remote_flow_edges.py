@@ -54,14 +54,39 @@ try:
    assert page.locator('#slidesList .match-line').inner_text()=='찾은 가사 한 줄'
    page.evaluate("setRemoteState({...currentState,index:1,allowed:['prev','next','jump']});window.scrollTo(0,document.body.scrollHeight)")
    assert page.locator('#phonePosition').inner_text()=='2 / 60'
+   for action,label in (('prev','이전'),('next','다음')):
+    caption=page.locator(f'[data-action={action}] .phone-step-label')
+    assert caption.is_visible() and caption.text_content()==label
    for action in ('prev','next'):
     b=page.locator(f'[data-action={action}]');box=b.bounding_box()
     assert 0<=box['y'] and box['y']+box['height']<=845 and box['height']>=44
     b.click()
    assert page.evaluate('commands.length')==2
    page.set_viewport_size({'width':900,'height':844});assert page.locator('#phonePosition').is_hidden() and page.locator('#position').is_visible()
-   page.set_viewport_size({'width':390,'height':844});page.evaluate('setRemoteState(currentState)')
+   page.set_viewport_size({'width':390,'height':844})
+   for output_state in ('standby','starting'):
+    page.evaluate('mode=>setRemoteState({...currentState,outputState:mode})',output_state)
+    assert page.locator('.slide-stepper').is_hidden() and page.locator('#position').is_visible()
+   page.evaluate('setRemoteState(currentState)')
    page.click('#slidesClose');assert page.evaluate("document.activeElement===document.querySelector('#slidesOpen')")
+   page.evaluate("setRemoteState({...currentState,index:14,allowed:['prev','next','jump','scripture-show','sermon-title']})")
+   page.click('#allSlidesOpen')
+   assert page.evaluate("slideRequests.at(-1).mode==='all'&&slideRequests.at(-1).atCurrent")
+   page.evaluate("""setSlides({key:'fixture',mode:'slides',pageSize:6,total:60,offset:12,items:Array.from({length:6},(_,i)=>({index:i+12,title:'슬라이드',text:'본문',group:'말씀'}))})""")
+   assert page.locator('#slidePageRange').inner_text()=='13–18 / 60'
+   assert page.locator('#slidesList button[data-index="14"]').get_attribute('aria-current')=='true'
+   page.locator('#slidesList button[data-index="16"]').click()
+   assert page.evaluate("commands.at(-1).action==='jump'&&commands.at(-1).target.index===16")
+   page.evaluate("setRemoteState({...currentState,index:16});setRemoteResult({ok:true,message:'처리 완료'})")
+   assert page.locator('#slidesList button[data-index="16"]').get_attribute('aria-current')=='true'
+   page.click('#slidePageNext')
+   assert page.evaluate("slideRequests.at(-1).offset===18&&!slideRequests.at(-1).atCurrent")
+   page.evaluate("""setSlides({key:'fixture',mode:'slides',pageSize:6,total:60,offset:18,items:Array.from({length:6},(_,i)=>({index:i+18,title:'슬라이드',text:'본문',group:'말씀'}))})""")
+   assert page.locator('#slidePageRange').inner_text()=='19–24 / 60'
+   page.click('#slidesClose')
+   assert page.locator('#allSlidesOpen').evaluate('el=>el===document.activeElement')
+   page.evaluate("setRemoteState(currentState)")
+
    page.fill('#scriptureQuery','시 23:1');page.evaluate("document.querySelector('#scriptureQuery').setSelectionRange(2,2)")
    page.evaluate('setRemoteState({...currentState,liveReference:"요한복음 3:16"})')
    assert page.locator('#scriptureQuery').input_value()=='시 23:1'
@@ -69,6 +94,19 @@ try:
    page.click('#scriptureShow');page.evaluate("setRemoteResult({ok:false,message:'성구를 찾을 수 없습니다. 입력을 확인해 주세요.'})")
    assert '입력을 확인' in page.locator('#scriptureFeedback').inner_text()
    assert page.locator('#scriptureQuery').input_value()=='시 23:1'
+   page.locator('#scriptureQuery').press('Enter')
+   page.evaluate("setRemoteState({...currentState,scriptureSave:'saving',allowed:['prev','next','jump']});setRemoteResult({ok:true,message:'처리 완료'})")
+   assert page.locator('.slide-stepper').is_visible() and page.locator('[data-action=next]').is_enabled()
+   assert page.locator('#scriptureQuery').input_value()=='시 23:1'
+   page.evaluate("setRemoteState({...currentState,scriptureSave:'failed'})")
+   assert page.locator('#scriptureShow').inner_text()=='다시 송출'
+   page.locator('#scriptureQuery').press('Enter')
+   page.fill('#scriptureQuery','요 15:9')
+   page.evaluate("setRemoteResult({ok:true,message:'처리 완료'})")
+   assert page.locator('#scriptureQuery').evaluate('el=>document.activeElement===el'),'late result dismissed newer draft'
+   assert page.locator('#scriptureShow').inner_text()=='말씀 송출'
+   page.fill('#scriptureQuery','시 23:1')
+   page.evaluate("setRemoteState(currentState)")
    page.click('[data-action=sermon-title]');page.evaluate("setRemoteResult({ok:true,message:'처리 완료'})")
    assert page.locator('#scriptureFeedback').inner_text()=='처리 완료'
    page.click('#scriptureShow');page.evaluate("setRemoteResult({ok:false,message:'성구를 찾을 수 없습니다. 입력을 확인해 주세요.'})")
