@@ -121,6 +121,7 @@ button :is([data-lucide], svg.lucide) { width: var(--ui-icon-size); height: var(
   white-space:nowrap; text-align:left; color:var(--ink); font-weight:normal;
 }
 @media (max-width:599px), (pointer:coarse) and (orientation:landscape) and (max-height:500px) {
+  html { --phone-controls-clearance:calc(98px + env(safe-area-inset-bottom)); }
   .navigation { display:block; }
   .slide-stepper {
     position:fixed; inset:auto 0 0; z-index:2; display:grid;
@@ -132,7 +133,7 @@ button :is([data-lucide], svg.lucide) { width: var(--ui-icon-size); height: var(
   .phone-step-label { display:inline; }
   #controller:is([data-output-state="standby"],[data-output-state="starting"]) .slide-stepper { display:none; }
   #controller:not([data-output-state="standby"],[data-output-state="starting"]) .current-slide #position { display:none; }
-  main:has(#controller:not([hidden],[data-output-state="standby"],[data-output-state="starting"])) { padding-bottom:calc(88px + env(safe-area-inset-bottom)); }
-  html:has(#controller:not([hidden],[data-output-state="standby"],[data-output-state="starting"])) { scroll-padding-bottom:calc(88px + env(safe-area-inset-bottom)); }
+  main:has(#controller:not([hidden],[data-output-state="standby"],[data-output-state="starting"])) { padding-bottom:var(--phone-controls-clearance); }
+  html:has(#controller:not([hidden],[data-output-state="standby"],[data-output-state="starting"])) { scroll-padding-bottom:var(--phone-controls-clearance); }
   #controller:has(input:focus) .slide-stepper { display:none; }
 }
