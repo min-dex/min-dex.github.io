@@ -1,6 +1,6 @@
 {
   "generator": "terser@5.44.0",
-  "version": "20261205-bulletin-recovery-125",
+  "version": "20261205-bulletin-spacing-126",
   "options": {
     "compress": false,
     "mangle": {
