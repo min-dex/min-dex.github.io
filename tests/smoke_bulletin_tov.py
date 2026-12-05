@@ -97,6 +97,7 @@ try:
             assert page.evaluate("""[...document.fonts].some(f=>f.family==='Paperlogy'&&f.status==='loaded')""")
             page.evaluate("""() => {
                 window.printCalls=0;
+                window.print=()=>{window.printSheet=document.querySelector('.bulletin-print-document');printCalls++;window.dispatchEvent(new Event('afterprint'));};
                 const {get}=Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype,'contentWindow');
                 Object.defineProperty(HTMLIFrameElement.prototype,'contentWindow',{get(){
                     const w=get.call(this);
@@ -107,8 +108,8 @@ try:
             page.locator('[data-bulletin-print]').click()
             page.wait_for_function('printCalls===1')
             assert page.evaluate("""() => {
-                const print=document.querySelector('iframe.bulletin-print-frame').contentDocument;
-                return [...print.fonts].some(f=>f.family==='Paperlogy'&&f.status==='loaded')
+                const print=window.printSheet||document.querySelector('iframe.bulletin-print-frame').contentDocument;
+                return [...(print.ownerDocument||print).fonts].some(f=>f.family==='Paperlogy'&&f.status==='loaded')
                     &&print.querySelector('[data-frame-id=tovTitle] tspan').getAttribute('font-family')==='Paperlogy'
                     &&print.querySelector('[data-frame-id=order] text').getAttribute('font-family')==='MindexBulletin';
             }""")

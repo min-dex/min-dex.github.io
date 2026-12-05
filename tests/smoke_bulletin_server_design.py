@@ -56,9 +56,11 @@ try:
    assert page.evaluate("!Object.hasOwn(template.common,'news')&&!Object.hasOwn(template.common,'memoryVerse')&&!Object.hasOwn(template.common,'coverTitle')&&sent.length===0&&JSON.stringify(MindexBulletin.storedValue(docs.get('old')).content)===before")
    proof=Path('output/bulletin-server-design-20261102');proof.mkdir(parents=True,exist_ok=True)
    for index,name in [(0,'outside'),(1,'inside')]:page.locator('.bulletin-canvas svg').nth(index).screenshot(path=str(proof/(engine+'-'+name+'.png')))
-   page.evaluate('''()=>{window.printCalls=0;const d=Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype,'contentWindow');Object.defineProperty(HTMLIFrameElement.prototype,'contentWindow',{get(){const w=d.get.call(this);if(w)w.print=()=>{printCalls++;w.dispatchEvent(new w.Event('afterprint'))};return w}})}''')
+   page.evaluate('''()=>{window.printCalls=0;
+    window.print=()=>{window.printSheet=document.querySelector('.bulletin-print-document');printCalls++;window.dispatchEvent(new Event('afterprint'))};
+    const d=Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype,'contentWindow');Object.defineProperty(HTMLIFrameElement.prototype,'contentWindow',{get(){const w=d.get.call(this);if(w)w.print=()=>{printCalls++;w.dispatchEvent(new w.Event('afterprint'))};return w}})}''')
    page.locator('[data-bulletin-print]').click();page.wait_for_function('printCalls===1')
-   assert page.evaluate("(()=>{const d=document.querySelector('iframe').contentDocument;return d.querySelectorAll('svg').length===2&&d.body.textContent.includes('우리의 소식')&&d.body.textContent.includes('함께 읽어요')&&d.querySelector('image').getAttribute('href').startsWith('data:image/png;base64,')})()")
+   assert page.evaluate("(()=>{const d=window.printSheet||document.querySelector('iframe').contentDocument.body;return d.querySelectorAll('svg').length===2&&d.textContent.includes('우리의 소식')&&d.textContent.includes('함께 읽어요')&&d.querySelector('image').getAttribute('href').startsWith('data:image/png;base64,')})()")
    page.locator('[data-bulletin-template-exit]').click();page.wait_for_function("document.querySelector('[data-bulletin-field=news]')?.disabled===false")
    assert page.locator('[data-bulletin-field=news]').input_value()=='직접 작성한 소식'
    # A clean editor follows the new presentation, without writing the saved issue.

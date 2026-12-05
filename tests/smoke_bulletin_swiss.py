@@ -143,10 +143,12 @@ try:
    assert page.evaluate("editor.refreshSourceRemote()") is True
    # Old evidence remains stored but cannot mask current linked source values.
    assert page.evaluate("""()=>{const d=documents.get('youth'),stored=MindexBulletin.storedValue(d);const fresh={...d.source,sermon:'최신 원본'};return MindexBulletin.applySourceSnapshot(fresh,stored.content.sourceSnapshot).sermon==='최신 원본'}""")
-   page.evaluate("""()=>{window.printCalls=0;const descriptor=Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype,'contentWindow');Object.defineProperty(HTMLIFrameElement.prototype,'contentWindow',{get(){const w=descriptor.get.call(this);if(w)w.print=()=>{printCalls++;w.dispatchEvent(new w.Event('afterprint'))};return w}})}""")
+   page.evaluate("""()=>{window.printCalls=0;
+    window.print=()=>{window.printSheet=document.querySelector('.bulletin-print-document');printCalls++;window.dispatchEvent(new Event('afterprint'))};
+    const descriptor=Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype,'contentWindow');Object.defineProperty(HTMLIFrameElement.prototype,'contentWindow',{get(){const w=descriptor.get.call(this);if(w)w.print=()=>{printCalls++;w.dispatchEvent(new w.Event('afterprint'))};return w}})}""")
    page.locator('[data-bulletin-print]').click()
    page.wait_for_function('printCalls===1')
-   assert page.evaluate("document.querySelector('iframe').contentDocument.querySelectorAll('[data-bulletin-design=swiss-youth]').length===2")
+   assert page.evaluate("(window.printSheet||document.querySelector('iframe').contentDocument).querySelectorAll('[data-bulletin-design=swiss-youth]').length===2")
    page.evaluate(r'''()=>{
     const B=MindexBulletin;
     for(const department of ['young-adult','children','youth']){
