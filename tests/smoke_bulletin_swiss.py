@@ -157,6 +157,21 @@ try:
     }
    }''')
    page.evaluate('editor.destroy()')
+   page.evaluate("""()=>{const B=MindexBulletin,original=structuredClone(samples['young-adult']);
+    original.fields.news='청년부 작성 문구';
+    window.youngAdultDrafts=new Map();
+    editor=B.mount(document.querySelector('#host'),{serviceId:original.source.id,scope:'young-adult-layout',
+      documents:youngAdultDrafts,services:[{id:original.source.id,label:'청년부'}],
+      loadSource:async()=>original.source,loadDraft:async()=>({revision:3,...B.storedValue(original)})});
+   }""")
+   page.wait_for_function("[...youngAdultDrafts.values()][0]?.dbLoaded&&document.querySelector('.bulletin-canvas svg')")
+   assert page.get_by_role('button',name='새 청년부 양식 적용',exact=True).count()==0
+   page.locator('[data-bulletin-mode=layout]').click()
+   page.locator('[data-bulletin-setting=design]').select_option('simple')
+   assert page.evaluate("""()=>{const [draft]=youngAdultDrafts.values();
+     return draft.settings.design==='simple'&&draft.revision===3&&draft.fields.news==='청년부 작성 문구';
+   }""")
+   page.evaluate('editor.destroy()')
    out=Path('output/bulletin-swiss');out.mkdir(parents=True,exist_ok=True)
    (out/(engine+'-results.json')).write_text(json.dumps(results,ensure_ascii=False,indent=2))
    for department in ('young-adult','children','youth'):
