@@ -54,3 +54,15 @@ assert.deepEqual(Array.from(restored.order,r=>r.content),['곡 1','곡 2','곡 3
 assert.equal(JSON.stringify(saved),savedBefore);
 assert.equal(JSON.stringify(native),nativeBefore);
 console.log('PASS native praise links, original order, blank publication titles, preserved existing copy');
+
+const staffBefore='위임목사 원래 목사 · 담당 교역자 원래 교역자\n회장 원래 청년 · 총무 이재희 청년\n박지훈 청년 서기 · 회계 서영윤 청년';
+const staffAfter='위임목사 원래 목사 · 담당 교역자 원래 교역자\n회장 원래 청년 · 총무 이슬 청년\n회계 이재희 청년';
+const roster={source:{date:'2026-12-04',department:'young-adult'},fields:{},settings:{},frames:[],inherited:{common:{staff:staffBefore}}};
+vm.runInContext(fs.readFileSync('mindex.bulletin-forest.js','utf8'),c);
+assert.equal(B.fieldValue(roster,'staff'),staffBefore);
+roster.source.date='2026-12-05';
+assert.equal(B.fieldValue(roster,'staff'),staffAfter);
+assert.equal(B.templateValue(roster).common.staff,staffBefore,'template layout saves must not publish new officers into earlier weeks');
+assert.equal(roster.inherited.common.staff,staffBefore);
+assert.equal(B.fieldValue({...roster,source:{...roster.source,department:'youth'}},'staff'),staffBefore);
+console.log('PASS young-adult officer effective date, inherited roster, historical template and other departments');

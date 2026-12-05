@@ -1102,7 +1102,17 @@
     if(/^검단우리교회는 신천지/.test(plain))return "entry-notice";
     return plain;
   }
+  function currentYoungAdultStaff(value) {
+    return value.split("\n").map(row=>row.split(/\s*·\s*/).flatMap(entry=>{
+      const person=entry.trim();
+      if(/^(?:총무\s+이재희(?:\s*청년)?|이재희(?:\s*청년)?\s+총무)$/.test(person))return ["총무 이슬 청년"];
+      if(/^(?:회계\s+서영윤(?:\s*청년)?|서영윤(?:\s*청년)?\s+회계)$/.test(person))return ["회계 이재희 청년"];
+      if(/^(?:서기\s+박지훈(?:\s*청년)?|박지훈(?:\s*청년)?\s+서기)$/.test(person))return [];
+      return [entry];
+    }).join(" · ")).filter(row=>row.trim()).join("\n");
+  }
   function fieldValue(doc,key) {
+    if(key==="staff"&&doc.source?.department==="young-adult"&&doc.source.date>="2026-12-05")return currentYoungAdultStaff(rawFieldValue(doc,key));
     if(key!=="news"&&key!=="notices")return rawFieldValue(doc,key);
     // Saved drafts and source snapshots can still contain the old combined copy.
     const parts=announcementParts(String(rawFieldValue(doc,"news")||""));
@@ -1547,7 +1557,7 @@
     const layout=storedValue(doc).layout,department=doc.source?.department||"young-adult";
     return {title:templateTitle(doc),department,effective_from:"2026-11-01",
       layout:{...layout,appearance:appearanceFor(doc),compactOrder:doc.settings.compactOrder!==false},
-      common:Object.fromEntries(profileKeys.map(key=>[key,fieldValue(doc,key)]))};
+      common:Object.fromEntries(profileKeys.map(key=>[key,key==="staff"?rawFieldValue(doc,key):fieldValue(doc,key)]))};
   }
   function normalizeTemplate(row) {
     if(!row||row.template_key!==TEMPLATE_KEYS[row.department]||!Number.isInteger(row.revision)||row.revision<1||!isRecord(row.layout)||!isRecord(row.common))throw new Error("공통 양식 저장 데이터를 확인해 주세요.");
