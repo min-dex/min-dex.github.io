@@ -2226,11 +2226,11 @@
       if(remoteBusy||remoteBlocked())return false;
       const isTemplate=!!templateSession;
       if(kind!== (isTemplate?"bulletin-template":"bulletin")||id!==(isTemplate?templateKey():q("[data-bulletin-service]").value))return false;
-      const target=doc,request=serial,edit=interactionRevision,before=JSON.stringify(snapshot(target));
+      const target=doc,request=serial,edit=interactionRevision,revision=target.revision,before=JSON.stringify(snapshot(target));
       remoteBusy=true;
       try{
         const row=await (isTemplate?options.loadTemplate(id):options.loadDraft(id));
-        const stale=()=>remoteBlocked()||doc!==target||request!==serial||edit!==interactionRevision||JSON.stringify(snapshot(target))!==before;
+        const stale=()=>remoteBlocked()||doc!==target||target.revision!==revision||request!==serial||edit!==interactionRevision||JSON.stringify(snapshot(target))!==before;
         if(stale())return false;
         if(!row)return true; // A deletion never erases the visible document.
         if(Number(row.revision)<=Number(target.revision))return true;
@@ -2250,11 +2250,11 @@
     async function refreshTemplateRemote(id=templateKey()){
       if(templateSession||!options.loadTemplate||!TEMPLATE_KEYS[doc?.source?.department]||id!==templateKey())return true;
       if(remoteBusy||projectionBlocked()||root.contains(document.activeElement)&&document.activeElement.matches("input,textarea,select,[contenteditable]")||document.hidden)return false;
-      const target=doc,request=serial,edit=interactionRevision,before=JSON.stringify(snapshot(target));
+      const target=doc,request=serial,edit=interactionRevision,revision=target.revision,before=JSON.stringify(snapshot(target));
       remoteBusy=true;
       try{
         const row=await options.loadTemplate(id);
-        const stale=()=>projectionBlocked()||root.contains(document.activeElement)&&document.activeElement.matches("input,textarea,select,[contenteditable]")||doc!==target||request!==serial||edit!==interactionRevision||JSON.stringify(snapshot(target))!==before;
+        const stale=()=>projectionBlocked()||root.contains(document.activeElement)&&document.activeElement.matches("input,textarea,select,[contenteditable]")||doc!==target||target.revision!==revision||request!==serial||edit!==interactionRevision||JSON.stringify(snapshot(target))!==before;
         if(stale())return false;
         if(!row){if(templateError){templateError="";status();}return true;}
         const next={...target,...normalizeSnapshot(snapshot(target))};

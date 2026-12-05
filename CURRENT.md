@@ -16,8 +16,10 @@ release journal: `4983a3dc8f0a49b6aaa3c420b26b4b69`.
 Safari 인쇄 두 쪽의 WebKit print-media 배치·복구를 검증했다. 실제 Safari 시스템
 미리보기는 CUA 연결 오류로 미확인이고 물리 인쇄는 하지 않았다. 복구본은 원문
 바이트와 내용 hash를 사용해 4MiB 한도·중복 보관을 보호한다.
-관련 단위 및 Chromium/WebKit 검증을 완료했고 전체 동일-SHA gate/공개 확인은
-아직 수행 전이다. 1.2.4 진행 중 gate에는 추가하지 않았다.
+b4152198의 native 전체는 통과했지만 재실행 web에서 늦은 공통 양식 갱신이
+저장 완료 revision/dirty를 되돌리는 경쟁을 발견했다. pointerdown→focusout→click
+사이 갱신을 지연해 재현하고 CAS revision guard로 수정했다. 새 SHA 전체 gate와
+공개 확인 전이며 1.2.4 공개판은 유지한다.
 
 사용자 승인 운영 작업은 저장 주보12행의 세 필드/프레임 삭제와 호수 보정,
 youth-tov 공통 양식 잔여 항목 제거까지 최신 CAS 및 독립 재조회 완료다.
