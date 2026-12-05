@@ -12,7 +12,7 @@ def main():
                 page.route('**/*supabase*/**', lambda r: r.abort())
                 page.goto(url+'?output=presenter', wait_until='domcontentloaded')
                 page.wait_for_selector('#presenterOutputRoot', state='attached')
-                result = page.evaluate('''() => {
+                result = page.evaluate('''async () => {
                   const payload={chromakey:false,backgroundImages:['theme.png'],serviceType:'sunday-main'};
                   const root=document.getElementById('presenterOutputRoot');
                   const allowed=[
@@ -43,6 +43,30 @@ def main():
                     if(presenterOutputFrameStateForSlide({...slide,outputContext:'chromakey'},payload).showBackground) throw Error('Chromakey received theme');
                     if(presenterOutputFrameStateForSlide(slide,{...payload,backgroundImages:[]}).showBackground) throw Error('Inferred theme');
                   }
+                  const first=new URL('assets/favicon-32.png?background-policy',location.href).href;
+                  const second=new URL('assets/apple-touch-icon.png?background-policy',location.href).href;
+                  if(!await preloadPresenterOutputImage(first)) throw Error('Initial background failed to decode');
+                  const state=presenterOutputFrameStateForSlide(allowed[0],{...payload,backgroundImages:[first,second]});
+                  applyPresenterOutputFrameState(root,state);
+                  const background=root.querySelector(':scope > .presenter-output-background');
+                  const front=background?.firstElementChild;
+                  if(front?.src!==first||background.childElementCount!==1)throw Error('Initial decoded fallback missing');
+                  const observer=new MutationObserver(()=>{});
+                  observer.observe(background,{childList:true});
+                  applyPresenterOutputFrameState(root,state);
+                  applyPresenterOutputFrameState(root,state);
+                  if(observer.takeRecords().length||front.parentNode!==background)throw Error('Same background was detached or reinserted');
+                  if(!await preloadPresenterOutputImage(second)) throw Error('Second background failed to decode');
+                  applyPresenterOutputFrameState(root,state);
+                  if(background.children[0]?.src!==second||background.children[1]!==front)throw Error('Late layer order changed');
+                  if(observer.takeRecords().some(record=>[...record.removedNodes].includes(front)))throw Error('Late decode detached the visible layer');
+                  const reversed=presenterOutputFrameStateForSlide(allowed[0],{...payload,backgroundImages:[second,first]});
+                  applyPresenterOutputFrameState(root,reversed);
+                  if(background.children[0]!==front||background.children[1]?.src!==second)throw Error('Changed source order ignored');
+                  applyPresenterOutputFrameState(root,presenterOutputFrameStateForSlide({...allowed[0],outputContext:'chromakey'},payload));
+                  if(background.isConnected||root.classList.contains('has-decoded-background')||root.style.getPropertyValue('--presenter-bg-image'))
+                    throw Error('Background survived a switch to chromakey');
+                  observer.disconnect();
                   for(const layout of ['media','file']) {
                     root.innerHTML='<div class="presenter-output-layer is-active"><section data-slide-layout="'+layout+'"></section></div>';
                     if(presenterOutputShouldAnimateFrameTransition(root,{cleanOutput:true})) throw Error('Media exit blends theme');

@@ -24538,11 +24538,12 @@ function renderServiceCurrentSidebar(service, slides = presenterSlidesForService
   const editorItems = normalizeServiceItems(getServiceItems(service.id));
   const slideIndexByItemId = buildPresenterSlideItemIndexMap(slides);
   const selectedIndex = serviceSidebarSelectedItemIndex(service.id, editorItems, slides);
+  const editorIndexes = editorItems.map((item, index) => Number.isInteger(item._origIndex) ? item._origIndex : index);
   const outlineGroups = groupServiceSidebarOutlineItems(items);
   const inlineFields = presenterInlineInputFields(service, outlineGroups);
   const readyRow = renderServiceReadyOutlineRow(service, slides, items);
   return `
-    <section class="service-sidebar-section service-sidebar-section--current svc-presenter-input-rail" data-service-id="${escapeAttr(service.id)}">
+    <section class="service-sidebar-section service-sidebar-section--current svc-presenter-input-rail" data-service-id="${escapeAttr(service.id)}" data-outline-editor-indexes="${escapeAttr(editorIndexes.join(" "))}">
       <div class="service-outline-list svc-presenter-preparation-input">
         ${readyRow}
         ${items.length
