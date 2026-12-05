@@ -613,6 +613,15 @@ scrolling within that section; no nested scrolling container is introduced.
 Search uses at least 16px text. Main content respects horizontal safe-area insets
 in portrait and landscape without shrinking existing touch targets.
 
+## Phone controller quick access ·2026-12-05
+
+The fixed phone navigation shows labeled previous/next actions and the current
+position while output is live. Standby and startup show their state in the
+preview heading. Put the scripture form ahead of display management. A
+successful scripture command dismisses the keyboard only if the submitted draft
+still owns focus. A failed save keeps the address and labels the same action
+as a retry until the query changes.
+
 ## Input composition and search drafts ·2026-10-30
 
 Code entry and slide search ignore submission during IME composition and its

@@ -1,5 +1,5 @@
 import {obtainOutputPairing} from './mindex.output-pairing.mjs?v=5';
-import {adminRpc,relayRegistration,outputDirectorySummary} from './mindex.remote-admin.mjs?v=12';
+import {adminRpc,relayRegistration,outputDirectorySummary} from './mindex.remote-admin.mjs?v=13';
 import {createPreview,createListPreview} from './remote.preview.mjs?v=3';
 import {openRemote} from './mindex.remote-session.mjs?v=17';
 import {setupPhoneExperience} from './remote.screen.mjs?v=5';
@@ -19,7 +19,7 @@ for(const form of [$('pairForm'),$('slidesSearch'),$('scriptureForm')]){
 }
 
 const currentPreview=createPreview($('current'),'현재 슬라이드'),nextPreview=createPreview($('next'),'다음 슬라이드');
-let session,view=null,opening=false,ending=false,feedbackAction='';
+let session,view=null,opening=false,ending=false,feedbackAction='',scriptureSubmission='';
 let client;
 let adminToken=null,adminLink=null,listBusy=false,selectedOutput=null;
 function getClient(){
@@ -108,7 +108,7 @@ $('adminLogout').onclick=async()=>{
 $('chooseOutput').onclick=()=>{if(opening||ending)return;selectedOutput=null;$('code').value='';$('status').textContent='';paint();void listOutputs();};
 setInterval(listOutputs,3000);
 window.addEventListener('pagehide',event=>{if(event.persisted)return;const token=adminToken;adminToken=null;if(token)void adminRpc(client,'mindex_remote_admin',{p_action:'logout',p_token:token}).catch(()=>{});});
-function reset(){closeSlides();clearTimeout(slidesTimer);slidesData=null;jumpPending=false;session=null;selectedOutput=null;state(null);$('disconnect').hidden=true;$('code').value='';$('scriptureQuery').value='';$('scriptureFeedback').textContent='';feedbackAction='';paint();}
+function reset(){closeSlides();clearTimeout(slidesTimer);slidesData=null;jumpPending=false;session=null;selectedOutput=null;state(null);$('disconnect').hidden=true;$('code').value='';$('scriptureQuery').value='';$('scriptureFeedback').textContent='';feedbackAction='';scriptureSubmission='';paint();}
 function paint(){
  connectionForms();
  screenAwake.update({active:!!session?.connected,visible:!document.hidden});
@@ -130,7 +130,10 @@ function paint(){
   const ownerAvailable=liveGroup||(button.closest('#audioControls')?audioActive:button.closest('#videoControls')?videoActive:true);
   button.disabled=!usable||!ownerAvailable||!view?.allowed?.includes(button.dataset.action);
  }
- $('scriptureShow').disabled=!usable||!view?.allowed?.includes('scripture-show')||!$('scriptureQuery').value.trim();
+ const query=$('scriptureQuery').value.trim();
+ $('scriptureShow').disabled=!usable||!view?.allowed?.includes('scripture-show')||!query;
+ const scriptureAction=view?.scriptureSave==='failed'&&scriptureSubmission===query?'다시 송출':'말씀 송출';
+ if($('scriptureShow').textContent!==scriptureAction)$('scriptureShow').textContent=scriptureAction;
  $('connect').disabled=opening||ending||!!session;
  $('code').readOnly=opening||ending||!!session;
  $('disconnect').disabled=ending;
@@ -138,6 +141,7 @@ function paint(){
 }
 function state(value){
  view=value;$('controller').hidden=!value;
+ $('controller').dataset.outputState=value?.outputState||'';
  const saveStatus={saving:'말씀 저장 중…',saved:'말씀 저장됨',failed:'말씀 저장 실패 · 주소를 확인하고 다시 송출해 주세요.'}[value?.scriptureSave]||'';
  if($('scriptureSaveStatus').textContent!==saveStatus)$('scriptureSaveStatus').textContent=saveStatus;
  if(!value){currentPreview('','');nextPreview('','');$('nextPreview').open=false;$('nextTitle').textContent='마지막 슬라이드';return paint();}
@@ -262,6 +266,8 @@ function renderSlides(data){
  paint();
 }
 function remoteResult(r){
+ const input=$('scriptureQuery');
+ if(feedbackAction==='scripture-show'&&r.ok&&document.activeElement===input&&input.value.trim()===scriptureSubmission) input.blur();
  $(['scripture-show','sermon-title'].includes(feedbackAction)?'scriptureFeedback':'result').textContent=feedbackAction==='scripture-show'&&r.ok?'':r.message;
  if(jumpPending){jumpPending=false;$('slidesStatus').textContent=r.message;}
  paint();
@@ -312,7 +318,8 @@ $('scriptureQuery').addEventListener('input',paint);
 $('scriptureForm').onsubmit=async event=>{
  event.preventDefault();if(compositionSubmitBlocked(event.currentTarget)||$('scriptureShow').disabled)return;
  feedbackAction='scripture-show';
- try{const promise=session.command('scripture-show',{query:$('scriptureQuery').value.trim()});$('scriptureFeedback').textContent='말씀을 불러오는 중…';paint();await promise;}
+ scriptureSubmission=$('scriptureQuery').value.trim();
+ try{const promise=session.command('scripture-show',{query:scriptureSubmission});$('scriptureFeedback').textContent='말씀을 불러오는 중…';paint();await promise;}
  catch(error){$('scriptureFeedback').textContent=error.message;}paint();
 };
 document.addEventListener('visibilitychange',()=>{if(document.hidden)session?.suspend();else{session?.refresh();void listOutputs();}paint();});
