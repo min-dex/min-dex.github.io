@@ -130,7 +130,6 @@ button :is([data-lucide], svg.lucide) { width: var(--ui-icon-size); height: var(
   }
   #phonePosition { display:block; grid-column:2; grid-row:1; font-variant-numeric:tabular-nums; }
   .phone-step-label { display:inline; }
-  .slide-stepper button { min-height:56px; }
   #controller:is([data-output-state="standby"],[data-output-state="starting"]) .slide-stepper { display:none; }
   #controller:not([data-output-state="standby"],[data-output-state="starting"]) .current-slide #position { display:none; }
   main:has(#controller:not([hidden],[data-output-state="standby"],[data-output-state="starting"])) { padding-bottom:calc(88px + env(safe-area-inset-bottom)); }

@@ -12,9 +12,9 @@ function location(name) {
   return path.join(store, dir, 'node_modules', name);
 }
 const from = name => createRequire(location(name) + '/package.json');
-const legacy = from('glob')('minimatch');
+const legacy = from('@electron/asar')('minimatch');
 test('only the pinned official patched engine performs matching', () => {
-  const req = createRequire(from('glob').resolve('minimatch'));
+  const req = createRequire(from('@electron/asar').resolve('minimatch'));
   assert.equal(req('minimatch/package.json').version, '11.0.10');
   assert.equal(typeof req('minimatch').Minimatch.prototype.mergeRows, 'function');
   assert.equal(typeof legacy, 'function');
@@ -30,10 +30,14 @@ test('only the pinned official patched engine performs matching', () => {
   assert.equal(legacy('C:/a/b.js', 'C:/**/*.js'), true);
   assert.equal(typeof mm.makeRe, 'undefined'); // Unsupported, never silently emulated.
 });
-test('glob7 dot, braces, nonull, ignored files and async match', async () => {
+test('packaging glob bridge preserves dot files, braces, nonull, ignores and callbacks', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mindex-glob-'));
   try {
-    const glob = require(location('glob'));
+    const asarRequire = from('@electron/asar');
+    const glob = asarRequire('glob');
+    const bridge = createRequire(asarRequire.resolve('glob'));
+    assert.equal(bridge('glob/package.json').version, '14.0.6');
+    assert.equal(from('builder-util')('cross-spawn/package.json').version, '7.1.1');
     assert.deepEqual(glob.sync('{a*,b*}', { cwd: dir, nonull: true }), ['a*', 'b*']);
     assert.deepEqual(glob.sync('{.a*,b*}', { cwd: dir, nonull: true }), ['.a*', 'b*']);
     fs.mkdirSync(path.join(dir, 'deep'));
@@ -50,4 +54,18 @@ test('official amplification guard survives the legacy bridge under a deadline',
     const r = spawnSync(process.execPath, ['-e', program, location(consumer) + '/package.json'], { timeout: 5000, maxBuffer: 8192 });
     assert.equal(r.status, 0, r.error?.message || r.stderr.toString());
   }
+});
+test('ASAR packs the installed inputs through the supported glob callback', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mindex-asar-shared-'));
+  try {
+    const input = path.join(dir, 'app');
+    const file = path.join(dir, 'app.asar');
+    fs.mkdirSync(input);
+    fs.writeFileSync(path.join(input, 'index.html'), 'fixture');
+    fs.writeFileSync(path.join(input, '.asset'), 'metadata');
+    const asar = require(location('@electron/asar'));
+    await asar.createPackage(input, file);
+    assert.equal(asar.extractFile(file, 'index.html').toString(), 'fixture');
+    assert.equal(asar.extractFile(file, '.asset').toString(), 'metadata');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
