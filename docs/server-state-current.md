@@ -444,3 +444,5 @@ smoke_theme_bootstrap.py와 서버 저장·legacy 회귀 검사. 배포 상태�
 ## 2026-12-05 복구본 키의 동시 보관
 
 예배 최신 복구본·복구 이력 및 Presenter 복구 상태는 정본 편집 문서가 아닌 자동 복구 기록이다. 명시적 STATE_REVISION_CONFLICT에 한해 양쪽 값을 각각 private recovery key에 서버 확인 후 보관하고 최신 포인터를 갱신한다. 이력은 중복 없는 합집합의 최신 12건이며 원본 양쪽 이력은 별도 보관된다. 보관 실패·그 사이 변경은 덮어쓰지 않고 명시적 다시 보관에서 동일 미확정 요청을 재시도한다. 편집 초안·atomic journal·주보 정본·일반 설정 충돌에는 이 자동 절차를 적용하지 않는다.
+
+자동 보존은 `mindex.state.recovery.v1:auto:<원래 키>:<SHA-256>`에 원문 바이트를 그대로 저장해 JSON 이중 인코딩으로 4MiB 제한을 넘지 않는다. 같은 내용은 재사용하고, history는 겹치는 전체 배열 대신 개별 snapshot을 보관한다. 현재 history는 기존 12건·4MiB 범위로 합치며 잘린 항목도 위 개별 보관본에 남는다. 기존 복구본 삭제나 namespace quota 확장은 하지 않는다.

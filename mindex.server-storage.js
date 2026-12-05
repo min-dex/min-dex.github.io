@@ -113,17 +113,23 @@
   if(!store.conflictKeys().includes(key))return false;
   const review=await store.reviewConflict(key);
   if(review.local===null||review.current===null)return false;
-  let next=review.local;
+  let next=review.local,archiveValues=[review.current,review.local];
+  const encoder=new TextEncoder();
   if(history){
    let left,right;try{left=JSON.parse(review.current);right=JSON.parse(review.local)}catch{return false}
    if(!Array.isArray(left)||!Array.isArray(right)||[...left,...right].some(row=>!row?.serviceId))return false;
    const unique=new Map([...left,...right].map(row=>[JSON.stringify(row),row]));
-   next=JSON.stringify([...unique.values()].sort((a,b)=>String(a.capturedAt||'').localeCompare(String(b.capturedAt||''))).slice(-12));
+   archiveValues=[...unique.keys()];
+   const recent=[...unique.values()].sort((a,b)=>String(a.capturedAt||'').localeCompare(String(b.capturedAt||''))).slice(-12);
+   while(recent.length>1&&encoder.encode(JSON.stringify(recent)).byteLength>4194304)recent.shift();
+   next=JSON.stringify(recent);
   }
-  const archive='mindex.state.recovery.v1:'+crypto.randomUUID();
-  for(const [side,value] of [['current',review.current],['local',review.local]]){
+  for(const value of new Set(archiveValues)){
    if(connection!==captured)throw Error('SERVER_STORAGE_PROJECT_CHANGED');
-   await setItem('local',archive+':'+side,JSON.stringify({schema:1,key,side,value,savedAt:Date.now()}));
+   const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',encoder.encode(value))),b=>b.toString(16).padStart(2,'0')).join('');
+   // Store original bytes, not a quoted envelope that can exceed the 4 MiB limit.
+   // A stable content key also reuses snapshots across retries/history merges.
+   await setItem('local','mindex.state.recovery.v1:auto:'+key+':'+digest,value);
   }
   if(connection!==captured)throw Error('SERVER_STORAGE_PROJECT_CHANGED');
   await store.resolveConflict(review,'local',next);
@@ -199,6 +205,7 @@
   for(const [name,store] of Object.entries(stores))for(const key of store.pendingKeys()){
    const id=name+':'+key;
    if(allowed&&!allowed.has(id))continue;
+   if(!store.pendingKeys().includes(key))continue;
    try{try{await store.retry(key)}catch(error){if(!await preserveRecoveryConflict(store,key,captured))throw error;}failures.delete(id);announce(name)}catch(error){failures.set(id,error);failed.add(id)}
   }
   // Do not replay a timed-out journal twice in one retry pass.

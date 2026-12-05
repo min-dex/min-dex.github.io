@@ -177,9 +177,9 @@ def main():
                     db[conflict_key]={**db[conflict_key],'value':'other recovery','revision':str(int(db[conflict_key]['revision'])+1),'requestId':'other-recovery'}
                     page.evaluate("async()=>{await persistServerValue('local','mindex.worshipRecoverySnapshot.latest.v1.fixture','this recovery')}")
                     assert db[conflict_key]['value']=='this recovery'
-                    archives=[json.loads(value['value']) for key,value in db.items() if key[2].startswith('mindex.state.recovery.v1:')]
-                    assert any(a.get('side')=='current' and a.get('value')=='other recovery' for a in archives)
-                    assert any(a.get('side')=='local' and a.get('value')=='this recovery' for a in archives)
+                    archives=[value['value'] for key,value in db.items() if key[2].startswith('mindex.state.recovery.v1:auto:')]
+                    assert 'other recovery' in archives
+                    assert 'this recovery' in archives
                     assert page.locator('#serverStorageStatus').is_visible() is False
                     # User editor data still requires an explicit reviewed choice.
                     page.evaluate("async()=>{await persistServerValue('local','mindex.editor.draft.conflict-fixture','initial')}")
@@ -208,7 +208,7 @@ def main():
                     held.clear()
                     page.get_by_role('dialog').wait_for(state='detached')
                     assert db[conflict_key]['value']=='this window'
-                    archives=[json.loads(value['value']) for key,value in db.items() if key[2].startswith('mindex.state.recovery.v1:')]
+                    archives=[json.loads(value['value']) for key,value in db.items() if key[2].startswith('mindex.state.recovery.v1:') and not key[2].startswith('mindex.state.recovery.v1:auto:')]
                     assert any(a.get('local')=='this window' and a.get('current')=='other window' for a in archives)
                     await_value=page.evaluate("async()=>{await persistServerValue('local','mindex.worshipRecoverySnapshot.latest.v1.fixture','newer');return true}")
                     assert await_value
