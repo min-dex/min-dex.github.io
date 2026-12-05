@@ -29,7 +29,13 @@ try:
           {id:other,section_id:sec,element_type:'plain_text',sort_order:2,config:{},source_ref:{label:'광고'}}]};
       state.client={channel:()=>({on(event,filter,fn){if(filter.event==='worship-committed')window.remoteReceive=fn;return this},subscribe(fn){window.remoteStatus=fn;return this},send:remoteSend}),removeChannel:async()=>{},
         from:()=>({select:()=>({eq:async()=>({data:db?[{id:sid,save_revision:db.revision}]:[]})})}),
-        rpc:async(name,{req}={})=>{if(name==='get_worship_service_v1'){reads++;if(window.onRead)onRead();return {data:structuredClone(db)}};
+        rpc:async(name,{req,known_revision}={})=>{if(name==='get_worship_service_v1'){reads++;if(window.onRead)onRead();return {data:structuredClone(db)}};
+          if(name==='get_worship_service_if_changed_v1'){
+            if(!db)return {data:{status:'missing'}};
+            if(db.revision===known_revision)return {data:{status:'unchanged'}};
+            reads++;if(window.onRead)onRead();
+            return {data:{status:'changed',aggregate:structuredClone(db)}};
+          }
           if(name.startsWith('mindex_monitor_'))return {data:null};
           if(name!=='save_worship_service_v1')throw Error('Unexpected RPC');
           if(failSave)return {error:{code:'P0001',message:'fixture rejected'}};
