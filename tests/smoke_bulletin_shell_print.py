@@ -15,7 +15,9 @@ def main():
                 page.goto(urljoin(url, '/tests/fixtures/shell-print.html'))
                 assert page.locator('.app-shell').evaluate('(e)=>e.getBoundingClientRect().width') == 700
                 page.locator('.bulletin-canvas').evaluate('e=>{e.scrollTop=e.scrollHeight}')
-                page.locator('[data-bulletin-print]:not([disabled])').click()
+                page.locator('[data-bulletin-print]:not([disabled])').wait_for()
+                assert page.locator('.nav-sidebar').evaluate("""e=>!e.dispatchEvent(new KeyboardEvent('keydown',
+                  {key:'p',metaKey:true,bubbles:true,cancelable:true}))""")
                 if engine == 'webkit':
                     page.wait_for_function('window.printInvoked===true')
                     assert page.locator('.bulletin-print-frame').count() == 0

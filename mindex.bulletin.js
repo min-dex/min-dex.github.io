@@ -1630,7 +1630,7 @@
     const documents=options.documents||new Map(),disclosureState=new Map();
     let templateRow=null,templateError="",sourceRefreshError="",templateSession=null,templateDraft=null;
     const templateDrafts=new Map(),templateKey=()=>templateKeyFor(templateSession?.weekly||doc);
-    const on=(target,event,fn)=>target.addEventListener(event,fn,{signal});
+    const on=(target,event,fn,options={})=>target.addEventListener(event,fn,{...options,signal});
     host.innerHTML=`<section class="bulletin-workbench" aria-label="주보 편집">
       <header class="bulletin-toolbar">
       <select aria-label="주보 예배" data-bulletin-service>${options.services.map(s=>`<option value="${escape(s.id)}">${escape(s.label)}</option>`).join("")}</select>
@@ -2130,7 +2130,6 @@
     on(root,"keydown",event=>{
       if(event.isComposing||event.keyCode===229)return;
       if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==="s"){event.preventDefault();event.stopPropagation();void save();return;}
-      if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==="p"){event.preventDefault();event.stopPropagation();void print();return;}
       if(event.target.matches("input,textarea,select"))return;
       if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==="z"){event.preventDefault();event.stopPropagation();history(event.shiftKey);return;}
       if(!event.target.closest(".bulletin-canvas")||loading||!doc?.dbLoaded||mode!=="layout"||!selected||!["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(event.key))return;
@@ -2141,6 +2140,13 @@
     });
     let printFrame,printDocument,printScroll,printSession=false,restorePrintTitle=()=>{};
     const safariPrint=()=>/Safari\//.test(navigator.userAgent)&&!/(?:Chrome|Chromium|CriOS|Edg|Whale)\//.test(navigator.userAgent);
+    on(window,"keydown",event=>{
+      if(event.defaultPrevented||event.isComposing||event.keyCode===229||event.altKey||event.shiftKey
+        ||!(event.ctrlKey||event.metaKey)||event.key.toLowerCase()!=="p"||!root.isConnected||!root.getClientRects().length)return;
+      event.preventDefault();
+      event.stopPropagation();
+      if(!event.repeat)void print();
+    },{capture:true});
     function endPrintSession(){
       printSession=false;
       printDocument?.remove();
