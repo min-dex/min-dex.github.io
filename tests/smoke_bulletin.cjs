@@ -88,7 +88,7 @@ const server=http.createServer((req,res)=>{
     assert.match(await page.locator('.bulletin-canvas').textContent(),/연결된 DB 찬양/);
     assert.match(await page.locator('.bulletin-canvas').textContent(),/교회력 기도자/);
     assert.match(await page.locator('.bulletin-canvas').textContent(),/9월 27일.*NEXT.*연합예배/);
-    assert.equal(await page.locator('[data-bulletin-field="issue"]').inputValue(),'26');
+    assert.equal(await page.locator('[data-bulletin-auto-issue] strong').textContent(),'26');
     assert.match(await page.locator('.bulletin-sheet').first().locator(':scope > image').first().getAttribute('href'),/26-A5\.png$/);
     const autoCases=await page.evaluate(()=>{
       const pick=(type,date,liturgical='')=>bulletinBackgroundForService({type_id:type,date},{date,liturgical})?.key;
@@ -444,7 +444,7 @@ const server=http.createServer((req,res)=>{
     });
     await page.waitForFunction(()=>!document.querySelector('[data-bulletin-print]').disabled);
     assert.equal(await page.locator('[data-bulletin-field="church"]').inputValue(),'기독교대한성결교회 검단우리교회','Dated common copy automatically supplies new bulletins');
-    assert.equal(await page.locator('[data-bulletin-field="issue"]').inputValue(),'','Unknown future issue must not be guessed');
+    assert.equal(await page.locator('[data-bulletin-auto-issue] strong').textContent(),'—','A standalone source without counting data shows no invented issue');
     await page.evaluate(async()=>{
       await leaveBulletinForTest();
       const id='33333333-3333-4333-8333-333333333333';

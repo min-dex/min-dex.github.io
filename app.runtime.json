@@ -14,10 +14,10 @@
       "comments": "@license|@preserve|^!"
     }
   },
-  "source_sha256": "0fab8458b8c9908f598b3434e9dd16e97e97f4843f69b4655339d9c2f8557bc2",
-  "runtime_sha256": "0736ec290e302cbe0ffd4064ef80da24b70841974f6795a7420b29ea5ddf51de",
-  "source_bytes": 1357925,
-  "runtime_bytes": 968764,
-  "source_gzip": 311817,
-  "runtime_gzip": 244249
+  "source_sha256": "2dee6ef43c0b35d3993974338af1ad22b394f53536eddb8b6190057ce3b9f322",
+  "runtime_sha256": "6de0dabb1b370acbc2868b51d469af3273d5ca15706632624a3380ce91c469b5",
+  "source_bytes": 1359325,
+  "runtime_bytes": 969853,
+  "source_gzip": 312173,
+  "runtime_gzip": 244532
 }

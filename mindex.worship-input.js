@@ -1525,6 +1525,10 @@ function resolvePresenterPreparationSong(value, item, service) {
   const query = compactSearchValue(songInput);
   if (!query) return null;
   if (presenterPreparationSongContentHasConnection(songInput)) return null;
+  const explicitEdition = songInput.match(/^(새|통일|통)\s*(?:찬송가|찬송|찬)?\s*(\d+)\s*장?(?:\s+.+)?$/u);
+  if (explicitEdition) return eligible(resolvePresenterPreparationNumberOnlyHymn({
+    hymnNo: String(Number(explicitEdition[2])), legacy: /^통/.test(explicitEdition[1]),
+  }));
   const numberReference = presenterPreparationNumberOnlyHymnReference(songInput);
   if (numberReference) return eligible(resolvePresenterPreparationNumberOnlyHymn(numberReference));
   const hymnSong = resolvePresenterPreparationHymnSong(songInput);

@@ -104,11 +104,12 @@ try:
 
    assert page.evaluate("JSON.stringify(MindexBulletin.storedValue(documents.get('youth')).content)===preserved")
    assert page.evaluate("documents.get('youth').settings.appearance.assets.logo==='assets/bulletin/ria-mark.webp'")
-   page.locator('[data-bulletin-field=scriptureNote]').fill('연결 본문에 대한 노트')
+   assert page.locator('[data-bulletin-field=scriptureNote], [data-bulletin-field=nextPrayer], [data-bulletin-field=worshipPoint]').count()==0
+   page.locator('[data-bulletin-field=outline]').fill('연결 본문에 대한 노트')
    page.locator('[data-bulletin-save]').click()
    page.wait_for_function('saved.length===1')
    page.evaluate('editor.reload()')
-   page.wait_for_function("documents.get('youth').revision===4&&document.querySelector('[data-bulletin-field=scriptureNote]')?.value==='연결 본문에 대한 노트'")
+   page.wait_for_function("documents.get('youth').revision===4&&document.querySelector('[data-bulletin-field=outline]')?.value==='연결 본문에 대한 노트'")
    assert page.evaluate("documents.get('youth').fields.welcome===''&&documents.get('youth').fields.reflection===''&&documents.get('youth').months['2026-11']==='직접 쓴 월 일정'")
    # Live linked projections refresh independently of authored fields/revisions.
    page.evaluate("document.activeElement.blur()")
@@ -122,10 +123,10 @@ try:
    assert page.evaluate("editor.refreshSourceRemote()") is True
    page.evaluate("window.holdSource=true;window.pendingSource=editor.refreshSourceRemote();void 0")
    page.wait_for_function("typeof releaseSource==='function'")
-   page.locator('[data-bulletin-field=scriptureNote]').fill('조회 중 새 입력')
+   page.locator('[data-bulletin-field=outline]').fill('조회 중 새 입력')
    page.evaluate("window.holdSource=false;releaseSource()")
    assert page.evaluate("pendingSource") is True
-   assert page.evaluate("documents.get('youth').fields.scriptureNote==='조회 중 새 입력'")
+   assert page.evaluate("documents.get('youth').fields.outline==='조회 중 새 입력'")
    page.evaluate("documents.get('youth').dirty=false;document.activeElement.blur();window.rejectSource=true")
    assert page.evaluate("editor.refreshSourceRemote()") is False
    assert '연동 자료 갱신 실패' in page.locator('.bulletin-status').inner_text()

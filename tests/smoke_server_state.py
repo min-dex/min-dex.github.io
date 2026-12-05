@@ -172,10 +172,20 @@ def main():
                     assert page.evaluate('()=>window.MINDEX_SERVER_STORAGE.retry()')
                     assert page.locator('#serverStorageStatus').is_visible() is False
                     assert page.evaluate("safeStorageGet('local','mindex.worshipRecoverySnapshot.latest.v1.fixture')")=='newer'
-                    # A competing tab's confirmed value requires explicit choice, not blind retry.
+                    # Automatic recovery pointers preserve both sides before settling.
                     conflict_key=next(key for key in db if key[2]=='mindex.worshipRecoverySnapshot.latest.v1.fixture')
+                    db[conflict_key]={**db[conflict_key],'value':'other recovery','revision':str(int(db[conflict_key]['revision'])+1),'requestId':'other-recovery'}
+                    page.evaluate("async()=>{await persistServerValue('local','mindex.worshipRecoverySnapshot.latest.v1.fixture','this recovery')}")
+                    assert db[conflict_key]['value']=='this recovery'
+                    archives=[json.loads(value['value']) for key,value in db.items() if key[2].startswith('mindex.state.recovery.v1:')]
+                    assert any(a.get('side')=='current' and a.get('value')=='other recovery' for a in archives)
+                    assert any(a.get('side')=='local' and a.get('value')=='this recovery' for a in archives)
+                    assert page.locator('#serverStorageStatus').is_visible() is False
+                    # User editor data still requires an explicit reviewed choice.
+                    page.evaluate("async()=>{await persistServerValue('local','mindex.editor.draft.conflict-fixture','initial')}")
+                    conflict_key=next(key for key in db if key[2]=='mindex.editor.draft.conflict-fixture')
                     db[conflict_key]={**db[conflict_key],'value':'other window','revision':str(int(db[conflict_key]['revision'])+1),'requestId':'other-window'}
-                    error=page.evaluate("async()=>{try{await persistServerValue('local','mindex.worshipRecoverySnapshot.latest.v1.fixture','this window');return ''}catch(e){return e.message}}")
+                    error=page.evaluate("async()=>{try{await persistServerValue('local','mindex.editor.draft.conflict-fixture','this window');return ''}catch(e){return e.message}}")
                     assert error=='STATE_REVISION_CONFLICT'
                     page.get_by_role('button',name='충돌 확인',exact=True).click()
                     page.get_by_role('dialog').wait_for()
@@ -199,7 +209,7 @@ def main():
                     page.get_by_role('dialog').wait_for(state='detached')
                     assert db[conflict_key]['value']=='this window'
                     archives=[json.loads(value['value']) for key,value in db.items() if key[2].startswith('mindex.state.recovery.v1:')]
-                    assert any(a['local']=='this window' and a['current']=='other window' for a in archives)
+                    assert any(a.get('local')=='this window' and a.get('current')=='other window' for a in archives)
                     await_value=page.evaluate("async()=>{await persistServerValue('local','mindex.worshipRecoverySnapshot.latest.v1.fixture','newer');return true}")
                     assert await_value
                     page.reload(wait_until='domcontentloaded')

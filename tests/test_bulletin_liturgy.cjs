@@ -1,5 +1,6 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const c=vm.createContext({window:{}});vm.runInContext(fs.readFileSync('mindex.inline-text.js','utf8'),c);vm.runInContext(fs.readFileSync('mindex.bulletin.js','utf8'),c);
+vm.runInContext(fs.readFileSync('mindex.bulletin-forest.js','utf8'),c);
 const B=c.window.MindexBulletin;
 const data={service:{id:'liturgy-fixture',service_type_id:'children',service_date:'2026-11-01'},sections:[],elements:[],songs:[{id:'song',title:'보존할 찬양'}],calendar:[]};
 const rows=[
@@ -54,3 +55,20 @@ assert.deepEqual(Array.from(restored.order,r=>r.content),['곡 1','곡 2','곡 3
 assert.equal(JSON.stringify(saved),savedBefore);
 assert.equal(JSON.stringify(native),nativeBefore);
 console.log('PASS native praise links, original order, blank publication titles, preserved existing copy');
+
+const issueServices=['2026-11-01','2026-11-08','2026-11-15','2026-11-22','2026-11-29','2026-12-06'].map(date=>({date,noGathering:date==='2026-11-15'}));
+assert.equal(B.automaticIssue('2026-12-06','youth',issueServices,[{date:'2026-11-22',content:{fields:{issue:'36'}}}]),'38');
+assert.equal(B.automaticIssue('2026-11-08','youth',issueServices,[{date:'2026-11-22',content:{fields:{issue:'36'}}}]),'35');
+assert.equal(B.automaticIssue('2027-01-03','youth',[{date:'2027-01-03'}],[]),'1');
+for(const design of ['swiss-youth','youth-tov']) {
+ const normalized=B.normalizeSnapshot({fields:{outline:'keep',scriptureNote:'remove',nextPrayer:'remove',worshipPoint:'remove'},settings:{design}});
+ assert.equal(normalized.fields.outline,'keep');
+ for(const key of ['scriptureNote','nextPrayer','worshipPoint'])assert.equal(Object.hasOwn(normalized.fields,key),false);
+ assert.ok(normalized.frames.every(frame=>!['scriptureNote','nextPrayer','worshipPoint','tovPointTitle'].includes(frame.id)));
+}
+console.log('PASS automatic issue anchors, skipped services, new year and removed fields');
+
+const issueDoc={source:{automaticIssue:'1'},fields:{issue:'37'},settings:{},frames:[]};
+assert.equal(B.fieldValue(issueDoc,'issue'),'37','a confirmed saved issue remains the counting anchor');
+assert.equal(B.storedValue(issueDoc).content.fields.issue,'37');
+assert.equal(B.fieldValue({...issueDoc,fields:{}},'issue'),'1');

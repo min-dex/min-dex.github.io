@@ -61,7 +61,7 @@ try:
                 const legacy={fields:{scriptureNote:'기존 노트',outline:'기존 요점'},settings:{design:'youth-tov'},
                     frames:[{id:'outline',x:224,y:44,w:50,h:112,size:11.5}]};
                 const merged=B.normalizeSnapshot(legacy);
-                if(merged.fields.outline!=='기존 노트\\n\\n기존 요점'||'scriptureNote' in merged.fields)throw Error('Legacy notes lost');
+                if(merged.fields.outline!=='기존 요점'||'scriptureNote' in merged.fields)throw Error('Retired field retained or outline changed');
                 if(B.normalizeSnapshot(merged).fields.outline!==merged.fields.outline)throw Error('Repeated migration duplicated notes');
                 if(merged.frames.find(f=>f.id==='outline').w!==109)throw Error('Old default not widened');
                 if(B.normalizeSnapshot({...legacy,fields:{scriptureNote:'동일',outline:'동일'}}).fields.outline!=='동일')throw Error('Duplicate text');
@@ -69,9 +69,9 @@ try:
                 if(custom.frames.find(f=>f.id==='outline').w!==90)throw Error('Custom layout changed');
             }""")
             page.locator("[data-bulletin-field=outline]").fill("본문 노트의 직접 입력")
-            page.locator("[data-bulletin-field=worshipPoint]").fill("말씀에 귀를 기울여요.")
+            assert page.locator("[data-bulletin-field=worshipPoint], [data-frame-id=worshipPoint], [data-frame-id=tovPointTitle]").count() == 0
             page.locator("[data-bulletin-field=reflection]").fill("받은 은혜 기록")
-            page.locator("[data-bulletin-field=nextPrayer]").fill("다음번 기도 · 학생 담당")
+            assert page.locator("[data-bulletin-field=nextPrayer], [data-frame-id=nextPrayer]").count() == 0
             page.wait_for_function("document.querySelector('[data-bulletin-print]').disabled===false")
             assert page.evaluate("""() => {
                 const value=MindexBulletin.storedValue(documents.get(source.id));
@@ -131,6 +131,7 @@ try:
             page.wait_for_function("saved.length===1&&!documents.get(source.id).dirty")
             assert page.evaluate("""saved[0].layout.design==='youth-tov'
                 && JSON.stringify(saved[0].content.sourceSnapshot.weekly.order)===JSON.stringify(source.order)
+                && !['scriptureNote','nextPrayer','worshipPoint'].some(key=>key in saved[0].content.fields)
                 && saved[0].content.fields.staff==='회장 가나다 · 부회장 라마바 · 서기 사아자'""")
             page.evaluate("editor.reload()")
             page.wait_for_function("document.querySelector('[data-bulletin-field=outline]')?.disabled===false")

@@ -104,6 +104,23 @@ def exercise(page, url, engine):
     page.goto(url + '?mindexSmokeRaw=1')
     page.wait_for_function("typeof renderPresenterInlineEditor==='function' && !document.body.classList.contains('ui-booting')")
     prepare_server_state_fixture(page)
+    page.evaluate("""() => {
+      const service={id:'opening-fixture',type_id:'children',date:'2026-12-06'};
+      const rows=buildWorshipServiceScaffold(service.id,service.type_id,{service});
+      const item=groupWorshipElements(rows.sections,rows.elements)[service.id].find(row=>row.label==='예배의 부름');
+      const before=JSON.stringify(item);
+      const context=presenterServiceInputItem(item,service);
+      const host=document.createElement('div');host.id='opening-assignee-check';
+      host.innerHTML=renderPresenterServiceTextInputs(item,0,context.model,context.memo);
+      document.body.append(host);
+      if(host.querySelector('[data-service-item-field="raw_title"]'))throw Error('Opening body exposed as title');
+      if(JSON.stringify(item)!==before)throw Error('Opening body mutated by render');
+    }""")
+    opening = page.locator('#opening-assignee-check input[data-service-item-field="assignee"]')
+    assert opening.input_value() == '인도자'
+    opening.fill('직접 담당')
+    assert opening.input_value() == '직접 담당'
+    page.evaluate("document.querySelector('#opening-assignee-check').remove()")
     data = page.evaluate(FIXTURE)
     sid, ids = data['sid'], data['ids']
     def panel(i):

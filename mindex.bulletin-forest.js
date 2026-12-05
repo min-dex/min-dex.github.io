@@ -98,15 +98,12 @@
     add('meeting',1,18,29,58,8,11.5,'field:meeting','text','left',700);
     add('leader',1,78,29,60,8,11.5,'leader','text','right',700);
     add('order',1,18,42,120,105,11.5,'source:order','order');
-    add('nextPrayer',1,18,150,120,9,10,'field:nextPrayer');
-    add('tovPointTitle',1,23,168,111,9,15,'label:예배 포인트','text','left',800);
-    add('worshipPoint',1,23,181,111,14,11.5,'field:worshipPoint');
     add('notesTitle',1,160,12,119,11,22.5,'label:말씀 노트','text','left',800);
     add('tovOutlineTitle',1,165,33,109,8,12.5,'label:설교 요점','text','left',800);
     add('outline',1,165,44,109,112,11.5,'field:outline');
     add('tovReflectionTitle',1,165,168,111,9,15,'label:내게 주신 말씀 / 내가 받은 은혜','text','left',800);
     add('reflection',1,165,181,111,14,11.5,'field:reflection');
-    const displayTitles=new Set(['tovTitle','eventsTitle','newsTitle','orderTitle','notesTitle','tovPointTitle','tovReflectionTitle']);
+    const displayTitles=new Set(['tovTitle','eventsTitle','newsTitle','orderTitle','notesTitle','tovReflectionTitle']);
     for(const frame of result)if(displayTitles.has(frame.id))frame.family='Paperlogy';
     return result;
   }
@@ -236,7 +233,7 @@
             }
           }
           if(['issue','tovTag','tovChurch','address'].includes(f.id))box.color='#ffffff';
-          if(['tovOutlineTitle','outline','tovPointTitle','worshipPoint','tovReflectionTitle','reflection'].includes(f.id))box.color=palette.accent;
+          if(['tovOutlineTitle','outline','tovReflectionTitle','reflection'].includes(f.id))box.color=palette.accent;
         }
         if(f.type==='logo'||f.type==='art')group.append(a.svg('image',{href:new URL(f.type==='logo'?appearance.assets.logo:appearance.assets.artwork,document.baseURI).href,x:f.x,y:f.y,width:f.w,height:f.h,preserveAspectRatio:tov?'xMidYMax meet':'xMinYMid meet'}));
         else if(f.id==='coverTitle')a.text(group,String(value).replace(/^(\S{2,8})[ \t]+(\S{2,8})$/u,'$1\n$2'),{...box,leading:40},check,f.id);

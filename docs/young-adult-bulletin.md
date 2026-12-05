@@ -937,3 +937,13 @@ a hydrated catalog, its transient display projection moves the native ID into
 `song_id` and clears `praise_record_id`. Stored aggregates remain unchanged.
 The registered worship-link browser regression covers cold catalog, hydrated
 native and hydrated legacy rows, automatic edits/deletions and authored drafts.
+
+## 2026-12-05 목록 정렬
+
+주보 사이드바는 날짜 최신순이며, 같은 날짜는 어린이부 → 청소년부 → 청년부 순서로 표시한다.
+
+## 2026-12-05 입력 항목 삭제·호수 자동 계수
+
+성경 본문 노트(scriptureNote), 다음번 기도(nextPrayer), 예배 포인트(worshipPoint)는 입력·양식·저장 필드에서 제거하고 설교 요점을 유지한다. 원래 성경 본문과 설교는 예배 원본이며 삭제 대상이 아니다. 호수는 같은 부서·같은 해의 확인된 발행 호수를 기준점으로 실제 등록 예배 날짜(집회 없음 제외)를 계수한다. 번호 없는 과거 주보도 뒤의 확인 호수에서 역산한다. 이미 저장된 유효한 호수는 확정 기준점으로 보존한다. 연도 변경 시 같은 해만 계산한다. 호수 입력칸은 자동 계산값을 표시하며 저장 시 숫자 문자열로 확정한다. 운영 전체 주보 적용은 최신 revision CAS와 비공개 원본 보관·독립 readback을 별도 기록한다.
+
+운영 적용(2026-12-05): 당시 저장된 주보 전체 12행의 삭제 대상 필드/프레임을 제거하고 누락 호수를 보정했다. 12/6은 어린이부36·청소년부38·청년부34호다. 세 공통 양식을 확인해 남아 있던 youth-tov 항목도 제거했다. 최신 원본 비공개 백업 후 revision CAS, 별도 새 연결의 전체 content/layout 대조를 완료했다. 예배 aggregate·Praise 연결은 변경하지 않았다. UI 소스 배포와 별도인 운영 결과다.

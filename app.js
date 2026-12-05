@@ -13952,6 +13952,16 @@ function defaultServiceOfferingPrayerLeaderForService(service = null) {
 
 function serviceItemDefaultAssignee(item = {}, service = selectedServiceForEditor()) {
   const label = compactSearchValue(item?.label || "");
+  if (label === "예배의부름") return "인도자";
+  if (["광고", "교회소식"].includes(label)) {
+    const typeId = worshipAppServiceTypeId(service?.type_id || service?.service_type_id);
+    if (typeId === "youth") return "허호범 선생님";
+    if (typeId === "young-adult") {
+      const date = String(service?.date || service?.service_date || "");
+      return date && date >= "2026-12-06" ? "이슬 총무" : "박지훈 서기";
+    }
+    return "인도자";
+  }
   if (label === "대표기도" || label === "기도") return "";
   if (label === "설교" || label === "설교제목") return defaultServiceSermonLeader(service?.type_id, service);
   if (label === "봉헌기도") return defaultServiceOfferingPrayerLeaderForService(service);
@@ -15024,7 +15034,9 @@ function getBulletinSidebarServices() {
   return state.services
     .filter(service => serviceSupportsBulletin(service) && service.date >= "2026-11-01")
     .filter(service => !query || normalizeSearchValue(`${service.date} ${bulletinPageTabTitle(service.id)} ${service.title||""}`).includes(query))
-    .sort((a,b) => b.date.localeCompare(a.date));
+    .sort((a,b) => b.date.localeCompare(a.date)
+      || (["children", "youth", "young-adult"].indexOf(worshipAppServiceTypeId(a.type_id))
+        - ["children", "youth", "young-adult"].indexOf(worshipAppServiceTypeId(b.type_id))));
 }
 
 function renderBulletinList() {
@@ -15103,6 +15115,10 @@ async function loadServiceBulletinSource(serviceId, settings = {}) {
   const source = window.MindexBulletin.resolveSource({...aggregate, ...(linkedWorship ? rows : {}), elements, linkedWorship, songs: songs || [], scriptures: scriptures || [], calendar: calendar || [], settings, history,
     services: (bulletinServices || []).map(normalizeWorshipService).filter(s => worshipAppServiceTypeId(s.type_id) === worshipAppServiceTypeId(normalized.type_id))
       .map(s => ({date: s.date, noGathering: serviceIsNoGathering(s), label: s.alias || (serviceIsNoGathering(s) ? (/연합|헌신예배/.test(s._worshipSourceRef?.no_gathering_reason||"")?"연합예배":"집회 없음") : s.title) || "집회 없음"}))});
+  source.automaticIssue = window.MindexBulletin.automaticIssue(normalized.date, worshipAppServiceTypeId(normalized.type_id),
+    state.services.filter(s=>worshipAppServiceTypeId(s.type_id)===worshipAppServiceTypeId(normalized.type_id))
+      .map(s=>({date:s.date,noGathering:serviceIsNoGathering(s)})), history);
+  source.issue = source.automaticIssue;
   source.linkedWorship = linkedWorship;
   source.autoBackground = bulletinBackgroundForService(normalized, (calendar || []).find(row => row.date === normalized.date));
   return source;
@@ -15123,7 +15139,6 @@ async function loadBulletinReusableContent(service) {
     const {data,error}=await state.client.from("mindex_bulletins")
       .select("service_id,content,mindex_worship_services!inner(service_date,service_type_id)")
       .eq("mindex_worship_services.service_type_id",service.service_type_id)
-      .lte("mindex_worship_services.service_date",service.service_date)
       .neq("service_id",service.id).order("service_id").range(offset,offset+199).then(null,error=>{throw departmentInputError(error,"주보 공통 내용 불러오기");});
     if(error)throw departmentInputError(error,"주보 공통 내용 불러오기");
     rows.push(...(data||[]).map(row=>({id:row.service_id,date:row.mindex_worship_services.service_date,content:row.content})));
@@ -27131,7 +27146,7 @@ function serviceNativeSongVariants(item, service = selectedServiceForEditor()) {
 function renderServiceSongVersionPicker(item, index, model = serviceItemEditorModel(item)) {
   if (model.linkedSong?._singleSongRecord) {
     const variants = serviceNativeSongVariants(item, model.service);
-    if (variants.length === 1 && !variants[0].unavailable) return "";
+    if (variants.length === 1 && !variants[0].unavailable && !isSpecialSongServiceItem(item)) return "";
     const missing = variants.find(song => song.unavailable);
     const names = variants.map(song => song.unavailable ? "판본 불러오지 못함" : versionDisplayName(song, song.versions?.[0]) || "기본");
     return `<span class="svc-song-version-control"><select class="svc-song-version-select"
@@ -28186,7 +28201,10 @@ function stripServiceSongInputPrefix(value = "") {
 }
 
 function servicePraiseExactTitlePriority(song = {}) {
-  if (song?.hymn_no || songHasPraiseType(song, "hymn")) return 0;
+  if (song?.hymn_no || songHasPraiseType(song, "hymn")) {
+    const legacy = /^SONG-HYMN-T/.test(song.id || "") || /^통(?:일)?(?:\s|\d|$)/.test(String(song.hymn_no || "").trim());
+    return legacy ? 0.5 : 0;
+  }
   if (songHasPraiseType(song, "ccm")) return 1;
   if (songHasPraiseType(song, "children")) return 2;
   return 3;
@@ -29116,6 +29134,7 @@ function presenterServiceInputItem(item, service) {
   const memo = model.parsed || parseServiceItemMemo(item.memo);
   const inputMode = model.song ? servicePraiseInputMode(item, memo, service) : serviceMemoInputMode(memo, item);
   if (serviceItemCanReplaceBenediction(item, memo)) return { mode: "benediction", model, memo };
+  if (liturgicalBodyTitle(item) === "예배의 부름") return { mode: "text", model, memo };
   if (presenterServiceInputIsStatic(item, memo)) return null;
   if (inputMode === "none" || inputMode === "config") return null;
   if (servicePraiseUsesDirectLyrics(inputMode)) return { mode: "text", model, memo };
@@ -29123,6 +29142,7 @@ function presenterServiceInputItem(item, service) {
 }
 
 function presenterServiceInputIsStatic(item = {}, memo = parseServiceItemMemo(item.memo)) {
+  if (liturgicalBodyTitle(item) === "예배의 부름") return false;
   const label = compactSearchValue(item.label || "");
   const sectionKey = String(item._worshipSectionKey || "").trim();
   const service = state.services.find((service) => service.id === item?.service_id) || null;
@@ -29169,6 +29189,7 @@ function presenterServiceInputControls(item, index, service, options = {}) {
 }
 
 function presenterServiceTextInputSpec(item, model, memo) {
+  if (liturgicalBodyTitle(item) === "예배의 부름") return { needsTitle: false, needsAssignee: true };
   const elementType = serviceMemoElementType(memo);
   const label = compactSearchValue(item.label || "");
   const monthlyCorporatePrayerGroup = isMonthlyCorporatePrayerGroupItem(item, memo);
