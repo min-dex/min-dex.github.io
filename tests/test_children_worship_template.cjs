@@ -59,6 +59,30 @@ const opening=rows.elements.find(e=>e.source_ref.label==='예배의 부름');
 assert.equal(opening.element_type,'body');
 assert.match(opening.config.slides.join('\\n'),/꿈꾸는 어린이부 여러분,/);
 assert.match(opening.config.slides.join('\\n'),/하나님을 예배합니다\\./);
+const openingItem=groupWorshipElements(rows.sections,rows.elements)[service.id].find(i=>i.label==='예배의 부름');
+const openingBefore=JSON.stringify(openingItem);
+assert.equal(presenterServiceInputIsStatic(openingItem),false);
+assert.equal(presenterServiceInputHasEditableField(openingItem,service),true);
+assert.equal(presenterServiceInputItem(openingItem,service).mode,'text');
+assert.equal(presenterServiceTextInputSpec(openingItem,serviceItemEditorModel(openingItem,{service}),parseServiceItemMemo(openingItem.memo)).needsTitle,false);
+for(const type_id of ['children','youth','young-adult','sunday-main']) {
+ const svc={...service,type_id};
+ for(const label of ['예배의 부름']) {
+  assert.equal(serviceItemEditableAssigneeValue({...openingItem,label,assignee:''},svc),label==='예배의 부름'?'인도자':type_id==='youth'?'허호범 선생님':type_id==='young-adult'?'박지훈 서기':'인도자');
+  assert.equal(serviceItemEditableAssigneeValue({...openingItem,label,assignee:'직접 담당'},svc),'직접 담당');
+ }
+}
+for(const [date,expected] of [['2026-11-29','박지훈 서기'],['2026-12-06','이슬 총무'],['2026-12-13','이슬 총무']]) {
+ const svc={...service,type_id:'young-adult',date};
+ assert.equal(worshipAnnouncementDefaultAssignee(svc),expected);
+ assert.equal(serviceItemEditableAssigneeValue({...openingItem,label:'광고',assignee:'직접 지정'},svc),'직접 지정');
+ assert.equal(serviceItemDefaultAssignee({...openingItem,label:'예배의 부름'},svc),'인도자');
+}
+assert.equal(JSON.stringify(openingItem),openingBefore,'Assignee editing model preserves liturgical body');
+const originalServices=state.services;
+state.services=['young-adult','children','youth'].flatMap(type_id=>['2026-12-06','2026-11-29'].map(date=>({id:type_id+date,type_id,date})));
+assert.deepEqual(Array.from(getBulletinSidebarServices(),s=>s.id),['children2026-12-06','youth2026-12-06','young-adult2026-12-06','children2026-11-29','youth2026-11-29','young-adult2026-11-29']);
+state.services=originalServices;
 const response=rows.sections.find(s=>s.section_key==='response_song');
 assert.equal(response.title,'결단');
 assert.equal(rows.elements.find(e=>e.section_id===response.id).source_ref.label,'결단기도');

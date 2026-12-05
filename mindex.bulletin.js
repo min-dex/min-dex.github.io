@@ -12,9 +12,9 @@
   const childrenLogoPath="assets/bulletin/children-mark-2026-11.png";
   const swissLogoPath="assets/bulletin/ria-mark-orange.svg";
   const assets = [logoPath,inkLogoPath,swissLogoPath];
-  const fields = {scriptureNote:"성경 본문 노트",worshipPoint:"예배 포인트",nextPrayer:"다음번 기도",reflection:"내게 주신 말씀 / 내가 받은 은혜",coverTitle:"표지 제목",brand:"공동체 이름",eventsText:"교회 일정 (주보용)",issue:"호수", church:"교회명", news:"부서 소식", welcome:"환영 문구", notices:"상시 안내", staff:"섬김이 명단",
+  const fields = {reflection:"내게 주신 말씀 / 내가 받은 은혜",coverTitle:"표지 제목",brand:"공동체 이름",eventsText:"교회 일정 (주보용)",issue:"호수", church:"교회명", news:"부서 소식", welcome:"환영 문구", notices:"상시 안내", staff:"섬김이 명단",
     motto:"표어", verse:"주제 말씀", website:"웹사이트", address:"주소", meeting:"예배 시간·장소", outline:"설교 요점", leader:"인도자", announcer:"광고 담당", sermonReference:"요약 본문·쪽수", outlineTitle:"요약 표제",monthlyTheme:"이달의 주제",memoryVerse:"새길 말씀",memoryReference:"새길 말씀 출처",readingPlan:"잠잠성경 읽기표"};
-  const frameLabels={tovStaffTitle:"임원진 제목",tovArtwork:"표지 그림",tovTitle:"토브 표지 제목",tovTag:"표지 표어",tovChurch:"표지 교회명",tovPointTitle:"예배 포인트 제목",tovScriptureTitle:"성경 본문 제목",tovOutlineTitle:"말씀 이해 제목",tovReflectionTitle:"받은 은혜 제목",forestLogo:"어린이부 로고",forestArt:"작은 숲 그림",coverTheme:"표지 주제",cross:"십자가",brand:"공동체 이름",eventsMonth:"일정 월",prayersMonth:"위원표 월",insideChurch:"안쪽 교회명",insideBrand:"안쪽 공동체명",eventsTitle:"교회 일정 제목",events:"교회 일정",newsTitle:"부서 소식 제목",monthlyThemeTitle:"이달의 주제 제목",themeMonth:"주제 월",memoryTitle:"새길 말씀 제목",readingTitle:"잠잠성경 제목",readingHelp:"읽기 안내",readingFooter:"확인 안내",liturgical:"교회력 명칭",
+  const frameLabels={tovStaffTitle:"임원진 제목",tovArtwork:"표지 그림",tovTitle:"토브 표지 제목",tovTag:"표지 표어",tovChurch:"표지 교회명",tovScriptureTitle:"성경 본문 제목",tovOutlineTitle:"말씀 이해 제목",tovReflectionTitle:"받은 은혜 제목",forestLogo:"어린이부 로고",forestArt:"작은 숲 그림",coverTheme:"표지 주제",cross:"십자가",brand:"공동체 이름",eventsMonth:"일정 월",prayersMonth:"위원표 월",insideChurch:"안쪽 교회명",insideBrand:"안쪽 공동체명",eventsTitle:"교회 일정 제목",events:"교회 일정",newsTitle:"부서 소식 제목",monthlyThemeTitle:"이달의 주제 제목",themeMonth:"주제 월",memoryTitle:"새길 말씀 제목",readingTitle:"잠잠성경 제목",readingHelp:"읽기 안내",readingFooter:"확인 안내",liturgical:"교회력 명칭",
     orderTitle:"예배 순서 제목",order:"예배 순서",leader:"인도자",prayersTitle:"예배 위원 제목",prayers:"예배 위원",
     sermon:"설교 제목·본문",notesTitle:"설교 노트 제목",notes:"노트 줄"};
   const frameLabel=id=>fields[id]||frameLabels[id]||id;
@@ -40,6 +40,17 @@
   const profileKeys=["brand","church","notices","staff","motto","verse","website","address","meeting","welcome"];
   // Confirmed archive metadata only; never infer a future issue from week numbers.
   const archiveIssues={"2025-01-05":"1","2025-01-12":"2","2025-01-26":"3","2025-02-02":"4","2025-02-09":"5","2025-02-16":"6","2025-02-23":"7","2025-03-09":"8","2025-03-16":"9","2025-03-23":"10","2025-03-30":"11","2025-04-13":"12","2025-04-20":"13","2025-04-27":"14","2025-05-04":"15","2025-05-11":"16","2025-05-18":"17","2025-05-25":"18","2025-06-01":"19","2025-06-15":"20","2025-06-22":"21","2025-06-29":"22","2025-07-20":"23","2025-07-27":"24","2025-08-03":"25","2025-08-10":"26","2025-08-17":"27","2025-08-31":"28","2025-09-07":"29","2025-09-14":"30","2025-09-21":"31","2025-09-28":"32","2025-10-12":"33","2025-10-19":"34","2025-10-26":"35","2025-11-02":"36","2025-11-09":"37","2025-11-16":"38","2025-11-30":"39","2025-12-07":"40","2025-12-14":"41","2025-12-21":"42","2026-01-18":"1","2026-01-25":"2","2026-02-08":"3","2026-02-22":"4","2026-03-08":"5","2026-03-22":"6","2026-03-29":"7","2026-04-12":"8","2026-04-19":"9","2026-04-26":"10","2026-05-10":"11","2026-05-17":"12","2026-05-24":"13","2026-05-31":"14","2026-06-07":"15","2026-06-21":"16","2026-06-28":"17","2026-07-05":"18","2026-07-19":"19","2026-07-26":"20","2026-08-02":"21","2026-08-16":"22","2026-08-23":"23","2026-09-06":"24","2026-09-13":"25","2026-09-20":"26"};
+  function automaticIssue(date,department,services=[],history=[]) {
+    const year=String(date).slice(0,4);
+    const anchors=department==='young-adult'?Object.entries(archiveIssues).map(([date,issue])=>({date,issue})):department==='children'?[{date:'2026-10-04',issue:'29'}]:[];
+    for(const row of history){const issue=String(row.content?.fields?.issue||'').trim();if(/^[1-9]\d*$/.test(issue))anchors.push({date:row.date,issue});}
+    const dates=[...new Set([...services.filter(row=>!row.noGathering).map(row=>row.date),date])].filter(d=>d?.slice(0,4)===year).sort();
+    const eligible=anchors.filter(row=>row.date?.slice(0,4)===year).sort((a,b)=>a.date.localeCompare(b.date));
+    const anchor=eligible.filter(row=>row.date<=date).at(-1)||eligible[0];
+    if(!anchor)return String(dates.indexOf(date)+1);
+    const delta=date>=anchor.date?dates.filter(d=>d>anchor.date&&d<=date).length:-dates.filter(d=>d>date&&d<=anchor.date).length;
+    return String(Math.max(1,Number(anchor.issue)+delta));
+  }
   // Legacy keys decode saved drafts; current choices come from the shared registry.
   const backgroundKey=value=>value===undefined?"auto":themeArtwork[value]||value||"";
   function backgroundFor(doc) {
@@ -532,9 +543,7 @@
       add('notesTitle',1,158.5,25,128.5,10,20,'label:설교 노트');add('sermon',1,158.5,38,128.5,12.5,15,'sermon');
       add('outline',1,158.5,50,128.5,d==='youth'?135:85,12.5,'field:outline','outline');
       if(d==='youth'){
-        add('scriptureNote',1,158.5,50,128.5,20,12.5,'field:scriptureNote');
         add('reflection',1,158.5,135,128.5,50,12.5,'field:reflection');frames.at(-1).hidden=true;
-        add('worshipPoint',1,10,165,128.5,20,12.5,'field:worshipPoint');add('nextPrayer',1,10,152.5,128.5,7.5,10,'field:nextPrayer');
       }else{
         add('prayersTitle',1,158.5,150,85,10,20,'label:예배 위원');add('prayersMonth',1,248.5,150,38.5,10,10,'month:rosterMonth','text','right');add('prayers',1,158.5,163,128.5,22,12.5,'source:prayers','prayers');
       }
@@ -678,7 +687,7 @@
     }else{
       heading(1,'notesTitle','설교 노트',158.5,25);const g=group(1,'sermon');text(g,'sermon',sermonTitle(doc.source.sermon),158.5,38,78.5,15,'left',700,false,50);text(g,'sermon',Object.hasOwn(doc.fields,'sermonReference')?value('sermonReference'):doc.source.scripture,242,39,45,10,'right',500,false,50);
       if(department==='youth'){
-        let start=50;if(value('scriptureNote')){start+=text(group(1,'scriptureNote'),'scriptureNote',value('scriptureNote'),158.5,start,128.5,12.5,'left',500,false,75)+5;}
+        let start=50;
         const notes=doc.frames.find(f=>f.id==='outline'),reflection=doc.frames.find(f=>f.id==='reflection');
         outline(start,reflection?.hidden?Math.min(185,notes?notes.y+notes.h:185):135);
         if(!reflection?.hidden){heading(1,'reflectionTitle','받은 은혜',158.5,142.5);const r=group(1,'reflection');if(value('reflection'))text(r,'reflection',value('reflection'),158.5,155.5,128.5,12.5,'left',500,false,185);else lines(r,158.5,155.5,185);}
@@ -1133,6 +1142,7 @@
   const worshipLinkedFields=new Set(["news","welcome","notices","leader","announcer","sermonReference","outlineTitle","coverTitle"]);
   function linkedWorshipField(doc,key){return doc.source?.linkedWorship===true&&worshipLinkedFields.has(key);}
   function rawFieldValue(doc,key) {
+    if(key==="issue"&&doc.source?.automaticIssue&&!/^[1-9]\d*$/.test(clean(doc.fields?.issue)))return doc.source.automaticIssue;
     if(linkedWorshipField(doc,key))return key==="leader"?(doc.source.worshipLeader||doc.source.leader||"")
       :key==="sermonReference"?doc.source.scripture||""
       :["outlineTitle","coverTitle"].includes(key)?doc.source.sermon||"":doc.source[key]||"";
@@ -1436,11 +1446,7 @@
     const values={},settings={},frames=defaultFrames(value?.settings?.design),months={},inherited={common:{},months:{}};
     if(!isRecord(value))value={};
     for(const key of Object.keys(fields))if(typeof value.fields?.[key]==="string")values[key]=value.fields[key];
-    if(value.settings?.design==="youth-tov"&&Object.hasOwn(values,"scriptureNote")){
-      const note=values.scriptureNote,outline=values.outline||"";
-      values.outline=note&&outline&&note!==outline?note+"\n\n"+outline:note||outline;
-      delete values.scriptureNote;
-    }
+
     for(const key of ["eventsMonth","rosterMonth"])if(validMonth(value.settings?.[key]))settings[key]=value.settings[key];
     if(typeof value.settings?.theme==="string")settings.theme=value.settings.theme;
     settings.compactOrder=value.settings?.compactOrder!==false;
@@ -1608,7 +1614,7 @@
     if(validMonth(month)&&Object.hasOwn(doc.fields,"eventsText"))months[month]=doc.fields.eventsText;
     const inherited={common:Object.fromEntries(profileKeys.map(key=>[key,fieldValue(doc,key)])),months:clone(doc.inherited?.months||{})};
     if(validMonth(month)&&!doc.source?.monthlySchedule?.revision)inherited.months[month]=fieldValue(doc,"eventsText");
-    return {content:{templateKey:doc.settings.templateKey,templateRevision:doc.settings.templateRevision,templateBaseline:clone(doc.settings.templateBaseline||null),fields:clone(doc.fields),eventsMonth,rosterMonth,compactOrder:compactOrder!==false,archiveReference:doc.settings.archiveReference!==false,sourceSnapshot:captureSource(doc),months,inherited,reuse:{common:doc.settings.templateKey?{}:common,months}},
+    return {content:{templateKey:doc.settings.templateKey,templateRevision:doc.settings.templateRevision,templateBaseline:clone(doc.settings.templateBaseline||null),fields:{...clone(doc.fields),...(doc.source?.automaticIssue?{issue:fieldValue(doc,"issue")}:{})},eventsMonth,rosterMonth,compactOrder:compactOrder!==false,archiveReference:doc.settings.archiveReference!==false,sourceSnapshot:captureSource(doc),months,inherited,reuse:{common:doc.settings.templateKey?{}:common,months}},
       layout:{...(doc.settings.editorFields?{editorFields:clone(doc.settings.editorFields)}:{}),...(doc.settings.appearance?{appearance:clone(doc.settings.appearance)}:{}),lineHeight:doc.settings.lineHeight,itemGap:doc.settings.itemGap,orderPadding:doc.settings.orderPadding,background:backgroundKey(theme),frames:clone(doc.frames),outlineColumns:doc.settings.outlineColumns||doc.source?.outlineColumns||1,design:doc.settings.design&&doc.settings.design!=="auto"?doc.settings.design:inkLayout(doc.source?.date)?"ink":"panels"}};
   }
   function applyStored(doc,row) {
@@ -1624,7 +1630,7 @@
     const documents=options.documents||new Map(),disclosureState=new Map();
     let templateRow=null,templateError="",sourceRefreshError="",templateSession=null,templateDraft=null;
     const templateDrafts=new Map(),templateKey=()=>templateKeyFor(templateSession?.weekly||doc);
-    const on=(target,event,fn)=>target.addEventListener(event,fn,{signal});
+    const on=(target,event,fn,options={})=>target.addEventListener(event,fn,{...options,signal});
     host.innerHTML=`<section class="bulletin-workbench" aria-label="주보 편집">
       <header class="bulletin-toolbar">
       <select aria-label="주보 예배" data-bulletin-service>${options.services.map(s=>`<option value="${escape(s.id)}">${escape(s.label)}</option>`).join("")}</select>
@@ -1819,7 +1825,7 @@
       q(".bulletin-status").textContent=[text,`${templateSession?"공통 양식 편집":"이번 주 편집"} · ${doc?.saving?"저장 중…":doc?.dirty?"수정 중":doc?.revision?"저장됨":"저장 전"}`,templateSession?"":templateError,sourceRefreshError,doc?.backupUnavailable?"서버 초안 보관 실패":doc?.backupPending?"서버 초안 보관 중":""].filter(Boolean).join(" · ");
       q(".bulletin-status").hidden=!q(".bulletin-status").textContent;
       q(".bulletin-status").dataset.state=error||saveError||printError||doc?.backupUnavailable?"error":issues.size?"warning":loading||!assetLoaded?"loading":"saved";
-      q("[data-bulletin-print]").disabled=printing||loading||!assetLoaded||!!error||!doc?.source?.order.length||issues.size>0;
+      q("[data-bulletin-print]").disabled=printing||printSession||loading||!assetLoaded||!!error||!doc?.source?.order.length||issues.size>0;
       q("[data-bulletin-undo]").disabled=loading||!doc?.history.length;
       q("[data-bulletin-redo]").disabled=loading||!doc?.future.length;
       q("[data-bulletin-save]").disabled=loading||!!error||!!doc?.saving||!doc?.dbLoaded||(!doc?.dirty&&!!doc?.revision);
@@ -1867,7 +1873,7 @@
       if(!doc){p.replaceChildren();return;}
       if(mode==="content") {
         const child=doc.source?.department==="children",tov=["youth-tov","swiss-youth"].includes(doc.settings.design);
-        const field=key=>doc.settings.editorFields?.[key]?.visible===false?"":linkedWorshipField(doc,key)?`<div class="bulletin-connected" data-bulletin-linked="${key}"><span>${escape(fields[key]||key)} · 예배 연동</span><strong>${escape(fieldValue(doc,key)||"예배에서 미입력")}</strong></div>`:`<label ${["news","outline","notices","welcome"].includes(key)?'data-inline-bold-editor':''}><span class="bulletin-field-label">${escape(doc.settings.editorFields?.[key]?.label||(key==="leader"&&swissDesign(doc.settings.design)?"예배 인도자":tov&&key==="staff"?"섬김이 · 임원진":fields[key]))}</span>${["issue","church","website","memoryReference"].includes(key)?
+        const field=key=>key==="issue"?`<div class="bulletin-connected" data-bulletin-auto-issue><span>호수 · 자동 계수</span><strong>${escape(fieldValue(doc,key)||"—")}</strong></div>`:doc.settings.editorFields?.[key]?.visible===false?"":linkedWorshipField(doc,key)?`<div class="bulletin-connected" data-bulletin-linked="${key}"><span>${escape(fields[key]||key)} · 예배 연동</span><strong>${escape(fieldValue(doc,key)||"예배에서 미입력")}</strong></div>`:`<label ${["news","outline","notices","welcome"].includes(key)?'data-inline-bold-editor':''}><span class="bulletin-field-label">${escape(doc.settings.editorFields?.[key]?.label||(key==="leader"&&swissDesign(doc.settings.design)?"예배 인도자":tov&&key==="staff"?"섬김이 · 임원진":fields[key]))}</span>${["issue","church","website","memoryReference"].includes(key)?
           `<input data-bulletin-field="${key}" value="${escape(fieldValue(doc,key))}" ${key==="issue"?'inputmode="numeric"':''}>`:
           `${["news","outline","notices","welcome"].includes(key)?'<button type="button" data-inline-bold-button aria-label="선택한 문구 굵게" title="굵게 (⌘B / Ctrl+B)"><b>B</b></button>':''}<textarea ${["news","outline","notices","welcome"].includes(key)?'data-inline-bold':''} data-bulletin-field="${key}" ${key==="news"?'data-announcement-numbered aria-describedby="bulletin-news-help"':''} rows="1">${escape(fieldValue(doc,key))}</textarea>`}${key==='leader'&&swissDesign(doc.settings.design)?`<small class="bulletin-input-help">찬양 인도자: ${escape(doc.source?.praiseLeader||'미입력')} · 운영 탭에서 연동</small>`:''}${key==="news"?'<small id="bulletin-news-help" class="bulletin-input-help">Enter 다음 번호 · Shift+Enter 이어 쓰기</small>':''}</label>`;
         const modern=swissDesign(doc.settings.design)||["editorial","simple"].includes(doc.settings.design);
@@ -1875,7 +1881,7 @@
           p.innerHTML=`<section class="bulletin-property-section"><h3>${escape(templateTitle(doc))} · 문구</h3><p class="bulletin-help">새 주보에 사용할 문구입니다.</p>${profileKeys.map(field).join("")}</section>`;
           fitInputs();return;
         }
-        p.innerHTML=`${!swissDesign(doc.settings.design)?'<button type="button" data-bulletin-use-swiss title="문구와 연결 자료를 유지하고 공통 그리드를 적용합니다.">공통 그리드 양식 적용</button>':""}${options.loadTemplate&&TEMPLATE_KEYS[doc.source?.department]?`<div class="bulletin-connected"><strong>${escape(templateTitle(doc))}</strong><small>예배 날짜에 맞춰 자동 적용</small></div>`:""}${doc.source?.department==="youth"&&!tov?'<button type="button" data-bulletin-use-tov title="작성한 내용은 유지하고 배치만 바꿉니다.">토브 양식 적용</button>':""}${!child&&doc.source?.department!=="youth"&&doc.settings.design!=="simple"?'<button type="button" data-bulletin-use-simple title="내용은 유지하고 배치만 바꿉니다.">새 청년부 양식 적용</button>':""}${modern?`<div class="bulletin-connected"><span>예배에서 연결됨</span><strong>${escape(doc.source?.sermon||"설교 제목 미입력")}</strong><small>${escape(doc.source?.scripture||"본문 미입력")}</small></div>`:""}<section class="bulletin-property-section" aria-label="이번 주 내용">${doc.source?.hasArchiveReference?`<label><input type="checkbox" data-bulletin-setting="archiveReference" ${doc.settings.archiveReference!==false?"checked":""}> 발행 원본의 담당·요점·위원표 사용</label>`:""}${(child?[...(["children-forest","swiss-children"].includes(doc.settings.design)?["coverTitle"]:[]),"news","memoryVerse","memoryReference","readingPlan","leader","issue"]:tov?["news","leader",...(swissDesign(doc.settings.design)?["scriptureNote"]:[]),"outline","nextPrayer","worshipPoint",...(!swissDesign(doc.settings.design)||!doc.frames.find(f=>f.id==="reflection")?.hidden?["reflection"]:[]),"issue"]:modern?["news","outline"]:["news","outline","leader","issue"]).map(field).join("")}<details class="bulletin-property-section" data-bulletin-section="weekly" ${window.MindexDisclosure?.attrs(["bulletin",doc.id,"weekly"])||""}><summary>담당·발행 정보</summary>${(child?["announcer"]:modern?["leader","issue","announcer","sermonReference","outlineTitle"]:["announcer","sermonReference","outlineTitle"]).map(field).join("")}</details></section>
+        p.innerHTML=`${!swissDesign(doc.settings.design)?'<button type="button" data-bulletin-use-swiss title="문구와 연결 자료를 유지하고 공통 그리드를 적용합니다.">공통 그리드 양식 적용</button>':""}${options.loadTemplate&&TEMPLATE_KEYS[doc.source?.department]?`<div class="bulletin-connected"><strong>${escape(templateTitle(doc))}</strong><small>예배 날짜에 맞춰 자동 적용</small></div>`:""}${doc.source?.department==="youth"&&!tov?'<button type="button" data-bulletin-use-tov title="작성한 내용은 유지하고 배치만 바꿉니다.">토브 양식 적용</button>':""}${modern?`<div class="bulletin-connected"><span>예배에서 연결됨</span><strong>${escape(doc.source?.sermon||"설교 제목 미입력")}</strong><small>${escape(doc.source?.scripture||"본문 미입력")}</small></div>`:""}<section class="bulletin-property-section" aria-label="이번 주 내용">${doc.source?.hasArchiveReference?`<label><input type="checkbox" data-bulletin-setting="archiveReference" ${doc.settings.archiveReference!==false?"checked":""}> 발행 원본의 담당·요점·위원표 사용</label>`:""}${(child?[...(["children-forest","swiss-children"].includes(doc.settings.design)?["coverTitle"]:[]),"news","memoryVerse","memoryReference","readingPlan","leader","issue"]:tov?["news","leader","outline",...(!swissDesign(doc.settings.design)||!doc.frames.find(f=>f.id==="reflection")?.hidden?["reflection"]:[]),"issue"]:modern?["news","outline"]:["news","outline","leader","issue"]).map(field).join("")}<details class="bulletin-property-section" data-bulletin-section="weekly" ${window.MindexDisclosure?.attrs(["bulletin",doc.id,"weekly"])||""}><summary>담당·발행 정보</summary>${(child?["announcer"]:modern?["leader","issue","announcer","sermonReference","outlineTitle"]:["announcer","sermonReference","outlineTitle"]).map(field).join("")}</details></section>
           ${modern?`<details class="bulletin-property-section" data-bulletin-section="greetings" ${window.MindexDisclosure?.attrs(["bulletin",doc.id,"greetings"])||""}><summary>환영 문구 · 정기 안내</summary><p class="bulletin-help">${doc.settings.templateKey?"이번 주에만 적용됩니다.":"새 주보에도 이어지는 문구입니다."}</p>${field("welcome")}${field("notices")}</details>`:""}
           <details class="bulletin-property-section" data-bulletin-section="monthly" ${window.MindexDisclosure?.attrs(["bulletin",doc.id,"monthly"])||""}><summary>이번 달 · ${child?"일정과 주제":"일정과 위원"}</summary>
           ${child?field("monthlyTheme"):""}${doc.source?.monthlySchedule&&options.saveMonthlySchedule
@@ -1910,7 +1916,7 @@
         if(swissDesign(doc.settings.design))p.querySelectorAll('[data-bulletin-design-color]:not([data-bulletin-design-color="accent"]),[data-bulletin-design-label],[data-bulletin-design-image="artwork"],[data-bulletin-design-image-reset="artwork"]').forEach(el=>{(el.closest('label')||el).hidden=true;});
         const key=doc.frames.find(f=>f.id===selected)?.binding?.split(":")[1];
         const selectedField=Object.hasOwn(fields,key)?key:"outline";
-        p.insertAdjacentHTML("beforeend",`<details class="bulletin-property-section" data-bulletin-section="editor-fields"><summary>입력칸 설정</summary><label>입력칸<select data-bulletin-editor-key>${Object.entries(fields).filter(([key])=>key!=="scriptureNote").map(([key,label])=>`<option value="${key}" ${key===selectedField?"selected":""}>${escape(label)}</option>`).join("")}</select></label><label>입력칸 이름<input data-bulletin-editor-label maxlength="80" value="${escape(doc.settings.editorFields?.[selectedField]?.label||fields[selectedField])}"></label><label><input type="checkbox" data-bulletin-editor-visible ${doc.settings.editorFields?.[selectedField]?.visible!==false?"checked":""}> 입력칸 표시</label></details>`);
+        p.insertAdjacentHTML("beforeend",`<details class="bulletin-property-section" data-bulletin-section="editor-fields"><summary>입력칸 설정</summary><label>입력칸<select data-bulletin-editor-key>${Object.entries(fields).map(([key,label])=>`<option value="${key}" ${key===selectedField?"selected":""}>${escape(label)}</option>`).join("")}</select></label><label>입력칸 이름<input data-bulletin-editor-label maxlength="80" value="${escape(doc.settings.editorFields?.[selectedField]?.label||fields[selectedField])}"></label><label><input type="checkbox" data-bulletin-editor-visible ${doc.settings.editorFields?.[selectedField]?.visible!==false?"checked":""}> 입력칸 표시</label></details>`);
 
       }
       p.dataset.documentId=doc.id;
@@ -2076,7 +2082,6 @@
       if(b.hasAttribute("data-bulletin-template-exit")){exitTemplate();return;}
       if(b.hasAttribute("data-bulletin-use-swiss")){remember();const logo=doc.settings.appearance?.assets?.logo;doc.settings.design="swiss-"+doc.source.department;doc.frames=defaultFrames(doc.settings.design);delete doc.settings.appearance;if(logo)doc.settings.appearance={assets:{logo}};persist();properties();void designImages();return;}
       if(b.hasAttribute("data-bulletin-use-tov")&&doc.source?.department==="youth"){remember();doc.settings.design="youth-tov";delete doc.settings.appearance;doc.frames=defaultFrames("youth-tov");persist();properties();void designImages();return;}
-      if(b.hasAttribute("data-bulletin-use-simple")){remember();doc.settings.design="simple";doc.frames=defaultFrames("simple");persist();properties();preview();void readyBackground(doc).then(()=>{assetLoaded=true;preview();});return;}
       if(b.hasAttribute("data-bulletin-reset-layout")){remember();doc.frames=defaultFrames(doc.settings.design);persist();properties();preview();return;}
       if(b.hasAttribute("data-bulletin-calendar-events")){
         remember();doc.months[doc.source.eventsMonth]=doc.source.calendarEvents||"";delete doc.fields.eventsText;
@@ -2125,7 +2130,6 @@
     on(root,"keydown",event=>{
       if(event.isComposing||event.keyCode===229)return;
       if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==="s"){event.preventDefault();event.stopPropagation();void save();return;}
-      if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==="p"){event.preventDefault();event.stopPropagation();void print();return;}
       if(event.target.matches("input,textarea,select"))return;
       if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==="z"){event.preventDefault();event.stopPropagation();history(event.shiftKey);return;}
       if(!event.target.closest(".bulletin-canvas")||loading||!doc?.dbLoaded||mode!=="layout"||!selected||!["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(event.key))return;
@@ -2134,7 +2138,22 @@
       if(event.key==="ArrowUp")setDimension(f,"y",f.y-step);if(event.key==="ArrowDown")setDimension(f,"y",f.y+step);
       persist();properties();preview();
     });
-    let printFrame,printSession=false,restorePrintTitle=()=>{};
+    let printFrame,printDocument,printScroll,printSession=false,restorePrintTitle=()=>{};
+    const safariPrint=()=>/Safari\//.test(navigator.userAgent)&&!/(?:Chrome|Chromium|CriOS|Edg|Whale)\//.test(navigator.userAgent);
+    on(window,"keydown",event=>{
+      if(event.defaultPrevented||event.isComposing||event.keyCode===229||event.altKey||event.shiftKey
+        ||!(event.ctrlKey||event.metaKey)||event.key.toLowerCase()!=="p"||!root.isConnected||!root.getClientRects().length)return;
+      event.preventDefault();
+      event.stopPropagation();
+      if(!event.repeat)void print();
+    },{capture:true});
+    function endPrintSession(){
+      printSession=false;
+      printDocument?.remove();
+      printDocument=null;
+      if(printScroll){window.scrollTo(printScroll);printScroll=null;}
+      restorePrintTitle();
+    }
     async function print(){
       if(q("[data-bulletin-print]").disabled)return;
       endDrag();
@@ -2144,37 +2163,56 @@
         await readyBackground(output);
         if(signal.aborted)return;
         const rendered=renderPages(output,"print",null);if(rendered.issues.size)throw new Error("내용이 편집 영역을 넘습니다. 크기나 간격을 조정해 주세요.");
-        restorePrintTitle();printFrame?.remove();printFrame=document.createElement("iframe");
+        endPrintSession();printFrame?.remove();printFrame=null;
         const issue=String(fieldValue(output,"issue")??"").trim();
         const printTitle=`${departmentName(output.source.department)} 주보 ${output.source.date}${issue?` (제${issue}호)`:""}`;
-        printFrame.title="주보 인쇄";printFrame.className="bulletin-print-frame";
         let fontCSS=[[500,"5Medium"],[700,"7Bold"],[800,"8ExtraBold"]].map(([w,n])=>`@font-face{font-family:MindexBulletin;font-weight:${w};src:url('${new URL(`vendor/fonts/freesentation/Freesentation-${n}.woff2`,document.baseURI)}')}`).join("")+`@font-face{font-family:MindexChildrenTheme;font-weight:400;src:url('${new URL("vendor/fonts/dnf-bitbit-v2/DNFBitBitv2.otf",document.baseURI)}')}`;
         const tov=output.settings.design==="youth-tov";
         if(tov)fontCSS+=`@font-face{font-family:Paperlogy;font-weight:800;src:url('${new URL(paperlogyPath,document.baseURI)}')}`;
-        const frame=printFrame;
-        const loaded=new Promise(resolve=>{
-          const abort=()=>resolve(false);
-          signal.addEventListener("abort",abort,{once:true});
-          frame.onload=()=>{signal.removeEventListener("abort",abort);resolve(true);};
-        });
-        printFrame.srcdoc=`<!doctype html><html lang="ko"><meta charset="utf-8"><title>${escape(printTitle)}</title><style>${fontCSS}@page{size:297mm 210mm;margin:0}body{margin:0}svg{display:block;width:297mm;height:210mm;break-after:page}svg:last-child{break-after:auto}*{print-color-adjust:exact;-webkit-print-color-adjust:exact}</style><body>${rendered.pages.map(p=>p.outerHTML).join("")}</body></html>`;
-        document.body.append(frame);if(!await loaded||signal.aborted)return;
-        await Promise.all([500,700,800].map(w=>frame.contentDocument.fonts.load(`${w} 12.5pt MindexBulletin`)));
-        await frame.contentDocument.fonts.load("400 15pt MindexChildrenTheme");
-        if(tov)await frame.contentDocument.fonts.load("800 35pt Paperlogy","검단우리교회 토브 청소년부");
-        await frame.contentDocument.fonts.ready;
-        if(signal.aborted||!frame.isConnected)return;
+        const pageCSS="@page{size:297mm 210mm;margin:0}";
+        const sheetCSS="display:block;width:297mm;height:210mm;break-after:page;print-color-adjust:exact;-webkit-print-color-adjust:exact";
+        let target,mounted;
+        if(safariPrint()){
+          // Safari prints the top-level A4 sheets independently of the offscreen frame's viewport.
+          mounted=printDocument=document.createElement("div");mounted.className="bulletin-print-document";
+          const style=document.createElement("style");
+          style.textContent=`${fontCSS}@media screen{.bulletin-print-document{display:none}}@media print{${pageCSS}
+            html:has(>body>.bulletin-print-document),body:has(>.bulletin-print-document){display:block!important;margin:0!important;padding:0!important;width:auto!important;min-width:0!important;height:auto!important;overflow:visible!important;background:white!important}
+            body:has(>.bulletin-print-document)>:not(.bulletin-print-document){display:none!important}
+            .bulletin-print-document>svg{${sheetCSS}}.bulletin-print-document>svg:last-child{break-after:auto}}`;
+          mounted.append(style,...rendered.pages);document.body.append(mounted);target=window;
+        }else{
+          const frame=mounted=printFrame=document.createElement("iframe");
+          frame.title="주보 인쇄";frame.className="bulletin-print-frame";
+          const loaded=new Promise(resolve=>{
+            const abort=()=>resolve(false);
+            signal.addEventListener("abort",abort,{once:true});
+            frame.onload=()=>{signal.removeEventListener("abort",abort);resolve(true);};
+          });
+          frame.srcdoc=`<!doctype html><html lang="ko"><meta charset="utf-8"><title>${escape(printTitle)}</title><style>${fontCSS}${pageCSS}body{margin:0}svg{${sheetCSS}}svg:last-child{break-after:auto}</style><body>${rendered.pages.map(p=>p.outerHTML).join("")}</body></html>`;
+          document.body.append(frame);if(!await loaded||signal.aborted)return;target=frame.contentWindow;
+        }
+        const fonts=target.document.fonts;
+        await Promise.all([500,700,800].map(w=>fonts.load(`${w} 12.5pt MindexBulletin`)));
+        await fonts.load("400 15pt MindexChildrenTheme");
+        if(tov)await fonts.load("800 35pt Paperlogy","검단우리교회 토브 청소년부");
+        await fonts.ready;
+        if(signal.aborted||!mounted.isConnected)return;
         const previousTitle=document.title;document.title=printTitle;
         restorePrintTitle=()=>{if(document.title===printTitle)document.title=previousTitle;restorePrintTitle=()=>{};};
         printSession=true;
-        frame.contentWindow.addEventListener("afterprint",()=>{printSession=false;restorePrintTitle();},{once:true});
-        frame.contentWindow.focus();frame.contentWindow.print();
-      }catch(e){printSession=false;restorePrintTitle();if(!signal.aborted)printError=e.message;}
+        target.addEventListener("afterprint",()=>{endPrintSession();if(!signal.aborted)status();},{once:true,signal});
+        if(target===window){
+          printScroll={left:window.scrollX,top:window.scrollY,behavior:"instant"};
+          window.scrollTo({left:0,top:0,behavior:"instant"});
+        }else target.focus();
+        target.print();
+      }catch(e){endPrintSession();if(!signal.aborted)printError=e.message;}
       finally{printing=false;if(!signal.aborted)status();}
     }
     const observer=new MutationObserver(()=>{if(!root.isConnected)destroy();});
     observer.observe(document.body,{childList:true,subtree:true});
-    function destroy(){endDrag();restorePrintTitle();serial++;controller.abort();observer.disconnect();previewResize.disconnect();inputResize.disconnect();printFrame?.remove();}
+    function destroy(){endDrag();endPrintSession();serial++;controller.abort();observer.disconnect();previewResize.disconnect();inputResize.disconnect();printFrame?.remove();}
 
     // Build the remote document off-screen; recheck every edit/interaction guard before adoption.
     let remoteBusy=false,interactionRevision=0;
@@ -2352,5 +2390,5 @@
     }
     return {state: savedState, remember, load, select, renderStatus};
   }
-  window.MindexBulletin=Object.freeze({departmentName,supportsDepartment,createSavedList,mount,readLinkedSongs,readMonthlySchedule,writeMonthlySchedule,resolveSource,orderRowsForDisplay,reusableContent,fieldValue,defaultFrames,renderPages,readyAssets,TOKENS,wrap,profileForDate,monthlyView,storedValue,applyStored,normalizeSnapshot,applySourceSnapshot,templateValue,normalizeTemplate,applyTemplate,followTemplate,TEMPLATE_KEY,TEMPLATE_KEYS,templateKeyFor});
+  window.MindexBulletin=Object.freeze({automaticIssue,departmentName,supportsDepartment,createSavedList,mount,readLinkedSongs,readMonthlySchedule,writeMonthlySchedule,resolveSource,orderRowsForDisplay,reusableContent,fieldValue,defaultFrames,renderPages,readyAssets,TOKENS,wrap,profileForDate,monthlyView,storedValue,applyStored,normalizeSnapshot,applySourceSnapshot,templateValue,normalizeTemplate,applyTemplate,followTemplate,TEMPLATE_KEY,TEMPLATE_KEYS,templateKeyFor});
 })();

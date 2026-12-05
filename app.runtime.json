@@ -1,6 +1,6 @@
 {
   "generator": "terser@5.44.0",
-  "version": "20261205-monthly-bulletin-124",
+  "version": "20261205-bulletin-recovery-125",
   "options": {
     "compress": false,
     "mangle": {
@@ -14,10 +14,10 @@
       "comments": "@license|@preserve|^!"
     }
   },
-  "source_sha256": "c7cff3e2df7eb2ddb912198272c50beb9e5f3dc66ba355115d7c2242763fc0e7",
-  "runtime_sha256": "fc4eacf72b445e56ebb149e4f946c6c5ee4ecc926872c15d72b00ddb254d2db8",
-  "source_bytes": 1357583,
-  "runtime_bytes": 968438,
-  "source_gzip": 311786,
-  "runtime_gzip": 244240
+  "source_sha256": "0cc4cc46ad8cc7aa014e4747478664d0a13a0f4c6e5ccee20d5e824a2924d171",
+  "runtime_sha256": "1a8321e48a7ca22b1ffb87a2bd4415504c19a402c681d036536bdc72fa41487b",
+  "source_bytes": 1358504,
+  "runtime_bytes": 969202,
+  "source_gzip": 312022,
+  "runtime_gzip": 244417
 }

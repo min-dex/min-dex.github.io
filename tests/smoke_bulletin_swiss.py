@@ -133,11 +133,12 @@ try:
 
    assert page.evaluate("JSON.stringify(MindexBulletin.storedValue(documents.get('youth')).content)===preserved")
    assert page.evaluate("documents.get('youth').settings.appearance.assets.logo==='assets/bulletin/ria-mark.webp'")
-   page.locator('[data-bulletin-field=scriptureNote]').fill('연결 본문에 대한 노트')
+   assert page.locator('[data-bulletin-field=scriptureNote], [data-bulletin-field=nextPrayer], [data-bulletin-field=worshipPoint]').count()==0
+   page.locator('[data-bulletin-field=outline]').fill('연결 본문에 대한 노트')
    page.locator('[data-bulletin-save]').click()
    page.wait_for_function('saved.length===1')
    page.evaluate('editor.reload()')
-   page.wait_for_function("documents.get('youth').revision===4&&document.querySelector('[data-bulletin-field=scriptureNote]')?.value==='연결 본문에 대한 노트'")
+   page.wait_for_function("documents.get('youth').revision===4&&document.querySelector('[data-bulletin-field=outline]')?.value==='연결 본문에 대한 노트'")
    assert page.evaluate("documents.get('youth').fields.welcome===''&&documents.get('youth').fields.reflection===''&&documents.get('youth').months['2026-11']==='직접 쓴 월 일정'")
    # Live linked projections refresh independently of authored fields/revisions.
    page.evaluate("document.activeElement.blur()")
@@ -151,10 +152,10 @@ try:
    assert page.evaluate("editor.refreshSourceRemote()") is True
    page.evaluate("window.holdSource=true;window.pendingSource=editor.refreshSourceRemote();void 0")
    page.wait_for_function("typeof releaseSource==='function'")
-   page.locator('[data-bulletin-field=scriptureNote]').fill('조회 중 새 입력')
+   page.locator('[data-bulletin-field=outline]').fill('조회 중 새 입력')
    page.evaluate("window.holdSource=false;releaseSource()")
    assert page.evaluate("pendingSource") is True
-   assert page.evaluate("documents.get('youth').fields.scriptureNote==='조회 중 새 입력'")
+   assert page.evaluate("documents.get('youth').fields.outline==='조회 중 새 입력'")
    page.evaluate("documents.get('youth').dirty=false;document.activeElement.blur();window.rejectSource=true")
    assert page.evaluate("editor.refreshSourceRemote()") is False
    assert '연동 자료 갱신 실패' in page.locator('.bulletin-status').inner_text()
@@ -162,10 +163,12 @@ try:
    assert page.evaluate("editor.refreshSourceRemote()") is True
    # Old evidence remains stored but cannot mask current linked source values.
    assert page.evaluate("""()=>{const d=documents.get('youth'),stored=MindexBulletin.storedValue(d);const fresh={...d.source,sermon:'최신 원본'};return MindexBulletin.applySourceSnapshot(fresh,stored.content.sourceSnapshot).sermon==='최신 원본'}""")
-   page.evaluate("""()=>{window.printCalls=0;const descriptor=Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype,'contentWindow');Object.defineProperty(HTMLIFrameElement.prototype,'contentWindow',{get(){const w=descriptor.get.call(this);if(w)w.print=()=>{printCalls++;w.dispatchEvent(new w.Event('afterprint'))};return w}})}""")
+   page.evaluate("""()=>{window.printCalls=0;
+    window.print=()=>{window.printSheet=document.querySelector('.bulletin-print-document');printCalls++;window.dispatchEvent(new Event('afterprint'))};
+    const descriptor=Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype,'contentWindow');Object.defineProperty(HTMLIFrameElement.prototype,'contentWindow',{get(){const w=descriptor.get.call(this);if(w)w.print=()=>{printCalls++;w.dispatchEvent(new w.Event('afterprint'))};return w}})}""")
    page.locator('[data-bulletin-print]').click()
    page.wait_for_function('printCalls===1')
-   assert page.evaluate("document.querySelector('iframe').contentDocument.querySelectorAll('[data-bulletin-design=swiss-youth]').length===2")
+   assert page.evaluate("(window.printSheet||document.querySelector('iframe').contentDocument).querySelectorAll('[data-bulletin-design=swiss-youth]').length===2")
    page.evaluate(r'''()=>{
     const B=MindexBulletin;
     for(const department of ['young-adult','children','youth']){
@@ -175,6 +178,21 @@ try:
      for(const other of ['young-adult','children','youth'].filter(x=>x!==department)){let rejected=false;try{B.normalizeTemplate({...row,layout:{...row.layout,design:'swiss-'+other}})}catch{rejected=true}if(!rejected)throw Error('Cross-department layout accepted');}
     }
    }''')
+   page.evaluate('editor.destroy()')
+   page.evaluate("""()=>{const B=MindexBulletin,original=structuredClone(samples['young-adult']);
+    original.fields.news='청년부 작성 문구';
+    window.youngAdultDrafts=new Map();
+    editor=B.mount(document.querySelector('#host'),{serviceId:original.source.id,scope:'young-adult-layout',
+      documents:youngAdultDrafts,services:[{id:original.source.id,label:'청년부'}],
+      loadSource:async()=>original.source,loadDraft:async()=>({revision:3,...B.storedValue(original)})});
+   }""")
+   page.wait_for_function("[...youngAdultDrafts.values()][0]?.dbLoaded&&document.querySelector('.bulletin-canvas svg')")
+   assert page.get_by_role('button',name='새 청년부 양식 적용',exact=True).count()==0
+   page.locator('[data-bulletin-mode=layout]').click()
+   page.locator('[data-bulletin-setting=design]').select_option('simple')
+   assert page.evaluate("""()=>{const [draft]=youngAdultDrafts.values();
+     return draft.settings.design==='simple'&&draft.revision===3&&draft.fields.news==='청년부 작성 문구';
+   }""")
    page.evaluate('editor.destroy()')
    out=Path('output/bulletin-swiss');out.mkdir(parents=True,exist_ok=True)
    (out/(engine+'-results.json')).write_text(json.dumps(results,ensure_ascii=False,indent=2))

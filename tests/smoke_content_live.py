@@ -78,11 +78,11 @@ try:
    b.wait_for_timeout(2200);assert b.evaluate("docMap.values().next().value.revision===2")
    b.evaluate("docMap.values().next().value.dirty=false;document.activeElement.blur()");b.wait_for_function("docMap.values().next().value.revision===3")
    # Stub only the native print call; exercise the real print preparation and afterprint lock.
-   b.evaluate("document.addEventListener('load',e=>{if(e.target instanceof HTMLIFrameElement)e.target.contentWindow.print=()=>{window.printCalled=true}},{capture:true});void 0")
+   b.evaluate("window.print=()=>{window.printCalled=true};document.addEventListener('load',e=>{if(e.target instanceof HTMLIFrameElement)e.target.contentWindow.print=window.print},{capture:true});void 0")
    b.click('[data-bulletin-print]');b.wait_for_function('window.printCalled===true')
    b.evaluate("row.revision=4;row.content.fields.news='After print'");signal('bulletin','bulletin')
    b.wait_for_timeout(2200);assert b.evaluate("docMap.values().next().value.revision===3")
-   b.evaluate("document.querySelector('.bulletin-print-frame').contentWindow.dispatchEvent(new Event('afterprint'))")
+   b.evaluate("(document.querySelector('.bulletin-print-frame')?.contentWindow||window).dispatchEvent(new Event('afterprint'))")
    b.wait_for_function("docMap.values().next().value.revision===4")
    # Template changes refresh only the template editor, keeping the saved weekly document intact.
    b.evaluate("()=>{workbench.destroy();source.department='young-adult';source.date='2026-11-01';const B=MindexBulletin;window.templateRow={template_key:B.TEMPLATE_KEY,...B.templateValue({...docMap.values().next().value,source}),revision:1};templateRow.common.welcome='Original common';workbench=host.bulletinController=B.mount(host,{documents:docMap,serviceId:'bulletin',scope:'fixture',services:[{id:'bulletin',label:'Bulletin'}],remoteBlocked:()=>departmentRefreshBlocked(),loadDraft:async()=>row,loadSource:async()=>structuredClone(source),loadTemplate:async()=>structuredClone(templateRow),saveTemplate:async()=>{throw Error('Unexpected template write')}})}")

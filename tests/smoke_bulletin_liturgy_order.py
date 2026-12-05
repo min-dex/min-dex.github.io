@@ -66,6 +66,7 @@ try:
    # Exercise the real print entry point, without opening an OS print dialog.
    page.evaluate("""()=>{
     const create=document.createElement.bind(document);window.printCalls=[];
+    window.print=()=>{printCalls.push({parent:document.title,frame:document.title});if(window.failPrint)throw Error('fixture print failed');};
     document.createElement=(tag,...args)=>{const el=create(tag,...args);if(tag==='iframe')el.addEventListener('load',()=>{
      el.contentWindow.print=()=>{printCalls.push({parent:document.title,frame:el.contentDocument.title});if(window.failPrint)throw Error('fixture print failed');};
     });return el;};
@@ -87,7 +88,7 @@ try:
      raise
     expected=f'{label} 주보 2026-11-22'+(f' (제{issue}호)' if issue else '')
     assert page.evaluate('printCalls.at(-1)')=={'parent':expected,'frame':expected}
-    page.evaluate("document.querySelector('.bulletin-print-frame').contentWindow.dispatchEvent(new Event('afterprint'))")
+    page.evaluate("(document.querySelector('.bulletin-print-frame')?.contentWindow||window).dispatchEvent(new Event('afterprint'))")
     assert page.title()=='Mindex'
    # An exception or leaving the editor also restores the app title.
    page.evaluate('window.failPrint=true')

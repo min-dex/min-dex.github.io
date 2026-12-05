@@ -104,6 +104,37 @@
   return !writers.has(id)&&!queued.has(id)&&!failures.has(id)&&!store.pendingKeys().includes(key)
    &&!refreshing.has(name)&&store.getItem(key)===null;
  }
+ // Recovery copies are not editable canonical documents. Keep both confirmed
+ // sides before moving the latest pointer; drafts and atomic journals still require review.
+ async function preserveRecoveryConflict(store,key,captured){
+  const history=key==='mindex.worshipRecoverySnapshots.v1';
+  if(!history&&!/^mindex\.worshipRecoverySnapshot\.latest\.v1\./.test(key)
+    &&!/^mindex\.presenter\.recovery(?:\.navigation)?$/.test(key))return false;
+  if(!store.conflictKeys().includes(key))return false;
+  const review=await store.reviewConflict(key);
+  if(review.local===null||review.current===null)return false;
+  let next=review.local,archiveValues=[review.current,review.local];
+  const encoder=new TextEncoder();
+  if(history){
+   let left,right;try{left=JSON.parse(review.current);right=JSON.parse(review.local)}catch{return false}
+   if(!Array.isArray(left)||!Array.isArray(right)||[...left,...right].some(row=>!row?.serviceId))return false;
+   const unique=new Map([...left,...right].map(row=>[JSON.stringify(row),row]));
+   archiveValues=[...unique.keys()];
+   const recent=[...unique.values()].sort((a,b)=>String(a.capturedAt||'').localeCompare(String(b.capturedAt||''))).slice(-12);
+   while(recent.length>1&&encoder.encode(JSON.stringify(recent)).byteLength>4194304)recent.shift();
+   next=JSON.stringify(recent);
+  }
+  for(const value of new Set(archiveValues)){
+   if(connection!==captured)throw Error('SERVER_STORAGE_PROJECT_CHANGED');
+   const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',encoder.encode(value))),b=>b.toString(16).padStart(2,'0')).join('');
+   // Store original bytes, not a quoted envelope that can exceed the 4 MiB limit.
+   // A stable content key also reuses snapshots across retries/history merges.
+   await setItem('local','mindex.state.recovery.v1:auto:'+key+':'+digest,value);
+  }
+  if(connection!==captured)throw Error('SERVER_STORAGE_PROJECT_CHANGED');
+  await store.resolveConflict(review,'local',next);
+  return true;
+ }
  function setItem(scope,key,value){
   if(transient(key)){value===null?ephemeral.delete(key):ephemeral.set(key,String(value));return Promise.resolve(true);}
   if(!ready)return Promise.reject(Error('SERVER_STORAGE_NOT_READY'));
@@ -112,8 +143,12 @@
   const previous=writers.get(id)||Promise.resolve();
   const task=previous.catch(()=>{}).then(async()=>{
    if(connection!==captured)throw Error('SERVER_STORAGE_PROJECT_CHANGED');
-   if(store.pendingKeys().includes(key))await store.retry(key);
-   await store.setItem(key,typeof value==='function'?value(store.getItem(key)):value);failures.delete(id);
+   if(store.pendingKeys().includes(key)){
+    try{await store.retry(key)}catch(error){if(!await preserveRecoveryConflict(store,key,captured))throw error;}
+   }
+   try{await store.setItem(key,typeof value==='function'?value(store.getItem(key)):value)}
+   catch(error){if(!await preserveRecoveryConflict(store,key,captured))throw error;}
+   failures.delete(id);
    announce(namespace(scope,key));
    return true;
   }).catch(error=>{failures.set(id,error);throw error}).finally(()=>{
@@ -161,14 +196,17 @@
   return retrying;
  }
  async function retryPending(automatic){
+  const captured=connection;
   if(!ready)throw Error('SERVER_STORAGE_NOT_READY');
   if(flushing)await flushing;
   await Promise.allSettled([...writers.values()]);
+  if(connection!==captured)throw Error('SERVER_STORAGE_PROJECT_CHANGED');
   const allowed=automatic?recoverableIds():null,failed=new Set();
   for(const [name,store] of Object.entries(stores))for(const key of store.pendingKeys()){
    const id=name+':'+key;
    if(allowed&&!allowed.has(id))continue;
-   try{await store.retry(key);failures.delete(id);announce(name)}catch(error){failures.set(id,error);failed.add(id)}
+   if(!store.pendingKeys().includes(key))continue;
+   try{try{await store.retry(key)}catch(error){if(!await preserveRecoveryConflict(store,key,captured))throw error;}failures.delete(id);announce(name)}catch(error){failures.set(id,error);failed.add(id)}
   }
   // Do not replay a timed-out journal twice in one retry pass.
   const dispatch=new Set([...queued.keys()].filter(id=>(!allowed||allowed.has(id))&&!failed.has(id)));

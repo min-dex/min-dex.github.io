@@ -12,7 +12,7 @@ const {webcrypto}=require('node:crypto');
  };
  const localStorage=storage(),sessionStorage=storage(),nodes=new Map(),events=new Map(),timers=new Map();let clock=0;
  const window={addEventListener:(name,fn)=>events.set(name,fn)};
- const sandbox={window,localStorage,sessionStorage,crypto:webcrypto,Uint8Array,console,Event,stateFactory:createServerState,migrationModule,
+ const sandbox={window,localStorage,sessionStorage,crypto:webcrypto,Uint8Array,TextEncoder,console,Event,stateFactory:createServerState,migrationModule,
   document:{getElementById:id=>nodes.get(id),createElement:()=>({setAttribute(){},append(){}}),body:{append:node=>nodes.set(node.id,node)}},
   setTimeout:(fn,delay)=>{fn.delay=delay;timers.set(++clock,fn);return clock},clearTimeout:id=>timers.delete(id)};
  const source=fs.readFileSync(new URL('../mindex.server-storage.js',`file://${__filename}`),'utf8')
@@ -20,17 +20,19 @@ const {webcrypto}=require('node:crypto');
   .replace(/await import\(`\.\/mindex\.legacy-state\.mjs\?v=\$\{[^\n]+\}`\)/,'migrationModule');
  vm.runInNewContext(source,sandbox);
  const bridge=window.MINDEX_SERVER_STORAGE,db=new Map(),writes=[];
- let release,block=false,fail=false,lose=false;const faults=new Map();
+ let release,block=false,fail=false,lose=false,failArchive=false;const faults=new Map();
  db.set('shared:mindex.ui.presenterThumbScale',{key:'mindex.ui.presenterThumbScale',value:'2',revision:'1',requestId:'old-shared-scale'});
  const client={rpc:async(name,args)=>{
   const scope=args.p_scope;
   if(name==='mindex_state_read_v1')return {data:[...db].filter(([k])=>k.startsWith(scope+':')).map(([,v])=>v)};
   writes.push({...args});if(block){block=false;await new Promise(resolve=>release=resolve)}
   if(fail)throw Error('offline');
+  if(failArchive&&args.p_key.startsWith('mindex.state.recovery.v1:'))throw Error('offline archive');
   if(faults.has(args.p_key))return {error:faults.get(args.p_key)};
+  if(args.p_value!==null&&Buffer.byteLength(args.p_value)>4194304)return {error:Error('INVALID_STATE_VALUE')};
   const id=scope+':'+args.p_key,old=db.get(id);
   if(old?.requestId===args.p_request_id)return {data:old};
-  if((old?.revision||'0')!==args.p_revision)throw Error('STATE_REVISION_CONFLICT');
+  if((old?.revision||'0')!==args.p_revision)return {error:Error('STATE_REVISION_CONFLICT')};
   const row={key:args.p_key,value:args.p_value,revision:String(BigInt(args.p_revision)+1n),requestId:args.p_request_id};
   db.set(id,row);if(lose){lose=false;throw Error('statement timeout after response lost')}return {data:row};
  }};
@@ -49,6 +51,68 @@ const {webcrypto}=require('node:crypto');
  await assert.rejects(bridge.initialize({},'another-project'),/UNSAVED_CHANGES/);
  release();await Promise.all([first,second]);assert.equal(bridge.getItem('local','mindex.music.fadeStop'),'light');
  assert.equal(db.get('shared:mindex.music.fadeStop').revision,'2');assert.equal(bridge.pending,false);
+ const snapshotKey='mindex.worshipRecoverySnapshot.latest.v1.concurrent';
+ await bridge.setItem('local',snapshotKey,JSON.stringify({serviceId:'concurrent',capturedAt:'1'}));
+ const other=createServerState({rpc:client.rpc,token:'fixture',scope:'device'});await other.load();
+ const remoteSnapshot=JSON.stringify({serviceId:'concurrent',capturedAt:'2',content:'other window'});
+ const localSnapshot=JSON.stringify({serviceId:'concurrent',capturedAt:'3',content:'this window'});
+ await other.setItem(snapshotKey,remoteSnapshot);
+ await bridge.setItem('local',snapshotKey,localSnapshot);
+ assert.equal(db.get('device:'+snapshotKey).value,localSnapshot);
+ const archives=[...db.values()].filter(row=>row.key.startsWith('mindex.state.recovery.v1:auto:'));
+ assert.ok(archives.some(row=>row.key.includes(snapshotKey+':')&&row.value===remoteSnapshot));
+ assert.ok(archives.some(row=>row.key.includes(snapshotKey+':')&&row.value===localSnapshot));
+ assert.equal(bridge.pending,false,'Confirmed recovery archive must settle warning');
+ const historyKey='mindex.worshipRecoverySnapshots.v1';
+ await bridge.setItem('local',historyKey,'[]');await other.load();
+ await other.setItem(historyKey,JSON.stringify([{serviceId:'a',capturedAt:'1'}]));
+ await bridge.updateItem('local',historyKey,current=>JSON.stringify([...JSON.parse(current),{serviceId:'b',capturedAt:'2'}]));
+ assert.deepEqual(JSON.parse(db.get('device:'+historyKey).value).map(row=>row.serviceId),['a','b']);
+ await other.load();await other.setItem(snapshotKey,'remote after merge');
+ failArchive=true;
+ await assert.rejects(bridge.setItem('local',snapshotKey,'local after merge'),/offline archive/);
+ assert.equal(db.get('device:'+snapshotKey).value,'remote after merge','Archive failure cannot overwrite remote recovery');
+ failArchive=false;await bridge.retry();
+ assert.equal(db.get('device:'+snapshotKey).value,'local after merge');
+ assert.equal(bridge.pending,false,'Failed archive must replay rather than leave an orphan pending key');
+
+ // Identical competing snapshots reuse their immutable archives.
+ await other.load();await other.setItem(snapshotKey,remoteSnapshot);
+ await bridge.setItem('local',snapshotKey,localSnapshot);
+ const archiveCount=[...db.keys()].filter(key=>key.includes('mindex.state.recovery.v1:auto:')).length;
+ await other.load();await other.setItem(snapshotKey,remoteSnapshot);
+ await bridge.setItem('local',snapshotKey,localSnapshot);
+ assert.equal([...db.keys()].filter(key=>key.includes('mindex.state.recovery.v1:auto:')).length,archiveCount);
+ // Quoted originals below the server limit must not double in size when archived.
+ const largeKey='mindex.worshipRecoverySnapshot.latest.v1.large';
+ const largeRemote='"'.repeat(3*1024*1024),largeLocal='\\'.repeat(3*1024*1024);
+ await bridge.setItem('local',largeKey,'base');await other.load();await other.setItem(largeKey,largeRemote);
+ await bridge.setItem('local',largeKey,largeLocal);
+ assert.equal(db.get('device:'+largeKey).value,largeLocal);
+ assert.deepEqual([...db.values()].filter(r=>r.key.startsWith('mindex.state.recovery.v1:auto:'+largeKey+':')).map(r=>Buffer.byteLength(r.value)),[3*1024*1024,3*1024*1024]);
+ assert.equal(bridge.pending,false);
+ // Merge limits count UTF-8 bytes; individual archives retain trimmed history.
+ const historyRows=Array.from({length:6},(_,i)=>({serviceId:'history-'+i,capturedAt:String(i),text:'가'.repeat(300000)}));
+ const leftHistory=JSON.stringify(historyRows.slice(0,3)),rightHistory=JSON.stringify(historyRows.slice(3));
+ await other.load();await other.setItem(historyKey,leftHistory);
+ await bridge.setItem('local',historyKey,rightHistory);
+ assert.ok(Buffer.byteLength(db.get('device:'+historyKey).value)<=4194304);
+ assert.deepEqual(JSON.parse(db.get('device:'+historyKey).value).map(r=>r.serviceId),['history-2','history-3','history-4','history-5']);
+ for(const row of historyRows)assert.ok([...db.values()].some(r=>r.key.startsWith('mindex.state.recovery.v1:auto:'+historyKey+':')&&r.value===JSON.stringify(row)));
+ const historyArchiveCount=[...db.keys()].filter(key=>key.includes('mindex.state.recovery.v1:auto:'+historyKey+':')).length;
+ await other.load();await other.setItem(historyKey,leftHistory);
+ await bridge.setItem('local',historyKey,rightHistory);
+ assert.equal([...db.keys()].filter(key=>key.includes('mindex.state.recovery.v1:auto:'+historyKey+':')).length,historyArchiveCount);
+ for(const key of ['mindex.editor.draft.v1:service:conflict','mindex.atomic.pending.v1:conflict']){
+  await bridge.setItem('local',key,'base');await other.load();await other.setItem(key,'other edit');
+  const count=[...db.keys()].filter(key=>key.startsWith('device:mindex.state.recovery.v1:')).length;
+  await assert.rejects(bridge.setItem('local',key,'local edit'),/STATE_REVISION_CONFLICT/);
+  assert.equal(db.get('device:'+key).value,'other edit');
+  assert.equal([...db.keys()].filter(key=>key.startsWith('device:mindex.state.recovery.v1:')).length,count,'Canonical draft/journal conflicts cannot use automatic recovery reconciliation');
+  await other.setItem(key,'local edit');await bridge.retry();
+ }
+ console.log('PASS simultaneous recovery snapshots archive both sides and merge history without editor overwrite');
+
  // Edit while a flush is in flight: a later timer must dispatch the new value.
  timers.clear();block=true;bridge.queue('session','mindex.ui.module','praise');
  const flush=bridge.flush();await new Promise(setImmediate);

@@ -182,6 +182,7 @@ SMOKES = (
     "smoke_calendar_load_retry.py",
     "smoke_bulletin_input_e2e.py",
     "smoke_bulletin_print_reference.py",
+    "smoke_bulletin_shell_print.py",
     "smoke_bulletin_forest.py",
     "smoke_bulletin_tov.py",
     "smoke_bulletin_swiss.py",
