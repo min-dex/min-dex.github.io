@@ -1,6 +1,6 @@
 {
   "generator": "terser@5.44.0",
-  "version": "20261202-sermon-display-123",
+  "version": "20261205-monthly-bulletin-124",
   "options": {
     "compress": false,
     "mangle": {
