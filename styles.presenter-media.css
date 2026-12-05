@@ -200,16 +200,21 @@
 @container (width < 630px) {
   html[data-thumb-level="2"] .svc-board-grid .svc-slide-thumb-wrap { max-width: 400px; }
 }
-.svc-offering-video-search { display: grid; min-width: 0; gap: 5px; }
-.svc-offering-video-search > div,
-.svc-offering-video-search label { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.svc-offering-video-search label { flex: 1; white-space: nowrap; }
-.svc-offering-video-search input { width: 100%; min-width: 0; }
+.svc-offering-video-fields { display: flex; flex-wrap: wrap; gap: 10px 16px; width: 100%; }
+.svc-offering-video-fields > * { flex: 1 1 220px; min-width: 0; align-self: start; }
+.svc-offering-video-fields label, .svc-offering-video-search { display: grid; gap: 5px; min-width: 0; }
+.svc-offering-video-fields label > span { color: var(--ink-3); font-size: var(--ui-label-size); font-weight: 600; }
+.svc-offering-video-fields .svc-presenter-input-control { width: 100%; height: 35px; }
+.svc-offering-video-search > div { display: flex; align-items: end; gap: 8px; min-width: 0; }
+.svc-offering-video-search > div label { flex: 1; }
+.svc-offering-video-search button[type="submit"] { flex: 0 0 auto; height: 35px; }
 .svc-offering-video-search p,
 .svc-offering-video-search ul { margin: 0; padding: 0; }
 .svc-offering-video-search ul { display: grid; gap: 3px; list-style: none; }
+.svc-offering-video-search ul[hidden] { display: none; }
 .svc-offering-video-search li button { display: flex; width: 100%; justify-content: space-between; gap: 8px; text-align: left; }
 .svc-offering-video-search li span { flex-shrink: 0; color: var(--ink-3); }
+.svc-board-subgroup-head:focus-visible { outline-offset: -2px; }
 
 /* Keep the native display menu with a readable closed label. */
 .svc-presenter-screen-select {

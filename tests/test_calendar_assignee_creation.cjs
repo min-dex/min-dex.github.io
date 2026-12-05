@@ -29,15 +29,20 @@ c.assert=assert;
  const decemberChild={id:'child-december',type_id:'children',date:'2026-12-06'};
  const decemberRows=await calendarAssigneeRowsForNewService(decemberChild);
  const decemberSermon=decemberRows.elements.find(e=>e.source_ref.slotKey==='sermon.title');
- assert.equal(decemberSermon.person,'박소영 전도사님','New children service uses the December sermon default');
- assert.equal(childRows.elements.find(e=>e.source_ref.slotKey==='sermon.title').person,'','Earlier service keeps its blank sermon default');
+ assert.equal(decemberSermon.person,'박소영 전도사님','New children service uses the sermon default');
+ assert.equal(childRows.elements.find(e=>e.source_ref.slotKey==='sermon.title').person,decemberSermon.person,'Creation does not depend on the date');
+ const storedBlankSermon={id:'blank-sermon',label:'설교',assignee:''};
+ for(const service of [decemberChild,{...decemberChild,date:'2026-09-13'}]){
+   assert.equal(serviceItemEditableAssigneeValue(storedBlankSermon,service),'','Reading an existing service must leave a blank sermon assignee blank');
+   assert.equal(buildWorshipServiceScaffold(service.id,service.type_id,{service}).elements.find(e=>e.source_ref.slotKey==='sermon.title').person,'','Projection must not backfill the creation default');
+ }
  const explicitSermon={id:'explicit-sermon',label:'설교',assignee:'회차별 설교 담당'};
  assert.equal(serviceItemEditableAssigneeValue(explicitSermon,decemberChild),'회차별 설교 담당');
  assert.equal(mergeTemplateProjectionItem({label:'설교',assignee:decemberSermon.person},explicitSermon).assignee,'회차별 설교 담당');
  assert.equal(defaultServiceSermonLeader('youth','2026-12-06'),'','Youth defaults stay independent');
  const originalChildPrayer=state.calendarData[0].children_prayer;state.calendarData[0].children_prayer='';
  const childBlank=await calendarAssigneeRowsForNewService({id:'child-blank',type_id:'children',date:'2026-09-13'});
- assert.equal(childBlank.elements.length,17);assert.ok(childBlank.elements.every(e=>!e.person),'Blank child roster must not borrow nursery names');
+ assert.equal(childBlank.elements.length,17);assert.ok(childBlank.elements.filter(e=>e.source_ref.slotKey!=='sermon.title').every(e=>!e.person),'Blank child roster must not borrow nursery names');
  state.calendarData[0].children_prayer=originalChildPrayer;
  SERVICE_ORDER_TEMPLATE_FALLBACKS.nursery=[...SERVICE_ORDER_TEMPLATE_FALLBACKS.nursery,publicWorshipPrayerStep()];
  SERVICE_ORDER_TEMPLATE_FALLBACKS.children=[...SERVICE_ORDER_TEMPLATE_FALLBACKS.children,publicWorshipPrayerStep()];
@@ -47,6 +52,7 @@ c.assert=assert;
  state.calendarData[0].young_adult_prayer='바뀐 교회력';
  for(const service of state.services){const rows=groupWorshipElements(stored.mindex_worship_sections,stored.mindex_worship_elements)[service.id];const prayer=rows.find(x=>x.label==='대표기도');const expected=service.type_id==='nursery'?'유치부 담당':service.type_id==='children'?'어린이 담당':service.type_id==='youth'?'청소년 담당':'청년 담당';assert.equal(prayer.assignee,expected);assert.equal(serviceItemEditableAssigneeValue(prayer,service),expected);assert.equal(serviceItemEditableAssigneeValue({...prayer,assignee:''},service),'','Explicit clear must not refill');}
  const child=state.services.find(s=>s.type_id==='children');
+ assert.equal(groupWorshipElements(stored.mindex_worship_sections,stored.mindex_worship_elements)[child.id].find(x=>x.label==='설교').assignee,'박소영 전도사님');
  const offering=groupWorshipElements(stored.mindex_worship_sections,stored.mindex_worship_elements)[child.id].find(x=>x.label==='봉헌기도');
  state.calendarData[0].children_prayer='바뀐 명단';
  assert.equal(serviceItemEditableAssigneeValue(offering,child),'어린이 담당');

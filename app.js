@@ -13756,7 +13756,6 @@ function sundayFirstMinisterDefaultsForService(serviceOrDate = null) {
 function serviceMinisterDefaults(typeId = "", serviceOrDate = null) {
   const appTypeId = worshipAppServiceTypeId(typeId);
   if (appTypeId === "sunday-first") return sundayFirstMinisterDefaultsForService(serviceOrDate);
-  if (appTypeId === "children" && serviceDateString(serviceOrDate) >= "2026-12-06") return { sermon: "박소영 전도사님" };
   return SERVICE_MINISTER_DEFAULTS[appTypeId] || {};
 }
 
@@ -13865,17 +13864,21 @@ async function copyPreviousDepartmentAnnouncements(service, scaffold) {
 
 async function calendarAssigneeRowsForNewService(service) {
   const scaffold = buildWorshipServiceScaffold(service.id, service.type_id, { service });
+  const isChildren = worshipAppServiceTypeId(service.type_id) === "children";
   applyChildrenOfferingCreationDefault(service, scaffold);
   const copiedAnnouncementElementIds = await copyPreviousDepartmentAnnouncements(service, scaffold);
   const elements = scaffold.elements.flatMap((element) => {
     const label = compactSearchValue(element.source_ref?.label || "");
     const person = label === "대표기도" || label === "기도"
       ? defaultServicePrayerLeader(service)
-      : label === "봉헌기도" && worshipAppServiceTypeId(service.type_id) === "children"
+        : label === "봉헌기도" && isChildren
         ? calendarAssigneeValueForService(service, ["children_prayer"])
         : label === "봉헌기도" && worshipAppServiceTypeId(service.type_id) === "youth"
           ? calendarAssigneeValueForService(service, ["youth_offering_prayer"]) : "";
-    if (!person && !copiedAnnouncementElementIds.has(element.id)) return worshipAppServiceTypeId(service.type_id) === "children" ? [element] : [];
+    if (isChildren && element.source_ref?.slotKey === "sermon.title" && !element.person) {
+      return [{ ...element, person: "박소영 전도사님" }];
+    }
+    if (!person && !copiedAnnouncementElementIds.has(element.id)) return isChildren ? [element] : [];
     return [{ ...element, person: cleanServiceAssignee(person),
       source_ref: { ...element.source_ref, placeholder: false } }];
   });
@@ -14038,8 +14041,7 @@ function buildWorshipServiceScaffold(serviceId, typeId, options = {}) {
         sort_order: elementIndex + 1,
         element_type: elementType,
         title: ready ? "" : (defaultSong ? "" : independentServiceContentTitle(elementLabel, elementStep.default_text || elementStep.title, elementStep.elementType || elementStep.element_type || elementType)),
-        person: cleanServiceAssignee(elementStep.person || elementStep.assignee
-          || (slotKey === "sermon.title" && worshipAppServiceTypeId(typeId) === "children" ? defaultServiceSermonLeader(typeId, service) : "")),
+        person: cleanServiceAssignee(elementStep.person || elementStep.assignee),
         body: "",
         scripture_reference: "",
         song_id: defaultSong?.song.id || null,
@@ -29424,8 +29426,7 @@ function renderPresenterServiceAssetInput(item, index, memo, options = {}) {
   const unknownKind = reference && asset.url && !detected && !asset.original;
   return `
     <div class="svc-reference-media-input${commonLayout ? ` svc-reference-media-input--asset svc-reference-media-input--${escapeAttr(kind)}` : ""}">
-      ${renderChildrenOfferingVideoPicker(item, memo, serviceId)}
-      ${renderChildrenOfferingVideoTitle(item, index, memo, serviceId)}
+      ${renderChildrenOfferingVideoFields(item, index, memo, serviceId)}
       ${kind === "video" ? renderPresenterInputVideoControls(asset, [serviceId,item.id||index]) : ""}
       ${reference ? renderPresenterMediaPlacementInput(item, serviceId) : ""}
       <div class="svc-reference-media-toolbar${commonLayout ? " svc-reference-media-toolbar--asset" : ""}">

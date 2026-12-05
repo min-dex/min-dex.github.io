@@ -775,8 +775,8 @@ Small visual polish that does not alter behavior does not need an entry.
 - 금요기도회 defaults to 김남영 목사 for sermon. It has no benediction element.
 - 청년부 예배 defaults to 김석범 목사 for sermon, offering prayer, and
   benediction.
-- 어린이부 설교 기본 담당자는 2026-12-06 예배부터 박소영 전도사님이다.
-  회차별로 입력한 설교 담당자를 우선한다.
+- 새 어린이부 예배의 설교 담당 기본값은 박소영 전도사님이다. 예배 날짜와
+  관계없이 생성 시에만 저장한다. 이미 등록된 예배의 담당자와 빈칸을 보존한다.
 - In the sending section, `축도` and `주기도문` are mutually exclusive in the
   presenter/order projection. If both legacy/persisted items exist, keep `축도`
   and drop `주기도문`.
@@ -5182,6 +5182,8 @@ file names.
 기본 제목으로 읽고, 직접 입력한 제목·본문과 영상 파일·재생 설정을 우선 보존한다.
 기존 예배는 재저장 없이 이 규칙을 사용한다. 봉헌 선택 버튼은 봉헌찬송·봉헌특송·
 봉헌영상이라는 엘리멘트 이름 그대로 표시한다.
+곡명 입력에는 송출과 주보에 쓰이는 값을 표시하고, 저장된 영상 검색은
+별도의 DB: 영상 칸으로 묶는다. 두 입력은 좁은 화면에서 세로로 배치한다.
 
 ## 화면 진입·탭 복귀 시 최신 조회 · 2026-10-28
 

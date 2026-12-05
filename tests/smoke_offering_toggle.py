@@ -166,6 +166,20 @@ def run(browser, url):
       }
     }""")
     search = page.get_by_role('searchbox', name='DB: 영상')
+    title = page.get_by_role('textbox', name='봉헌찬양 곡명')
+    fields = page.locator('.svc-offering-video-fields')
+    wide_styles = fields.evaluate("""node => {
+      const [title, search] = [...node.querySelectorAll('input')].map(input => input.getBoundingClientRect());
+      const action = node.querySelector('button').getBoundingClientRect();
+      return {first: title.left < search.left, level: Math.abs(title.top - search.top) < 1,
+              sameHeight: title.height === search.height && search.height === action.height};
+    }""")
+    assert wide_styles == {'first': True, 'level': True, 'sameHeight': True}, wide_styles
+    fields.evaluate("node => { node.style.maxWidth = '320px'; }")
+    narrow_title, narrow_search = title.bounding_box(), search.bounding_box()
+    assert narrow_search['y'] > narrow_title['y'] + narrow_title['height']
+    assert narrow_title['x'] == narrow_search['x']
+    fields.evaluate("node => { node.style.removeProperty('max-width'); }")
     search.fill('히즈쇼')
     search.press('Enter')
     expected = page.get_by_role('button', name='문들아 머리 들어라 2026-11-29')

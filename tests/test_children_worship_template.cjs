@@ -90,7 +90,7 @@ const items=groupWorshipElements(rows.sections,rows.elements)[service.id];
 const offeringVideo={id:'offering-media-fixture',label:'봉헌영상',service_id:service.id,_worshipSectionKey:'offering',_worshipSlotKey:'offering.media',
  memo:serializeServiceItemMemo({elementType:'video',inputMode:'asset',asset:{kind:'video',url:CHILDREN_OFFERING_VIDEO_URL,name:CHILDREN_OFFERING_VIDEO_NAME}})};
 const storedVideoMemo=offeringVideo.memo;
-assert.match(renderChildrenOfferingVideoTitle(offeringVideo,0,parseServiceItemMemo(storedVideoMemo),service.id),/봉헌찬양 곡명/);
+assert.match(renderChildrenOfferingVideoFields(offeringVideo,0,parseServiceItemMemo(storedVideoMemo),service.id),/봉헌찬양 곡명/);
 const originalSlides=withPresenterElementTrailingBlanks(buildPresenterSlidesForServiceItem(offeringVideo,service,0,{allowHydration:false}),service);
 assert.deepEqual(Array.from(originalSlides,s=>s.type),['title-content','video','blank']);
 assert.equal(originalSlides[0].title,CHILDREN_OFFERING_VIDEO_TITLE);
