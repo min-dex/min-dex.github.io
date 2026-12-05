@@ -114,6 +114,49 @@ def main():
                   }
                   return 'PASS';
                 }'''), 'controls, responsive columns, fixed gaps, persistence', flush=True)
+                page.evaluate("""() => {
+                  const host=document.createElement('div');
+                  host.id='live-preview-scale-fixture';
+                  host.style.width='330px';
+                  document.body.append(host);
+                  const service={id:'live-preview-scale',type_id:'sunday-afternoon'};
+                  const slides=['첫 슬라이드','다음 슬라이드'].map((text,index)=>({
+                    id:'live-preview-'+index,type:'lyrics',elementType:'praise',layout:'center-text',text,
+                  }));
+                  state.services.push(service);
+                  state.module='presenter';
+                  Object.assign(state.presenter,{serviceId:service.id,index:0,slides,outputWindow:{closed:false}});
+                  host.innerHTML=renderPresenterRightSidebar(service,slides,true,0);
+                  const root=host.firstElementChild;
+                  const frame=root.querySelector('.svc-presenter-live-preview');
+                  const canvas=frame.querySelector('.svc-slide-mini-canvas');
+                  observePresenterPreviewScaleFrames(host);
+                  patchPresenterControlsTop(root,service,slides,true,0);
+                  const scale=canvas.style.getPropertyValue('--presenter-preview-scale');
+                  const screen=root.querySelector('.svc-screen-management');
+                  const measure=applyPresenterPreviewScales;
+                  let geometryPasses=0;
+                  applyPresenterPreviewScales=(...args)=>{geometryPasses++;return measure(...args)};
+                  try {
+                    state.presenter.index=1;
+                    patchPresenterControlsTop(root,service,slides,true,1,true);
+                    if(!scale || geometryPasses!==0)throw Error('unchanged preview forced synchronous geometry');
+                    if(frame.querySelector('.svc-slide-mini-canvas')!==canvas || canvas.style.getPropertyValue('--presenter-preview-scale')!==scale
+                      || !canvas.textContent.includes('다음 슬라이드'))throw Error('same-frame preview did not update in place');
+                    if(root.querySelector('.svc-screen-management')!==screen || root.querySelector('[data-presenter-jump-input]').value!=='2')throw Error('screen controls or counter changed incorrectly');
+                  } finally {applyPresenterPreviewScales=measure;}
+                  window.initialSidebarPreviewScale=Number(scale);
+                  host.style.width='250px';
+                }""")
+                page.wait_for_function("""() => {
+                  const frame=document.querySelector('#live-preview-scale-fixture .svc-presenter-live-preview');
+                  const canvas=frame?.querySelector('.svc-slide-mini-canvas');
+                  const scale=Number(canvas?.style.getPropertyValue('--presenter-preview-scale'));
+                  const box=frame?.getBoundingClientRect();
+                  return scale>0 && scale<window.initialSidebarPreviewScale && box
+                    && Math.abs(1920*scale-box.width)<2 && Math.abs(1080*scale-box.height)<2;
+                }""", timeout=6000)
+                print(engine, 'PASS live preview updates in place and rescales when its frame changes', flush=True)
                 page.evaluate("setPresenterThumbLevel('0')")
                 # A fresh controller load restores it; the output window never applies it.
                 page.evaluate("MINDEX_SERVER_STORAGE.flush()")

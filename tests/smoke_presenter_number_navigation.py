@@ -22,7 +22,7 @@ def main():
                   if(typeof preparePresenterNavigation==='function')preparePresenterNavigation=()=>{};
                   syncSelectedServiceItemToPresenterSlide=()=>{};syncServiceMusicWithPresenterContext=()=>{};
                   publishPresenterState=()=>{};renderPresenterControlState=()=>{};
-                  scrollPresenterOutlineToActive=()=>{};scrollPresenterBoardToIndexStable=()=>{};scrollPresenterBoardToIndex=()=>{};
+                  scrollPresenterOutlineToActive=()=>{};scrollPresenterBoardToIndex=()=>{};
                   refs.rightSidebar.hidden=false;refs.rightSidebar.inert=false;document.body.classList.add('right-sidebar-open');
                   refs.rightSidebar.innerHTML=`<button id="next" data-presenter-action="next" data-service-id="fixture">다음</button>
                     <button id="thumb" class="svc-slide-thumb" data-presenter-index="1" data-service-id="fixture">슬라이드</button>

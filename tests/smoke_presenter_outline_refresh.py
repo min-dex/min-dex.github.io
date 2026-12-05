@@ -116,6 +116,86 @@ def main():
               } finally {presenterServiceHydrationPromises.delete(sid);}
             }""")
             print('PASS output preparation retains mounted worship order and controls; initial loading remains guarded')
+            page.evaluate("""async () => {
+              const service=state.services[0], id=service.id;
+              const items=getServiceOutlineItems(service).filter(item=>item.id);
+              const first=items[0];
+              const second=items.find(item=>item._worshipSectionId!==first._worshipSectionId);
+              if(!second)throw Error('two distinct sections required');
+              const slides=[first,first,first,second].map((item,index)=>({
+                id:'outline-slide-'+index,elementId:item.id,sectionId:item._worshipSectionId,
+                type:index===3?'title-assignee':'lyrics',elementType:index===3?'title_assignee':'praise',
+                layout:index===3?'lower-bar-text':'center-text',title:'Test '+index,text:'Test '+index,
+              }));
+              const presenter=state.presenter;
+              Object.assign(presenter,{serviceId:id,index:0,slides,safetyBlank:false,outputWindow:{closed:false,postMessage(){}}});
+              refs.songList.innerHTML=renderServiceCurrentSidebar(service,slides);
+              refs.detailPane.innerHTML=renderServicePresenterControls(service,slides,true,0);
+              presenter.sourceItems=state.serviceItems[id];
+              presenter.sourceSignature=presenterSlideBuildSourceSignature(id);
+              presenterSlideBuildCache.set(id,{signature:presenter.sourceSignature,slides});
+              syncSelectedServiceItemToPresenterSlide(id);
+              renderPresenterControlState(id);
+              document.activeElement?.blur();
+              const render=renderServiceCurrentSidebar;
+              const update=updatePresenterNavigationControls, publish=publishPresenterState;
+              const settles=()=>new Promise(resolve=>setTimeout(resolve,70));
+              let rebuilds=0, updates=0;
+              const sent=[];
+              renderServiceCurrentSidebar=(...args)=>{rebuilds++;return render(...args)};
+              updatePresenterNavigationControls=(...args)=>{updates++;return update(...args)};
+              publishPresenterState=(...args)=>{sent.push(presenter.index);return publish(...args)};
+              try {
+                runPresenterAction('next',id);
+                if(sent.join()!=='1'||updates!==0||!pendingPresenterNavigationControls)throw Error('navigation did not publish before controller layout');
+                await settles();
+                if(updates!==1)throw Error('queued controller did not refresh');
+                if(presenter.index!==1 || rebuilds!==0)throw Error('same-item navigation rebuilt the outline: '+rebuilds);
+                const rail=refs.songList.querySelector('.service-outline-list');
+                const button=rail.querySelector('.service-outline-row--section.active');
+                button?.focus();
+                if(!button || document.activeElement!==button)throw Error('outline focus fixture missing');
+                runPresenterAction('next',id);
+                await settles();
+                if(presenter.index!==2 || rebuilds!==1 || document.activeElement!==button)throw Error('focused outline refresh lost');
+                button.blur();
+                const selectedMarks=root=>[...root.querySelectorAll('.service-outline-group.selected,.service-outline-row--child.selected')]
+                  .map(node=>node.dataset.outlineItemIndexes||node.dataset.serviceOutlineItemId);
+                const checkSelection=()=>{
+                  const expected=document.createElement('template');
+                  expected.innerHTML=render(service,slides);
+                  if(JSON.stringify(selectedMarks(rail))!==JSON.stringify(selectedMarks(expected.content)))throw Error('selected marks differ from full render');
+                };
+                runPresenterAction('next',id);
+                await settles();
+                if(presenter.index!==3 || rebuilds!==1 || !rail.isConnected || !rail.contains(button))throw Error('item boundary redrew the outline');
+                if(![...rail.querySelectorAll('.service-outline-row.active')].some(row=>row.dataset.serviceOutlineItemId===second.id))throw Error('next item inactive');
+                if(!rail.querySelector('.service-outline-row.is-complete[data-service-outline-item-id="'+first.id+'"]'))throw Error('previous item not complete');
+                checkSelection();
+                runPresenterAction('prev',id);
+                await settles();
+                if(presenter.index!==2 || rebuilds!==1)throw Error('reverse boundary redrew the outline');
+                if(!button.classList.contains('active') || button.classList.contains('is-complete'))throw Error('previous item did not reactivate');
+                checkSelection();
+                const before=updates;
+                runPresenterAction('next',id);
+                runPresenterAction('prev',id);
+                if(presenter.index!==2 || sent.slice(-2).join()!=='3,2')throw Error('rapid moves not published in order');
+                await settles();
+                if(updates!==before+1)throw Error('superseded controller update ran');
+                runPresenterAction('next',id);
+                presenter.outputGeneration++;
+                await settles();
+                if(updates!==before+1)throw Error('stale output session updated the controller');
+              } finally {
+                cancelPresenterNavigationControls();
+                renderServiceCurrentSidebar=render;
+                updatePresenterNavigationControls=update;
+                publishPresenterState=publish;
+                presenter.outputWindow=null;
+              }
+            }""")
+            print('PASS output published before layout, controller updates coalesce, and focus/selection/progress are preserved')
             browser.close()
     finally:
         if server:

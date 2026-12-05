@@ -58,17 +58,65 @@ try:
               let sizeAudits=0;presenterPreviewScaleNeedsUpdate=()=>{sizeAudits++;return false};
               for(const index of [0,1,0]) {
                 state.presenter.index=index;
-                renderPresenterControlState(service.id,false,true);
+                renderPresenterControlState(service.id,true);
                 const thumb=findPresenterBoardThumbByIndex(root,service.id,index);
                 check(root.querySelectorAll('.svc-slide-thumb.active').length===1&&thumb.classList.contains('active')
                   &&thumb.getAttribute('aria-current')==='step','live navigation marks');
               }
               check(zero.getAttribute('aria-pressed')==='false'&&!root.querySelector('.svc-slide-thumb-wrap.selected'),'offline selection stuck');
-              state.presenter.safetyBlank=true;renderPresenterControlState(service.id,false,true);
+              state.presenter.safetyBlank=true;renderPresenterControlState(service.id,true);
               check(!root.querySelector('.svc-slide-thumb[aria-current],.svc-slide-thumb.active,.svc-board-section.active'),'blackout left active marks');
-              state.presenter.safetyBlank=false;renderPresenterControlState(service.id,false,true);
+              state.presenter.safetyBlank=false;renderPresenterControlState(service.id,true);
               check(zero.classList.contains('active')&&sizeAudits===0,'unchanged board rescaled or did not restore active mark');
-              return 'PASS '+(focused?'horizontal':'vertical')+' rapid scroll hydrates visible controller sections';
+              viewport.scrollLeft=0;viewport.scrollTop=0;
+              await new Promise(resolve=>requestAnimationFrame(resolve));
+              const boardScroll=scrollPresenterBoardToIndex;
+              const firstThumb=zero.closest('.svc-slide-thumb-wrap')||zero;
+              const viewportRect=viewport.getBoundingClientRect, targetRect=firstThumb.getBoundingClientRect;
+              const scrollTo=viewport.scrollTo;
+              let requests=0, viewportReads=0, targetReads=0, writes=0, checking=false;
+              let x=100,y=350;
+              scrollPresenterBoardToIndex=(...args)=>{
+                requests++;checking=true;
+                try {return boardScroll(...args)} finally {checking=false}
+              };
+              viewport.getBoundingClientRect=()=>{
+                if(!checking)return viewportRect.call(viewport);
+                viewportReads++;return new DOMRect(0,0,640,600);
+              };
+              firstThumb.getBoundingClientRect=()=>{
+                if(!checking)return targetRect.call(firstThumb);
+                targetReads++;return new DOMRect(x,y,100,80);
+              };
+              viewport.scrollTo=(...args)=>{if(checking)writes++;else scrollTo.apply(viewport,args)};
+              try {
+                state.presenter.sourceSignature=presenterSlideBuildSourceSignature(service.id);
+                runPresenterAction('jump',service.id,{index:0,scrollOutline:false});
+                await new Promise(resolve=>setTimeout(resolve,100));
+                check(requests===1,'mounted slide checked again after navigation: '+requests);
+                check(viewportReads===1&&targetReads===1&&writes===0,'visible slide geometry '+[viewportReads,targetReads,writes]);
+                viewportReads=0; targetReads=0;
+                if(focused)x=850;else y=850;
+                scrollPresenterBoardToIndex(service.id,0);
+                check(viewportReads===1&&targetReads===1,'offscreen slide measured its bounds twice');
+                if(!focused)check(writes===1,'offscreen slide did not scroll exactly once');
+              } finally {
+                scrollPresenterBoardToIndex=boardScroll;
+                viewport.getBoundingClientRect=viewportRect;
+                firstThumb.getBoundingClientRect=targetRect;
+                viewport.scrollTo=scrollTo;
+              }
+              const deferred=root.querySelector('[data-presenter-deferred-board-section]');
+              check(deferred,'expected an unmounted section for the rapid navigation test');
+              const anchor=viewport.style.overflowAnchor;
+              scrollPresenterBoardToIndex(service.id,Number(deferred.dataset.presenterBoardGroupIndex)*7,{force:true});
+              scrollPresenterBoardToIndex(service.id,0,{force:true});
+              await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+              const pane=viewport.getBoundingClientRect(), firstRect=firstThumb.getBoundingClientRect();
+              check(firstRect.bottom>pane.top&&firstRect.top<pane.bottom&&firstRect.left<pane.right&&firstRect.right>pane.left,
+                'superseded deferred scroll moved away from the latest slide');
+              check(viewport.style.overflowAnchor===anchor,'overflow anchor not restored');
+              return 'PASS '+(focused?'horizontal':'vertical')+' one-pass scroll, viewport ownership and deferred thumbnails';
             }''', focused), flush=True)
             browser.close()
 finally:

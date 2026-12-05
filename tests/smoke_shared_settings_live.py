@@ -21,10 +21,12 @@ try:
     window.typeDB=[{id:'children',display_name:'Old type',sort_order:10,config:{fixedItems:[]}}];
     state.referenceLinks=linkDB.map(normalizeReferenceLink);state.referenceLinksLoaded=true;state.referenceGroupSupported=true;
     state.serviceTypes=typeDB.map(normalizeWorshipServiceType);captureCleanFingerprint('references');
-    state.client={channel:()=>({on(event,filter,fn){if(filter.event==='content-committed')window.receive=fn;return this},subscribe(fn){window.remoteStatus=fn;return this},send(m){sent.push(m);return Promise.resolve()}}),removeChannel:async()=>{},from(table){let patch=false;let start=0,end=999;
-      const q={select(){return q},order(){return q},eq(){return q},range(a,b){start=a;end=b;return q},upsert(){patch=true;return q},update(){patch=true;return q},delete(){patch=true;return q},
+    state.client={channel:()=>({on(event,filter,fn){if(filter.event==='content-committed')window.receive=fn;return this},subscribe(fn){window.remoteStatus=fn;return this},send(m){sent.push(m);return Promise.resolve()}}),removeChannel:async()=>{},from(table){let patch=false;let start=0,end=999,cursor='';
+      const q={select(){return q},order(){return q},eq(){return q},range(a,b){start=a;end=b;return q},
+        limit(size){end=size-1;return q},gt(column,value){if(column==='id')cursor=value;return q},
+        upsert(){patch=true;return q},update(){patch=true;return q},delete(){patch=true;return q},
       async then(resolve,reject){try{if(patch){writes++;return resolve(window.failWrite?{error:{message:'Rejected'}}:{data:structuredClone(table==='mindex_reference_links'?linkDB:typeDB)})}
-        reads++;if(window.onRead){const fn=onRead;onRead=null;fn()};return resolve(window.failRead?{error:{message:'Offline'}}:{data:structuredClone((table==='mindex_reference_links'?linkDB:table==='mindex_worship_service_types'?typeDB:[]).slice(start,end+1))})}catch(e){reject(e)}}};return q;}};
+        reads++;if(window.onRead){const fn=onRead;onRead=null;fn()};return resolve(window.failRead?{error:{message:'Offline'}}:{data:structuredClone((table==='mindex_reference_links'?linkDB:table==='mindex_worship_service_types'?typeDB:[]).filter(row=>!cursor||row.id>cursor).slice(start,end+1))})}catch(e){reject(e)}}};return q;}};
     document.body.innerHTML='<div id="pane" style="height:200px;overflow:auto"><div style="height:2000px">original</div></div><input id="draft">';refs.detailPane=document.getElementById('pane');refs.detailPane.scrollTop=320;
     window.draw=()=>{renders++;refs.detailPane.innerHTML='<div style="height:2000px">updated</div>';refs.detailPane.scrollTop=0};renderReferencesDetail=draw;renderServiceTemplatesDetail=draw;renderServiceList=()=>{};render=()=>{};
     connectDepartmentRealtime();window.signal=(kind='references')=>receive({payload:{id:createUuid(),project:state.config.url,kind,recordId:'all'}});

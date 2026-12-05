@@ -9350,16 +9350,10 @@ def main() -> int:
                         || rows.find((node) => Number(node.dataset.serviceOutlineItemIndex) > 1)
                         || rows[0];
                       if (!row) return { hasRow: false };
-                      const previousStable = scrollPresenterBoardToIndexStable;
                       const previousItem = scrollPresenterBoardToServiceItem;
                       const previousIndex = scrollPresenterBoardToIndex;
-                      const stableCalls = [];
                       const itemCalls = [];
                       const indexCalls = [];
-                      scrollPresenterBoardToIndexStable = (...args) => {
-                        stableCalls.push(args.map((value) => typeof value === 'object' ? { ...value } : value));
-                        return true;
-                      };
                       scrollPresenterBoardToServiceItem = (...args) => {
                         itemCalls.push(args.map((value) => typeof value === 'object' ? { ...value } : value));
                         return true;
@@ -9376,7 +9370,6 @@ def main() -> int:
                       const beforeIndex = state.presenter.index;
                       const controllerLive = presenterControllerIsLive(serviceId);
                       row.click();
-                      scrollPresenterBoardToIndexStable = previousStable;
                       scrollPresenterBoardToServiceItem = previousItem;
                       scrollPresenterBoardToIndex = previousIndex;
                       return {
@@ -9386,7 +9379,6 @@ def main() -> int:
                         controllerLive,
                         presenterIndex: state.presenter.index,
                         selectedItemIndex: state.selectedServiceItemIndex,
-                        stableCalls,
                         itemCalls,
                         indexCalls,
                       };
@@ -9407,7 +9399,6 @@ def main() -> int:
                         )
                     )
                     and outline_click_scroll_state["selectedItemIndex"] == outline_click_scroll_state["target"]["itemIndex"]
-                    and outline_click_scroll_state["stableCalls"] == []
                     and len(outline_click_scroll_state["itemCalls"]) == 1
                     and outline_click_scroll_state["itemCalls"][0][1] == outline_click_scroll_state["target"]["itemIndex"]
                     and outline_click_scroll_state["itemCalls"][0][2].get("block") == "start"

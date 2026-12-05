@@ -46,7 +46,6 @@ function runPresenterAction(action, serviceId = state.selectedServiceId, options
   // A board selection is for offline editing. Once the controller is live, the
   // active output slide is the only meaningful focus state.
   if (presenterControllerIsLive(serviceId)) clearPresenterBoardSelection({ render: false });
-  const previousSlide = p.slides[p.index];
   const sameDeck = preparePresenterNavigation(serviceId);
 
   p.jumpDraft = "";
@@ -96,17 +95,23 @@ function runPresenterAction(action, serviceId = state.selectedServiceId, options
   syncSelectedServiceItemToPresenterSlide(serviceId);
   syncServiceMusicWithPresenterContext(serviceId, { render: false });
   publishPresenterState();
-  const currentSlide = p.slides[p.index];
-  const sameCitation = sameDeck && (action === "next" || action === "prev")
-    && previousSlide?.type === "scripture" && previousSlide.citationQuickInsert
-    && currentSlide?.type === "scripture" && currentSlide.citationQuickInsert
-    && previousSlide.elementId && previousSlide.elementId === currentSlide.elementId;
-  renderPresenterControlState(serviceId, sameCitation, sameDeck && presenterControllerIsLive(serviceId));
-  if (options.scrollOutline !== false) scrollPresenterOutlineToActive(serviceId);
-  if (options.scroll !== false && ["next", "prev", "first", "last", "jump"].includes(action)) {
-    scrollPresenterBoardToIndexStable(serviceId, p.index, { force: false });
+  const liveNavigation = sameDeck && presenterControllerIsLive(serviceId);
+  if (liveNavigation && p.outputWindow && !p.outputWindow.closed
+    && (action === "next" || action === "prev") && options.scroll !== false && !options.focusActiveSlide
+    && state.module === "presenter" && state.selectedServiceId === serviceId) {
+    schedulePresenterNavigationControls(serviceId, options);
+    return;
   }
-  if (options.focusActiveSlide === true) focusPresenterBoardLiveSlide(serviceId, p.index);
+  cancelPresenterNavigationControls();
+  updatePresenterNavigationControls(serviceId, liveNavigation, options);
+}
+
+function updatePresenterNavigationControls(serviceId, liveNavigation, options) {
+  renderPresenterControlState(serviceId, liveNavigation);
+  const { index } = state.presenter;
+  if (options.scrollOutline !== false) scrollPresenterOutlineToActive(serviceId);
+  if (options.scroll !== false) scrollPresenterBoardToIndex(serviceId, index);
+  if (options.focusActiveSlide === true) focusPresenterBoardLiveSlide(serviceId, index);
 }
 
 let prepareNextServiceRequestSerial = 0;
@@ -175,39 +180,58 @@ function findPresenterBoardThumbByIndex(root, serviceId, index) {
   return root.querySelector(presenterBoardThumbSelector(serviceId, index));
 }
 
+let presenterBoardScrollSerial = 0;
+let restorePresenterBoardScrollAnchor = null;
+
+function beginPresenterBoardScroll() {
+  restorePresenterBoardScrollAnchor?.();
+  return ++presenterBoardScrollSerial;
+}
+
+function hydratePresenterBoardScrollTarget(root, viewport, serial, hydrate, retry) {
+  const scrollTop = viewport.scrollTop;
+  const overflowAnchor = viewport.style.overflowAnchor;
+  const restore = () => {
+    if (restorePresenterBoardScrollAnchor !== restore) return;
+    restorePresenterBoardScrollAnchor = null;
+    viewport.style.overflowAnchor = overflowAnchor;
+  };
+  restorePresenterBoardScrollAnchor = restore;
+  viewport.style.overflowAnchor = "none";
+  if (!hydrate()) {
+    restore();
+    return false;
+  }
+  viewport.scrollTop = scrollTop;
+  window.requestAnimationFrame(() => {
+    if (serial === presenterBoardScrollSerial && root.isConnected) retry();
+    window.requestAnimationFrame(restore);
+  });
+  return true;
+}
+
 function scrollPresenterBoardToIndex(serviceId, index, options = {}) {
   const targetIndex = Number(index);
   if (!serviceId || !Number.isFinite(targetIndex) || targetIndex < 0) return;
+  const serial = beginPresenterBoardScroll();
   const run = () => {
+    if (serial !== presenterBoardScrollSerial) return true;
     const root = document.getElementById("servicePresenterControls");
-    if (!root?.isConnected) return false;
+    if (!root?.isConnected || (root.dataset.serviceId && root.dataset.serviceId !== serviceId)) return false;
     const focusBoard = root.dataset.focusView === "true" ? root.querySelector(".svc-slide-board") : null;
     const viewport = focusBoard || (refs.detailPane?.isConnected ? refs.detailPane : root);
-    const scrollTopBeforeHydration = viewport.scrollTop;
-    let thumb = findPresenterBoardThumbByIndex(root, serviceId, targetIndex);
+    const thumb = findPresenterBoardThumbByIndex(root, serviceId, targetIndex);
     if (!thumb) {
-      const overflowAnchor = viewport.style.overflowAnchor;
-      viewport.style.overflowAnchor = "none";
-      if (!hydrateDeferredPresenterBoardSectionForSlide(root, serviceId, targetIndex)) {
-        viewport.style.overflowAnchor = overflowAnchor;
-        return false;
-      }
-      viewport.scrollTop = scrollTopBeforeHydration;
-      window.requestAnimationFrame(() => {
-        viewport.scrollTop = scrollTopBeforeHydration;
-        run();
-        window.requestAnimationFrame(() => {
-          viewport.style.overflowAnchor = overflowAnchor;
-        });
-      });
-      return true;
+      return hydratePresenterBoardScrollTarget(root, viewport, serial,
+        () => hydrateDeferredPresenterBoardSectionForSlide(root, serviceId, targetIndex), run);
     }
     const scrollTarget = !focusBoard && options.target === "subgroup"
       ? thumb.closest(".svc-board-subgroup") || thumb.closest(".svc-slide-thumb-wrap") || thumb
       : thumb.closest(".svc-slide-thumb-wrap") || thumb;
     const viewportRect = viewport.getBoundingClientRect();
     const thumbRect = scrollTarget.getBoundingClientRect();
-    const visibleTop = viewportRect.top + (focusBoard ? 0 : presenterViewportStickyTopOffset(viewport));
+    const stickyTop = focusBoard ? 0 : presenterViewportStickyTopOffset(viewport);
+    const visibleTop = viewportRect.top + stickyTop;
     const partiallyVisible = thumbRect.bottom > visibleTop && thumbRect.top < viewportRect.bottom
       && thumbRect.right > viewportRect.left && thumbRect.left < viewportRect.right;
     if (partiallyVisible && !options.force) return true;
@@ -218,7 +242,7 @@ function scrollPresenterBoardToIndex(serviceId, index, options = {}) {
     scrollWithinPresenterViewport(scrollTarget, {
       block: options.block || "center",
       behavior: options.behavior || "auto",
-    });
+    }, { viewport, viewportRect, targetRect: thumbRect, stickyTop });
     return true;
   };
   if (run()) return;
@@ -240,31 +264,16 @@ function scrollPresenterBoardToServiceItem(serviceId, itemIndex, options = {}) {
   if (!serviceId || !Number.isInteger(targetIndex) || targetIndex < 0) return false;
   const item = options.item || serviceOutlineItemForIndex(serviceId, targetIndex);
   if (!item) return false;
+  const serial = beginPresenterBoardScroll();
   const run = () => {
+    if (serial !== presenterBoardScrollSerial) return true;
     const root = document.getElementById("servicePresenterControls");
-    if (!root?.isConnected) return false;
+    if (!root?.isConnected || (root.dataset.serviceId && root.dataset.serviceId !== serviceId)) return false;
     const viewport = refs.detailPane?.isConnected ? refs.detailPane : root;
-    const scrollTopBeforeHydration = viewport.scrollTop;
-    let subgroup = findPresenterBoardSubgroupByItemIndex(root, serviceId, targetIndex);
+    const subgroup = findPresenterBoardSubgroupByItemIndex(root, serviceId, targetIndex);
     if (!subgroup) {
-      const overflowAnchor = viewport.style.overflowAnchor;
-      viewport.style.overflowAnchor = "none";
-      if (!hydrateDeferredPresenterBoardSectionForServiceItem(root, serviceId, targetIndex, {
-        item,
-        slides: options.slides,
-      })) {
-        viewport.style.overflowAnchor = overflowAnchor;
-        return false;
-      }
-      viewport.scrollTop = scrollTopBeforeHydration;
-      window.requestAnimationFrame(() => {
-        viewport.scrollTop = scrollTopBeforeHydration;
-        run();
-        window.requestAnimationFrame(() => {
-          viewport.style.overflowAnchor = overflowAnchor;
-        });
-      });
-      return true;
+      return hydratePresenterBoardScrollTarget(root, viewport, serial,
+        () => hydrateDeferredPresenterBoardSectionForServiceItem(root, serviceId, targetIndex, { item, slides: options.slides }), run);
     }
     const viewportRect = viewport.getBoundingClientRect();
     const subgroupRect = subgroup.getBoundingClientRect();
@@ -286,35 +295,7 @@ function scrollPresenterBoardToServiceItem(serviceId, itemIndex, options = {}) {
   return true;
 }
 
-let presenterBoardStableScrollRaf = 0;
-let presenterBoardStableScrollTimeout = 0;
-
-function clearPresenterBoardStableScrollRequest() {
-  if (presenterBoardStableScrollRaf) {
-    window.cancelAnimationFrame(presenterBoardStableScrollRaf);
-    presenterBoardStableScrollRaf = 0;
-  }
-  if (presenterBoardStableScrollTimeout) {
-    window.clearTimeout(presenterBoardStableScrollTimeout);
-    presenterBoardStableScrollTimeout = 0;
-  }
-}
-
-function scrollPresenterBoardToIndexStable(serviceId, index, options = {}) {
-  clearPresenterBoardStableScrollRequest();
-  const scrollOptions = { ...options, behavior: options.behavior || "auto" };
-  scrollPresenterBoardToIndex(serviceId, index, scrollOptions);
-  presenterBoardStableScrollRaf = window.requestAnimationFrame(() => {
-    presenterBoardStableScrollRaf = 0;
-    scrollPresenterBoardToIndex(serviceId, index, scrollOptions);
-    presenterBoardStableScrollTimeout = window.setTimeout(() => {
-      presenterBoardStableScrollTimeout = 0;
-      scrollPresenterBoardToIndex(serviceId, index, scrollOptions);
-    }, 60);
-  });
-}
-
-function scrollWithinPresenterViewport(target, options = {}) {
+function scrollWithinPresenterViewport(target, options = {}, geometry = null) {
   if (!target?.getBoundingClientRect) return false;
   ++presenterViewportRestoreSerial; // Explicit navigation wins over queued viewport restoration.
   const viewport = refs.detailPane?.isConnected ? refs.detailPane : target.closest(".detail-pane");
@@ -328,15 +309,16 @@ function scrollWithinPresenterViewport(target, options = {}) {
   }
   const block = options.block || "nearest";
   const behavior = options.behavior || "auto";
-  const targetRect = target.getBoundingClientRect();
+  const measured = geometry?.viewport === viewport ? geometry : null;
+  const targetRect = measured?.targetRect ?? target.getBoundingClientRect();
   const documentScroll = getComputedStyle(viewport).overflowY === "visible";
-  const viewportRect = documentScroll ? { top: 0, bottom: innerHeight } : viewport.getBoundingClientRect();
+  const viewportRect = documentScroll ? { top: 0, bottom: innerHeight } : measured?.viewportRect ?? viewport.getBoundingClientRect();
   const currentTop = documentScroll ? window.scrollY : viewport.scrollTop;
   const height = documentScroll ? innerHeight : viewport.clientHeight;
   const targetTop = targetRect.top - viewportRect.top + currentTop;
   const targetBottom = targetRect.bottom - viewportRect.top + currentTop;
   const padding = Number(options.padding) || 18;
-  const stickyTop = presenterViewportStickyTopOffset(viewport);
+  const stickyTop = measured?.stickyTop ?? presenterViewportStickyTopOffset(viewport);
   let top = currentTop;
   if (block === "start") {
     top = targetTop - padding - stickyTop;
@@ -692,14 +674,14 @@ function stopPresenterOutputWindowMonitor() {
   state.presenter.outputWindowMonitor = null;
 }
 
-function renderPresenterControlState(serviceId = state.selectedServiceId, reuseOutline = false, navigation = false) {
+function renderPresenterControlState(serviceId = state.selectedServiceId, navigation = false) {
   window.MindexRemote?.notify();
-  const result = withServiceItemsScope(() => renderPresenterControlStateUnscoped(serviceId, reuseOutline, navigation));
+  const result = withServiceItemsScope(() => renderPresenterControlStateUnscoped(serviceId, navigation));
   syncPresenterFocusView();
   return result;
 }
 
-function renderPresenterControlStateUnscoped(serviceId, reuseOutline, navigation) {
+function renderPresenterControlStateUnscoped(serviceId, navigation) {
   updateServiceMusicTransportControls();
   renderLiveServiceReturnControl();
   if (state.module === "presenter" && state.selectedServiceId === serviceId) {
@@ -712,11 +694,11 @@ function renderPresenterControlStateUnscoped(serviceId, reuseOutline, navigation
       const index = active ? clampPresenterIndex(state.presenter.index, slides.length) : 0;
       const boardKey = presenterControlBoardKey(service, slides, active, presenterServiceUsesChromakey(service));
       patchPresenterSidebarServiceSummary(serviceId);
-      patchPresenterSidebarOutline(service, slides, reuseOutline && root.dataset.boardKey === boardKey);
+      patchPresenterSidebarOutline(service, slides, navigation && root.dataset.boardKey === boardKey);
       if (root.dataset.boardKey === boardKey) {
         delete root.dataset.presenterBoardPatchQueuedAt;
         root.className = presenterControlsClassName(active, presenterServiceUsesChromakey(service));
-        if (sideRoot) patchPresenterControlsTop(sideRoot, service, slides, active, index);
+        if (sideRoot) patchPresenterControlsTop(sideRoot, service, slides, active, index, navigation);
         else setRightSidebarContent(renderPresenterRightSidebar(service, slides, active, index));
         if (navigation) patchPresenterBoardNavigation(root, serviceId, active, index);
         else patchPresenterBoardActiveState(root, serviceId, active, index);
@@ -948,16 +930,25 @@ function clearPresenterTransientBoardActiveMarks(root = document.getElementById(
   syncPresenterBoardSelectionClasses(root);
 }
 
-function patchPresenterControlsTop(root, service, slides, active, index) {
+function patchPresenterControlsTop(root, service, slides, active, index, navigation = false) {
   if (!root || !service) return;
   root.setAttribute("aria-label", uiText("presenter.controls"));
   const currentTop = root.querySelector(".svc-presenter-top");
+  const previousCanvas = navigation && presenterPreviewScaleObserver
+    && currentTop?.querySelector(".svc-presenter-live-preview .svc-slide-mini-canvas");
   const template = document.createElement("template");
   template.innerHTML = renderPresenterControlsTop(service, slides, active, index).trim();
   const nextTop = template.content.firstElementChild;
   if (!currentTop || !nextTop) return;
   refreshIcons(nextTop);
   patchPresenterControlTree(currentTop, nextTop);
+  const canvas = previousCanvas && currentTop.querySelector(".svc-presenter-live-preview .svc-slide-mini-canvas");
+  if (canvas && canvas === previousCanvas && Number(canvas.style.getPropertyValue("--presenter-preview-scale")) > 0) {
+    // Reused preview geometry is already mounted. ResizeObserver handles frame
+    // changes while only the current slide needs its text fitted here.
+    fitPresenterPreviewCanvas(canvas);
+    return;
+  }
   applyPresenterPreviewScales(currentTop);
   fitPresenterPreviewText(currentTop);
 }
