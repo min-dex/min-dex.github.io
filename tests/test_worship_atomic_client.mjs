@@ -17,6 +17,31 @@ assert.equal(prepareWorshipRowsCommit({...input,baseline,metadata:{service_date:
 assert.throws(()=>prepareWorshipRowsCommit({...input,baseline,rows:{sections:[],elements:[{id:'x',section_id:'foreign'}]}}),/OWNERSHIP/);
 console.log('PASS partial row scope, explicit removals, ownership, date patch and immutable input');
 
+{
+  const requests = [];
+  const name = 'get_worship_service_if_changed_v1';
+  let fallback = false;
+  const conditional = createWorshipAtomicClient({journal:{getItem:()=>null},rpc:async(method,args)=>{
+    requests.push(method);
+    if (method !== name) return {data:baseline};
+    if (fallback) return {error:{code:'PGRST202',message:`Could not find ${name}`}};
+    if (args.known_revision==='1') return {data:{status:'unchanged'}};
+    if (args.known_revision==='0') return {data:{status:'changed',aggregate:baseline}};
+    return {error:{code:'42501',message:'permission denied'}};
+  }});
+  assert.deepEqual(await conditional.readIfChanged('service','1'),{status:'unchanged'});
+  assert.deepEqual(await conditional.readIfChanged('service','0'),{status:'changed',aggregate:baseline});
+  assert.equal(conditional.baselineRevision('service'),null);
+  await assert.rejects(conditional.readIfChanged('service'),error=>error.code==='42501');
+  assert.deepEqual(requests,[name,name,name]);
+  fallback = true;
+  assert.deepEqual(await conditional.readIfChanged('service','1'),{status:'unchanged'});
+  assert.deepEqual(await conditional.readIfChanged('service','0'),{status:'changed',aggregate:baseline});
+  assert.deepEqual(requests.slice(3),[name,'get_worship_service_v1','get_worship_service_v1']);
+  assert.equal(conditional.baselineRevision('service'),null);
+  console.log('PASS conditional reads stay detached; only a missing RPC falls back');
+}
+
 const memory=new Map();
 const journal={getItem:k=>memory.get(k)||null,setItem:(k,v)=>memory.set(k,v),removeItem:k=>memory.delete(k)};
 let mode='network',calls=[],db=structuredClone(baseline);

@@ -134,6 +134,7 @@ export function createWorshipAtomicClient({rpc, journal, namespace = '', makeId 
   }});
   const reloadRequired = new Set();
   const creations = new Map();
+  let conditionalReadSupported = true;
   const reject = async (id, error) => {
     // Only an actual SQLSTATE proves that PostgREST rolled back the transaction.
     if (/^(P0001|22\w{3}|23\w{3}|42501|55P03|57014|40\w{3})$/.test(error?.code || '')) {
@@ -160,6 +161,7 @@ export function createWorshipAtomicClient({rpc, journal, namespace = '', makeId 
       if (journal.getItem(key) === id) await journal.removeItem(key);
     },
     baseline:id => store.baseline(id)?.aggregate || null,
+    baselineRevision:id => store.baselineRevision(id),
     pending:id => store.pending(id),
     adoptRemote(id, aggregate) {
       if (store.pending(id) || reloadRequired.has(id)) throw new Error('PENDING_REQUEST_REQUIRES_RESOLUTION');
@@ -212,6 +214,29 @@ export function createWorshipAtomicClient({rpc, journal, namespace = '', makeId 
       store.acceptRead(id, result.data);
       reloadRequired.delete(id);
       return store.baseline(id).aggregate;
+    },
+    async readIfChanged(id, knownRevision = null) {
+      const valid = aggregate => aggregate?.service?.id === id && Array.isArray(aggregate.sections)
+        && Array.isArray(aggregate.elements) && typeof aggregate.revision === 'string' && /^(0|[1-9][0-9]*)$/.test(aggregate.revision);
+      const name = 'get_worship_service_if_changed_v1';
+      let result;
+      if (conditionalReadSupported) {
+        result = await rpc(name, {sid:id, known_revision:knownRevision});
+        if (result.error?.code === 'PGRST202' && String(result.error.message).includes(name)) conditionalReadSupported = false;
+        else {
+          if (result.error) throw result.error;
+          const {status, aggregate} = result.data || {};
+          if (status === 'missing' || (status === 'unchanged' && knownRevision !== null)) return {status};
+          if (status === 'changed' && valid(aggregate) && aggregate.revision !== knownRevision) return {status, aggregate:clone(aggregate)};
+          throw new Error('INVALID_CONDITIONAL_WORSHIP_READ');
+        }
+      }
+      result = await rpc('get_worship_service_v1', {sid:id});
+      if (result.error) throw result.error;
+      const aggregate = result.data;
+      if (aggregate === null) return {status:'missing'};
+      if (!valid(aggregate)) throw new Error('INVALID_CONDITIONAL_WORSHIP_READ');
+      return aggregate.revision === knownRevision ? {status:'unchanged'} : {status:'changed', aggregate:clone(aggregate)};
     },
     async create(input) {
       const payload = prepareProtocol(prepareWorshipRowsCreate(input));

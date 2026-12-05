@@ -1,6 +1,7 @@
 // Read-only output preflight. Never saves a service or changes its song/form links.
 (() => {
   let pending = null, session = null, checking = false;
+  const missingLiveDelta = new WeakSet();
   const live = () => isPresenterOutputWindowOpen() || Boolean(state.presenter.outputPendingAt);
   function notify(songId = null) {
     if (!session || !live() || (songId && !session.songs.has(songId)) || session.notified) return;
@@ -135,13 +136,43 @@
   }
   async function checkLiveRevision() {
     if (checking || !session || !live() || session.notified) return;
+    const current = session, client = state.client, repository = state.singleSongRepository;
+    if (!client) return;
+    const project = state.config.url, generation = state.presenter.outputGeneration, outputId = state.presenter.outputSessionId;
+    const stillCurrent = () => session === current && state.client === client && state.config.url === project
+      && state.presenter.outputGeneration === generation && state.presenter.outputSessionId === outputId
+      && state.singleSongRepository === repository && live() && !current.notified;
     checking = true;
     try {
-      if (await revision(state.client, session.serviceId) !== session.revision) notify();
-      if (state.singleSongRepository && session && !session.notified) {
-        const current = session;
-        const songs = await readSingleSongs([...current.songs.keys()]);
-        if (session === current && songs.some(song => song._singleSongRevision !== current.songs.get(song.id)?._singleSongRevision)) notify();
+      const ids = [...current.songs.keys()];
+      const known = Object.fromEntries(ids.map(id => [id, current.songs.get(id)._singleSongRevision]));
+      if (repository && ids.length && typeof client.rpc === 'function' && !missingLiveDelta.has(client)) {
+        const name = 'get_presenter_live_changes_v1';
+        const {data, error} = await client.rpc(name, {sid:current.serviceId, known_revision:current.revision, known_praise:known});
+        if (!stillCurrent()) return;
+        if (error?.code === 'PGRST202' && String(error.message).includes(name)) missingLiveDelta.add(client);
+        else {
+          if (error || typeof data?.worshipChanged !== 'boolean') throw Error('INVALID_LIVE_REVISION_RESPONSE');
+          if (data.worshipChanged) { notify(); return; }
+          const {changed, missing} = data.praise || {};
+          if (!Array.isArray(changed) || !Array.isArray(missing)
+              || missing.some(id => !Object.hasOwn(known,id))
+              || changed.some(record => !Number.isSafeInteger(record?.revision) || record.revision < 0)) throw Error('INVALID_LIVE_PRAISE_DELTA');
+          if (changed.length) globalThis.MindexSingleSong.createCatalog(changed);
+          if (changed.length || missing.length) notify();
+          return;
+        }
+      }
+      const remoteRevision = await revision(client, current.serviceId);
+      if (!stillCurrent()) return;
+      if (remoteRevision !== current.revision) { notify(); return; }
+      if (repository) {
+        for (const batch of chunkArray(ids, 100)) {
+          const records = await repository.read(batch);
+          if (!stillCurrent()) return;
+          const catalog = globalThis.MindexSingleSong.createCatalog(records);
+          if (batch.some(id => {const record=catalog.get(id);return record.id!==id||record.revision!==known[id];})) { notify(); return; }
+        }
       }
     }
     catch { /* Keep current output on network loss; next preparation remains strict. */ }

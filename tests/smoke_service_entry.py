@@ -54,9 +54,15 @@ try:
     check(state.worshipElements[0].praise_record_id===nativeId&&state.serviceItems[sid][0].song_id===nativeId,'entry refresh erased native reference');
     check(state.worshipElements[0].config.formHint==='V2-C-V1-C','native form preserved');
     // Background tab refresh adopts the same atomic revision as the visible model.
-    let duringAtomic=null;
+    let duringAtomic=null,conditionalReads=0,bodyReads=0;
     const aggregate={revision:'2',service:{...rows.mindex_worship_services[0],title:'atomic fresh'},sections:rows.mindex_worship_sections,elements:rows.mindex_worship_elements,slides:[]};
-    state.client={rpc:async()=>{if(duringAtomic)duringAtomic();return {data:structuredClone(aggregate)}}};
+    state.client={rpc:async(name,{sid:requested,known_revision})=>{
+      check(name==='get_worship_service_if_changed_v1'&&requested===sid,'unexpected tab query');
+      conditionalReads++;
+      if(duringAtomic)duringAtomic();
+      if(aggregate.revision===known_revision)return {data:{status:'unchanged'}};
+      bodyReads++;return {data:{status:'changed',aggregate:structuredClone(aggregate)}};
+    }};
     check(await MINDEX_SERVICE_ENTRY.check(sid,undefined,{background:true}),'background refresh');
     const atomic=await worshipAtomicClient();
     check(atomic.baseline(sid).revision==='2'&&state.services[0].title==='atomic fresh','model/revision mismatch');
@@ -69,9 +75,12 @@ try:
     state.serviceMusic.playing=false;duringAtomic=null;
 
     aggregate.revision='2';
-    const noChangeRenders=renders;
+    const noChangeRenders=renders,requestsBefore=conditionalReads,bodiesBefore=bodyReads;
     check(await MINDEX_SERVICE_ENTRY.enter(sid,{background:true}),'same-revision tab entry failed');
+    check(conditionalReads===requestsBefore+1&&bodyReads===bodiesBefore,'unchanged tab read a body');
     check(renders===noChangeRenders,'same revision repainted the board');
+    state.loadedWorshipServiceIds.delete(sid);
+    check(await MINDEX_SERVICE_ENTRY.enter(sid,{background:true})&&bodyReads===bodiesBefore+1,'invalidated tab did not restore body');
     const originalEntry=MINDEX_SERVICE_ENTRY.enter,originalLoad=loadServiceItems,originalTypes=state.serviceTypes;
     let finishTabCheck,backgroundCheck;
     MINDEX_SERVICE_ENTRY.enter=(id,options)=>{

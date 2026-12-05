@@ -176,17 +176,18 @@
       if (background) {
         const atomic = await worshipAtomicClient();
         if (!safe() || atomic.pending(serviceId)) return false;
-        const previousRevision = atomic.baseline(serviceId)?.revision;
-        // A null aggregate means remote deletion. Retain the open view; never navigate away automatically.
-        const aggregate = await atomic.read(serviceId, { adopt: () => false });
+        const loaded = state.loadedWorshipServiceIds.has(serviceId)
+          && !state.services.find(service=>service.id===serviceId)?._worshipSourceRefPartial;
+        const previousRevision = loaded ? atomic.baselineRevision(serviceId) : null;
+        const {status, aggregate} = await atomic.readIfChanged(serviceId, previousRevision);
         if (!safe()) return false;
-        if (!aggregate?.service) {
+        if (status === "missing") {
           const key = `${state.config.url}:${serviceId}`;
           if (!deletedNotices.has(key)) showToast("다른 곳에서 삭제된 예배예요. 현재 화면은 유지됩니다. 예배 목록에서 다시 확인해 주세요.", "error");
           deletedNotices.add(key);
           return true;
         }
-        if (aggregate.revision === previousRevision) return true;
+        if (status === "unchanged") return true;
         // Adopt this exact snapshot only after every interaction guard is rechecked.
         atomic.adoptRemote(serviceId, aggregate);
         snapshot = { ids: [serviceId], fullServices: [aggregate.service], sections: aggregate.sections,

@@ -62,6 +62,7 @@ export function createWorshipStore({ rpc, journal, methods, namespace = '', make
   return {
     pending:id => clone(getPending(id)),
     baseline:id => baselines.has(id) ? clone(baselines.get(id)) : null,
+    baselineRevision:id => baselines.get(id)?.revision ?? null,
     acceptRead(id, aggregate) {
       if (!aggregate) throw new Error('SERVICE_NOT_FOUND');
       remember(id, {aggregate, committedRevision:aggregate.revision, deleted:false});

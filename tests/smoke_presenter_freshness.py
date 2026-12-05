@@ -47,7 +47,38 @@ try:
     const savedOpen=window.open,beforeBlocked=requests;window.open=()=>null;let blocked=false;
     try{await MindexPresenterFreshness.beforeOpen(sid,{throwOnError:true})}catch(e){blocked=e.message.includes('팝업')}
     check(blocked&&requests===beforeBlocked,'blocked popup reported success or read data');window.open=savedOpen;
-    check(JSON.stringify(item)===original,'persistent item changed');return {failureBlocks:true,freshRead:true,liveFrozen:true,notice:true,restartFresh:true,legacyBlocked:true,duplicateAndNavigationGuard:true};
+    check(JSON.stringify(item)===original,'persistent item changed');
+    const nativeIds=['SONG-CONT-0001-0001','SONG-CONT-0002-0001'];
+    const native=nativeIds.map(id=>({id,revision:3,metadata:{title:id},content:{forms:[]}}));
+    const frozen=native.map(record=>({id:record.id,_singleSongRevision:3,versions:[{forms:[{lyrics:'FROZEN'}]}]}));
+    let probes=0, response={worshipChanged:false,praise:{changed:[],missing:[]}};
+    const controlled=JSON.stringify(state.songs);
+    state.singleSongRepository={read:async()=>{throw Error('full linked read')}};
+    state.client.rpc=async(name,args)=>{
+      check(name==='get_presenter_live_changes_v1'&&args.sid===sid&&args.known_revision==='2','unexpected live RPC');
+      check(JSON.stringify(args.known_praise)===JSON.stringify(Object.fromEntries(nativeIds.map(id=>[id,3]))),'unexpected known revisions');
+      probes++;return {data:response};
+    };
+    live=true;MindexPresenterFreshness.adoptRefresh(sid,'2',frozen);
+    const beforeNotice=notices.length;
+    await MindexPresenterFreshness.checkLiveRevision();
+    check(probes===1&&notices.length===beforeNotice,'unchanged live poll');
+    response={worshipChanged:false,praise:{missing:[],changed:[{...native[1],revision:4}]}};
+    await MindexPresenterFreshness.checkLiveRevision();
+    check(probes===2&&notices.length===beforeNotice+1,'changed-only live notice');
+    check(JSON.stringify(state.songs)===controlled&&MindexPresenterFreshness.song(nativeIds[1],sid).versions[0].forms[0].lyrics==='FROZEN','delta replaced active output or catalogue');
+    response={worshipChanged:false,praise:{missing:[nativeIds[1]],changed:[]}};
+    MindexPresenterFreshness.adoptRefresh(sid,'2',frozen);await MindexPresenterFreshness.checkLiveRevision();
+    check(notices.length===beforeNotice+2,'deleted live song was ignored');
+    let finishProbe;
+    state.client.rpc=()=>new Promise(resolve=>{finishProbe=resolve});
+    MindexPresenterFreshness.adoptRefresh(sid,'2',frozen);
+    const oldProbe=MindexPresenterFreshness.checkLiveRevision();
+    MindexPresenterFreshness.adoptRefresh('other','2',frozen);
+    finishProbe({data:{worshipChanged:true}});
+    await oldProbe;
+    check(notices.length===beforeNotice+2,'stale live response notified a new session');
+    return {failureBlocks:true,freshRead:true,liveFrozen:true,notice:true,restartFresh:true,legacyBlocked:true,duplicateAndNavigationGuard:true,conditionalPraise:true};
    }'''.replace('()=>url','()=>location.href'))
    print(engine,'PASS',result,flush=True);b.close()
 finally:server.shutdown();server.server_close()
