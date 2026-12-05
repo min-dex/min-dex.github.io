@@ -20,6 +20,43 @@ for(const form of [$('pairForm'),$('slidesSearch'),$('scriptureForm')]){
 
 const currentPreview=createPreview($('current'),'현재 슬라이드'),nextPreview=createPreview($('next'),'다음 슬라이드');
 let session,view=null,opening=false,ending=false,feedbackAction='',scriptureSubmission='';
+const expandedDialog=$('expandedPreview'), expandedStage=expandedDialog.querySelector('.expanded-preview-stage');
+let expandedDraw=null,swipe=null;
+const previewAvailable=()=>view?.total>0&&!['standby','starting'].includes(view.outputState);
+const previewText=value=>value.transparent?'투명':value.blank?'암전 중':value.current||'내용 없음';
+function drawExpandedPreview(){
+ expandedDraw??=createPreview($('expandedCurrent'),'현재 송출 슬라이드');
+ expandedDraw(view.previewCurrent,previewText(view));
+ $('expandedPosition').textContent=$('position').textContent;
+}
+$('expandPreview').onclick=()=>{if(previewAvailable()){expandedDialog.showModal();drawExpandedPreview();}};
+$('closePreview').onclick=()=>expandedDialog.close();
+expandedDialog.addEventListener('close',()=>{
+ if(expandedDialog.open)return;
+ swipe=null;
+ expandedDraw?.dispose();
+ expandedDraw=null;
+ $('expandedCurrent').replaceChildren();
+});
+const previewStepButtons=expandedDialog.querySelectorAll('[data-preview-step]');
+const controllerStep=action=>document.querySelector(`.slide-stepper [data-action="${action}"]`);
+const stepExpandedPreview=action=>controllerStep(action)?.click();
+for(const button of previewStepButtons)button.onclick=()=>stepExpandedPreview(button.dataset.previewStep);
+expandedStage.addEventListener('pointerdown',event=>{
+ if(event.pointerType==='touch'&&event.isPrimary)swipe={id:event.pointerId,x:event.clientX,y:event.clientY};
+});
+expandedStage.addEventListener('pointercancel',()=>{swipe=null;});
+expandedStage.addEventListener('pointerup',event=>{
+ if(!swipe||swipe.id!==event.pointerId)return;
+ const dx=event.clientX-swipe.x,dy=event.clientY-swipe.y;
+ swipe=null;
+ if(Math.abs(dx)>=56&&Math.abs(dx)>1.5*Math.abs(dy))stepExpandedPreview(dx<0?'next':'prev');
+});
+expandedDialog.addEventListener('keydown',event=>{
+ if(event.altKey||event.ctrlKey||event.metaKey||!['ArrowLeft','ArrowRight'].includes(event.key))return;
+ event.preventDefault();
+ stepExpandedPreview(event.key==='ArrowRight'?'next':'prev');
+});
 let client;
 let adminToken=null,adminLink=null,listBusy=false,selectedOutput=null;
 function getClient(){
@@ -113,6 +150,7 @@ function paint(){
  connectionForms();
  screenAwake.update({active:!!session?.connected,visible:!document.hidden});
  const usable=session?.usable&&!document.hidden;
+ $('expandPreview').disabled=!previewAvailable();
  $('slidesOpen').disabled=!usable||!view?.allowed?.includes('jump');
  paintSlides(usable);
  const group=selectedMedia?.key===view?.catalogKey?selectedMedia:null;
@@ -130,6 +168,7 @@ function paint(){
   const ownerAvailable=liveGroup||(button.closest('#audioControls')?audioActive:button.closest('#videoControls')?videoActive:true);
   button.disabled=!usable||!ownerAvailable||!view?.allowed?.includes(button.dataset.action);
  }
+ for(const button of previewStepButtons)button.disabled=controllerStep(button.dataset.previewStep).disabled;
  const query=$('scriptureQuery').value.trim();
  $('scriptureShow').disabled=!usable||!view?.allowed?.includes('scripture-show')||!query;
  const scriptureAction=view?.scriptureSave==='failed'&&scriptureSubmission===query?'다시 송출':'말씀 송출';
@@ -142,12 +181,14 @@ function paint(){
 function state(value){
  view=value;$('controller').hidden=!value;
  $('controller').dataset.outputState=value?.outputState||'';
+ if(expandedDialog.open&&!previewAvailable())expandedDialog.close();
  const saveStatus={saving:'말씀 저장 중…',saved:'말씀 저장됨',failed:'말씀 저장 실패 · 주소를 확인하고 다시 송출해 주세요.'}[value?.scriptureSave]||'';
  if($('scriptureSaveStatus').textContent!==saveStatus)$('scriptureSaveStatus').textContent=saveStatus;
  if(!value){currentPreview('','');nextPreview('','');$('nextPreview').open=false;$('nextTitle').textContent='마지막 슬라이드';return paint();}
  $('pairForm').hidden=true;$('position').textContent=value.outputState==='standby'?'송출 대기':value.outputState==='starting'?'송출 준비 중':`${value.index+1} / ${value.total}`;
  $('phonePosition').textContent=$('position').textContent;
- currentPreview(value.previewCurrent,value.transparent?'투명':value.blank?'암전 중':value.current||'내용 없음');nextPreview(value.previewNext,value.next||'마지막 슬라이드');
+ if(expandedDialog.open)drawExpandedPreview();
+ currentPreview(value.previewCurrent,previewText(value));nextPreview(value.previewNext,value.next||'마지막 슬라이드');
  $('nextTitle').textContent=value.nextTitle||String(value.next||'마지막 슬라이드').split('\n')[0].slice(0,200);
  $('music').textContent=value.music;
  $('scriptureStatus').textContent=value.liveReference||'송출 중인 실시간 말씀 없음';

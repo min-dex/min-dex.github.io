@@ -24,7 +24,9 @@ input::placeholder { color: var(--placeholder-ink); opacity: .55; font-weight: 4
 #connect { margin-top: 15px; }
 #status:empty, #screenStatus:empty, #result:empty { display: none; }
 #controller, #disconnect { margin-top: 20px; }
-.current-slide h2 { display:flex; justify-content:space-between; margin:0 0 10px; color:var(--ink-3); }
+.current-slide-heading { display:flex; align-items:center; gap:10px; margin-bottom:8px; }
+.current-slide h2 { display:flex; flex:1; margin:0; color:var(--ink-3); }
+#expandPreview, #closePreview { width:auto; min-height:44px; }
 .slide-preview { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; margin-top: 10px; background: #000; border-radius: var(--r); }
 .slide-preview iframe { position: absolute; inset: 0; width: 1920px; height: 1080px; border: 0; transform-origin: top left; pointer-events: none; }
 #position { margin-left: auto; font-variant-numeric: tabular-nums; }
@@ -135,3 +137,13 @@ button :is([data-lucide], svg.lucide) { width: var(--ui-icon-size); height: var(
   html:has(#controller:not([hidden],[data-output-state="standby"],[data-output-state="starting"])) { scroll-padding-bottom:calc(88px + env(safe-area-inset-bottom)); }
   #controller:has(input:focus) .slide-stepper { display:none; }
 }
+
+#expandedPreview { position:fixed; inset:0; width:100%; height:100dvh; max-width:none; max-height:none; margin:0; border:0; background:var(--bg); color:var(--ink); padding:max(10px,env(safe-area-inset-top)) max(15px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(15px,env(safe-area-inset-left)); overflow:hidden; }
+#expandedPreview[open] { display:grid; grid-template-rows:auto minmax(0,1fr) auto; gap:8px; }
+html:has(#expandedPreview[open]) { overflow:hidden; }
+.expanded-preview-heading, .expanded-preview-nav { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.expanded-preview-heading h2 { margin:0; }
+.expanded-preview-stage { display:grid; place-items:center; container-type:size; touch-action:pan-y pinch-zoom; }
+#expandedCurrent { width:min(100%, 177.778cqh); margin:0; }
+.expanded-preview-nav button { flex:1; min-width:0; min-height:56px; }
+#expandedPosition { font-variant-numeric:tabular-nums; white-space:nowrap; }

@@ -62,6 +62,29 @@ try:
     assert 0<=box['y'] and box['y']+box['height']<=845 and box['height']>=44
     b.click()
    assert page.evaluate('commands.length')==2
+   page.click('#expandPreview')
+   assert page.locator('#expandedPreview').is_visible()
+   assert page.locator('#expandedPosition').inner_text()=='2 / 60'
+   page.click('[data-preview-step=next]')
+   assert page.evaluate("commands.at(-1).action")=='next'
+   page.evaluate("""()=>{
+    const stage=document.querySelector('.expanded-preview-stage');
+    const gesture=(x,y)=>{const options={pointerType:'touch',isPrimary:true,pointerId:1};
+     stage.dispatchEvent(new PointerEvent('pointerdown',{...options,clientX:150,clientY:150}));
+     stage.dispatchEvent(new PointerEvent('pointerup',{...options,clientX:x,clientY:y}));};
+    gesture(147,148);gesture(148,240);gesture(230,153);
+   }""")
+   assert page.evaluate('commands.length')==4
+   assert page.evaluate("commands.at(-1).action")=='prev'
+   page.evaluate("setRemoteState({...currentState,index:2,allowed:['prev']})")
+   assert page.locator('#expandedPosition').inner_text()=='3 / 60'
+   assert page.locator('[data-preview-step=next]').is_disabled()
+   page.set_viewport_size({'width':844,'height':390})
+   box=page.locator('#expandedCurrent').bounding_box()
+   assert 0<=box['y'] and box['y']+box['height']<390 and abs(box['width']/box['height']-16/9)<0.04
+   page.click('#closePreview')
+   assert not page.locator('#expandedPreview').is_visible()
+
    page.set_viewport_size({'width':900,'height':844});assert page.locator('#phonePosition').is_hidden() and page.locator('#position').is_visible()
    page.set_viewport_size({'width':390,'height':844})
    for output_state in ('standby','starting'):

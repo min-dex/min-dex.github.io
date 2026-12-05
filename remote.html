@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Mindex Remote">
 <link rel="stylesheet" href="remote.shared.css?v=4">
-<link rel="stylesheet" href="remote.css?v=28">
+<link rel="stylesheet" href="remote.css?v=29">
 <script>const theme=matchMedia("(prefers-color-scheme: dark)");function applyTheme(){document.documentElement.dataset.theme=theme.matches?"dark":"light";document.querySelector('meta[name="theme-color"]').content=theme.matches?"#181816":"#ffffff";}applyTheme();theme.addEventListener("change",applyTheme);</script>
 </head>
 <body>
@@ -24,7 +24,7 @@
 <section id="controller" hidden aria-label="송출 조작">
 <div id="adminContext" hidden><button id="backOutputs" type="button"><i data-lucide="arrow-left"></i><span>예배 선택</span></button><div class="selected-output"><strong id="selectedOutputTitle"></strong><span id="selectedOutputCode" class="output-code"></span></div></div>
 <section class="current-slide" aria-label="현재 슬라이드 조작">
-<h2>현재 <span id="position"></span></h2>
+<div class="current-slide-heading"><h2>현재 <span id="position"></span></h2><button id="expandPreview" type="button" aria-haspopup="dialog"><i data-lucide="maximize" aria-hidden="true"></i>크게 보기</button></div>
 <div class="navigation"><div id="current" class="slide-preview"></div><div class="slide-stepper"><button data-action="prev" aria-label="이전 슬라이드"><i data-lucide="chevron-left"></i><span class="phone-step-label">이전</span></button><span id="phonePosition" aria-label="현재 장 번호"></span><button data-action="next" class="primary" aria-label="다음 슬라이드"><span class="phone-step-label">다음</span><i data-lucide="chevron-right"></i></button></div></div>
 </section>
 <details id="nextPreview"><summary>다음: <span id="nextTitle">마지막 슬라이드</span></summary><div id="next" class="slide-preview"></div></details>
@@ -55,6 +55,11 @@
 </section>
 <section id="videoControls" aria-label="영상 조작"><h2>영상</h2><p id="videoBrowseHint" hidden>이 순서로 이동하면 조작할 수 있어요.</p><p id="videoStatus"></p>
 <div class="audio"><button data-action="video-play"><i data-lucide="play"></i><span>재생</span></button><button data-action="video-pause"><i data-lucide="pause"></i><span>일시정지</span></button><button data-action="video-restart"><i data-lucide="rotate-ccw"></i><span>처음부터</span></button></div></section>
+<dialog id="expandedPreview" aria-labelledby="expandedPreviewTitle">
+<div class="expanded-preview-heading"><h2 id="expandedPreviewTitle">송출 미리보기</h2><button id="closePreview" type="button" autofocus>닫기</button></div>
+<div class="expanded-preview-stage"><div id="expandedCurrent" class="slide-preview"></div></div>
+<div class="expanded-preview-nav"><button type="button" data-preview-step="prev"><i data-lucide="chevron-left" aria-hidden="true"></i>이전</button><span id="expandedPosition"></span><button class="primary" type="button" data-preview-step="next">다음<i data-lucide="chevron-right" aria-hidden="true"></i></button></div>
+</dialog>
 <p id="result" role="status" aria-live="polite"></p>
 </section>
 <button id="disconnect" hidden>원격 연결 종료</button>
@@ -64,5 +69,5 @@
 <script src="mindex.icons.js?v=remote-controls1"></script>
 <script src="vendor/supabase-js.min.js"></script>
 <script src="mindex.public-config.js"></script>
-<script type="module" src="remote.mjs?v=42"></script>
+<script type="module" src="remote.mjs?v=43"></script>
 </body></html>

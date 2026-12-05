@@ -622,6 +622,12 @@ successful scripture command dismisses the keyboard only if the submitted draft
 still owns focus. A failed save keeps the address and labels the same action
 as a retry until the query changes.
 
+The phone's `크게 보기` control opens the current output preview across the
+viewport. Use its previous/next controls or swipe the preview horizontally to
+send the normal slide command. Vertical gestures and taps do not navigate.
+Closing the preview or losing output leaves the controller's existing connection
+and current position intact.
+
 ## Input composition and search drafts ·2026-10-30
 
 Code entry and slide search ignore submission during IME composition and its
