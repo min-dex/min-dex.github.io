@@ -959,12 +959,6 @@ function renderPresenterBoardSubgroup(subgroup, activeIndex, serviceId, options 
   const headerDbContext = options.showHead && inputContexts.length === 1 ? inputContexts[0] : null;
   const inputControls = renderPresenterBoardSubgroupInputControls(serviceId, subgroup, { headerActions: Boolean(headerContext), headerDbLink: Boolean(headerDbContext) });
   const headerActions = headerContext && inputControls ? renderPresenterBoardItemActions(serviceId, headerContext) : "";
-  const announcementAssignee = headerContext && isAnnouncementTextInputItem(headerContext.item)
-    ? `<input class="svc-presenter-input-control svc-board-announcement-assignee" type="text"
-        data-service-item-field="assignee" data-service-id="${escapeAttr(serviceId)}" data-service-item-index="${headerContext.index}"
-        value="${escapeAttr(headerContext.item.assignee || "")}"
-        placeholder="${escapeAttr(worshipAnnouncementDefaultAssignee(headerContext.service) || "담당")}" aria-label="광고 담당"
-        onkeydown="handleDetailKeydown(event)" />` : "";
   const structureActions = context ? renderPresenterBoardStructureActions(serviceId, context) : "";
   const itemIndexAttr = context ? ` data-service-item-index="${escapeAttr(String(context.index))}"` : "";
   const elementIdAttr = context?.item?.id ? ` data-service-element-id="${escapeAttr(context.item.id)}"` : "";
@@ -976,7 +970,7 @@ function renderPresenterBoardSubgroup(subgroup, activeIndex, serviceId, options 
   return `
     <div class="svc-board-subgroup${active ? " active" : ""}${showHead ? "" : " collapsed-head"}"${itemIndexAttr}${elementIdAttr}>
       ${showHead ? `
-        <header class="svc-board-subgroup-head-row${announcementAssignee ? " has-announcement-assignee" : ""}">
+        <header class="svc-board-subgroup-head-row">
           <button class="svc-board-subgroup-head" type="button"
             ${firstIndex < 0 ? "disabled" : ""}
             data-presenter-action="jump"
@@ -989,7 +983,6 @@ function renderPresenterBoardSubgroup(subgroup, activeIndex, serviceId, options 
             ${hidden ? `<span class="svc-element-hidden-badge">숨김</span>` : ""}
             <span data-live-form-warnings data-static-warnings="${escapeAttr(JSON.stringify(staticWarnings))}">${renderPresenterWarnings(warnings)}</span>
           </button>
-          ${announcementAssignee}
           ${headerDbContext ? renderServiceItemLinkControl(headerDbContext.item, headerDbContext.index) : ""}
           ${headerActions}
           ${structureActions}
@@ -1069,12 +1062,12 @@ function presenterBoardSubgroupDisplay(serviceId, subgroup = {}) {
   const contexts = presenterBoardSubgroupInputContexts(serviceId, subgroup);
   const item = contexts.length === 1 ? contexts[0]?.item : null;
   if (item && serviceItemIsFreePrayer(item, contexts[0].service)) return { label: "자율기도", title: "" };
+  if (item && isAnnouncementTextInputItem(item)) return { label: serviceElementDisplayLabel(item.label), title: "" };
   if (item && !serviceItemConnectedPraise(item)
       && !isMonthlyCorporatePrayerGroupItem(item, parseServiceItemMemo(item.memo))) {
     const parts = serviceItemSummaryDisplayParts(item, contexts[0].service);
     return { label: parts.meta, title: parts.title };
   }
-  if (item && isAnnouncementTextInputItem(item)) fallback.title = "";
   if (serviceElementDisplayLabel(fallback.label) !== fallback.label) {
     return { ...fallback, label: serviceElementDisplayLabel(fallback.label) };
   }

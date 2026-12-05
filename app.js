@@ -10654,10 +10654,7 @@ async function resolveAndSaveCommittedServiceItem(serviceId, index, options = {}
 }
 
 function serviceInputFeedbackFields(editor) {
-  const fields = [...editor.querySelectorAll("[data-service-item-field]")];
-  const announcementAssignee = editor.closest(".svc-board-subgroup")?.querySelector(".svc-board-announcement-assignee");
-  if (announcementAssignee && announcementAssignee.dataset.serviceItemIndex === editor.dataset.serviceItemIndex) fields.push(announcementAssignee);
-  return fields;
+  return [...editor.querySelectorAll("[data-service-item-field]")];
 }
 
 function serviceInputFeedbackSignature(editor) {
@@ -10690,9 +10687,7 @@ function setServiceInputFeedback(editor, status) {
 }
 
 function markServiceInputFeedbackChanged(field) {
-  const editor = field.closest(".svc-board-subgroup-control-item")
-    || (field.matches(".svc-board-announcement-assignee")
-      ? field.closest(".svc-board-subgroup")?.querySelector(".svc-board-subgroup-control-item") : null);
+  const editor = field.closest(".svc-board-subgroup-control-item");
   if (editor) setServiceInputFeedback(editor, "modified");
 }
 
@@ -11450,7 +11445,7 @@ function serviceAnnouncementRegions(item,memo=parseServiceItemMemo(item.memo)) {
 function renderServiceAnnouncementEditor(item,index,serviceId,memo) {
   const regions=serviceAnnouncementRegions(item,memo);
   regions.news=window.MindexInlineText.numbered(regions.news).value;
-  const field=(key,label)=>`<label class="svc-presenter-input-field"><span>${label}</span><textarea data-inline-bold ${key==="news"?'data-announcement-numbered':key==="footer"?'data-announcement-footer':''} class="svc-presenter-input-control svc-presenter-input-control--multiline" data-service-id="${escapeAttr(serviceId||"")}" data-service-item-index="${index}" data-service-item-field="announcement_${key}" data-initial-value="${escapeAttr(regions[key])}" rows="1" aria-label="${label}" onkeydown="handleDetailKeydown(event)">${escapeHtml(regions[key])}</textarea></label>`;
+  const field=(key,label)=>`<label class="svc-presenter-input-field">${key==="news"?"":`<span>${label}</span>`}<textarea data-inline-bold ${key==="news"?'data-announcement-numbered':key==="footer"?'data-announcement-footer':''} class="svc-presenter-input-control svc-presenter-input-control--multiline" data-service-id="${escapeAttr(serviceId||"")}" data-service-item-index="${index}" data-service-item-field="announcement_${key}" data-initial-value="${escapeAttr(regions[key])}" rows="1" aria-label="${label}" onkeydown="handleDetailKeydown(event)">${escapeHtml(regions[key])}</textarea></label>`;
   return `<div class="svc-announcement-editor">${field("news","주간 소식")}<small class="svc-presenter-input-hint">Enter: 다음 번호 · Shift+Enter: 같은 항목에서 줄바꿈 · <code>**문구**</code>로 굵게</small><details ${MindexDisclosure.attrs(["announcement",serviceId,item.id||index])}><summary>상하단 문구</summary>${field("welcome","상단")}${field("footer","하단")}</details></div>`;
 }
 
@@ -29588,11 +29583,10 @@ function renderPresenterServiceTextInputs(item, index, model, memo) {
   const titleLabel = presenterServiceTitleInputLabel(item, memo, { manualPraise });
   const titlePlaceholder = presenterServiceTitleInputPlaceholder(item, memo, titleLabel);
   const assigneeLabel = presenterServiceAssigneeInputLabel(item);
-  const assigneePlaceholder = assigneeLabel;
+  const assigneePlaceholder = (announcementText && worshipAnnouncementDefaultAssignee(model?.service)) || assigneeLabel;
   const sermonTitle = String(item?._worshipSectionKey || item?.section_key || "") === "sermon"
     || ["설교", "설교제목"].includes(compactSearchValue(item?.label || ""));
   return `
-    ${announcementText ? renderServiceAnnouncementEditor(item,index,model?.service?.id,memo):""}
     ${needsTitle && !announcementText ? `
       <label class="svc-presenter-input-field">
         ${presenterServiceTitleFieldShowsLabel(titleLabel) ? `<span>${escapeHtml(titleLabel)}</span>` : ""}
@@ -29605,11 +29599,12 @@ function renderPresenterServiceTextInputs(item, index, model, memo) {
         value="${escapeAttr(memo.sermonSubtitle || "")}" placeholder="부제목" onkeydown="handleDetailKeydown(event)" aria-label="설교 부제목" />
     </label>` : ""}
     ${manualPraise ? renderPresenterManualLyricsField(item, index, model?.service?.id || state.presenter.serviceId) : ""}
-    ${needsAssignee ? `
+    ${needsAssignee || announcementText ? `
       <label class="svc-presenter-input-field">
         <input class="svc-presenter-input-control" type="text" data-service-item-field="assignee" data-service-item-index="${index}"
           value="${escapeAttr(model.assigneeValue || "")}" placeholder="${escapeAttr(assigneePlaceholder)}" onkeydown="handleDetailKeydown(event)" aria-label="${escapeAttr(`${item.label || "항목"} 담당`)}" />
-      </label>` : ""}`;
+      </label>` : ""}
+    ${announcementText ? renderServiceAnnouncementEditor(item,index,model?.service?.id,memo) : ""}`;
 }
 
 function presenterServiceTitleInputLabel(item = {}, memo = parseServiceItemMemo(item?.memo), options = {}) {

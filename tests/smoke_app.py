@@ -7110,7 +7110,7 @@ def main() -> int:
                         and presenter_input_label_vocabulary["scripture"] == []
                         and presenter_input_label_vocabulary["title"] == []
                         and presenter_input_label_vocabulary["special"] == ["찬양", "가사"]
-                        and presenter_input_label_vocabulary["announcement"] == ["주간 소식", "상단", "하단"]
+                        and presenter_input_label_vocabulary["announcement"] == ["상단", "하단"]
                         and presenter_input_label_vocabulary["titleLabelVisibility"] == {
                             "genericTitle": False,
                             "content": False,
@@ -7122,7 +7122,7 @@ def main() -> int:
                         and presenter_input_label_vocabulary["announcementLayout"]["textareaWidth"] >= 880
                         and presenter_input_label_vocabulary["announcementLayout"]["leftGap"] <= 2
                         and all(not item["placeholder"] for item in presenter_input_label_vocabulary["genericAssigneeFallbacks"])
-                        and all(label in ["찬양", "말씀", "제목", "가사", "담당", "주간 소식", "상단", "하단"] for label in presenter_input_label_vocabulary["all"])
+                        and all(label in ["찬양", "말씀", "제목", "가사", "담당", "상단", "하단"] for label in presenter_input_label_vocabulary["all"])
                     ):
                         pass_("presenter-input-label-vocabulary", json.dumps(presenter_input_label_vocabulary, ensure_ascii=False))
                     else:

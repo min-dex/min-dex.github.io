@@ -83,7 +83,7 @@ try:
       page.evaluate("""()=>{
         const toolbar=document.querySelector('.svc-presenter-toolbar');
         const tc=getComputedStyle(toolbar),pc=getComputedStyle(refs.detailPane);
-        if(Math.abs(parseFloat(tc.paddingBottom)-parseFloat(tc.paddingTop)-parseFloat(pc.paddingTop))>1)throw Error('toolbar visible insets differ');
+        if(Math.abs(parseFloat(tc.paddingBottom)-parseFloat(tc.paddingTop)-parseFloat(pc.paddingTop))>1)throw Error('toolbar visible insets differ '+JSON.stringify({width:innerWidth,bottom:tc.paddingBottom,top:tc.paddingTop,pane:pc.paddingTop}));
         const card=document.querySelector('.service-sidebar-presenter-context');
         if(card){const cs=getComputedStyle(card);if(cs.paddingTop!==cs.paddingBottom)throw Error('service card insets differ');}
         const rail=document.querySelector('.svc-presenter-input-rail');

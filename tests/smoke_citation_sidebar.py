@@ -37,8 +37,12 @@ try:
                       assert(input,'toolbar input missing');
                       assert(document.querySelectorAll('[data-presenter-citation-reference-input]').length===1,'duplicate input');
                       const composer=input.closest('.svc-citation-composer');
-                      const hint=document.getElementById(input.getAttribute('aria-describedby'));
-                      assert(hint?.textContent==='Enter로 추가' && hint.getBoundingClientRect().top>=input.getBoundingClientRect().bottom,'Enter hint placement');
+                      const feedback=composer.querySelector('[role="status"]');
+                      assert(!toolbar.textContent.includes('Enter로 추가')&&!input.hasAttribute('aria-describedby'),'persistent Enter hint');
+                      assert(feedback&&feedback.getBoundingClientRect().height===0,'empty feedback reserves space');
+                      const topInset=parseFloat(getComputedStyle(refs.detailPane).paddingTop);
+                      const toolbarStyle=getComputedStyle(toolbar);
+                      assert(topInset<=12 && parseFloat(toolbarStyle.paddingTop)===0 && parseFloat(toolbarStyle.paddingBottom)<=12,'controller toolbar insets');
                       const rail=refs.songList.querySelector('.svc-presenter-input-rail');
                       const preview=sidebar.querySelector('.svc-presenter-live-panel');
                       assert(!sidebar.querySelector('[data-presenter-citation-reference-input]'),'sidebar duplicate');
@@ -66,7 +70,7 @@ try:
                       input.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true}));
                       assert(submissions===0,'IME submitted scripture');
                       input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
-                      assert(submissions===1,'toolbar Enter lost handler ');appendPresenterCitationReference=append;
+                      assert(submissions===1,'toolbar Enter lost handler '+JSON.stringify({submissions,connected:input.isConnected}));appendPresenterCitationReference=append;
                       const retained=document.querySelector('.svc-presenter-toolbar [data-presenter-citation-reference-input]');
                       assert(retained===input&&retained.value==='요 15:9','DOM owner or draft lost');
                       assert(document.activeElement===retained && retained.selectionStart===2 && retained.selectionEnd===4,'focus/caret lost');

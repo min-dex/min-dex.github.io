@@ -36,9 +36,12 @@ try:
               state.loadedWorshipServiceIds.add(service.id);state.selectedServiceId=service.id;state.module='presenter';
               const host=document.createElement('div');
               refs.detailPane.append(host);
-              host.innerHTML=renderPresenterBoardSubgroup({id:item.id,label:'광고',slides:[]},-1,service.id,{showHead:true});
-              const field=host.querySelector('header [aria-label="광고 담당"]');
+              host.innerHTML=renderPresenterBoardSubgroup({id:item.id,label:'광고',title:'주간 소식 원문',slides:[]},-1,service.id,{showHead:true});
+              const field=host.querySelector('.svc-board-subgroup-control-item > .svc-presenter-input-field > [aria-label="광고 담당"]');
               if(!field || host.querySelectorAll('[data-service-item-field="assignee"]').length!==1) throw Error('담당자 위치');
+              const news=host.querySelector('textarea[aria-label="주간 소식"]');
+              if(!news?.value.includes('주간 소식 원문') || news.parentElement.querySelector('span')
+                || host.querySelector('header .svc-board-subgroup-head strong')) throw Error('광고 본문 제목 중복');
               if(field.value || field.placeholder!=='허호범 선생님')throw Error('청소년부 담당 기본값');
               field.value='테스트 선생님';
               markServiceInputFeedbackChanged(field);
@@ -78,7 +81,7 @@ try:
               if(MindexBulletin.applySourceSnapshot(manual,snapshot).announcer!==row.person)throw Error('직접 입력 담당 변경');
               return bulletin.announcer===row.person && bulletin.news==='주간 소식 원문';
             }""")
-            print(engine, "PASS announcement editor body, header assignee, saved person and linked bulletin")
+            print(engine, "PASS announcement editor body, inline assignee, saved person and linked bulletin")
             browser.close()
 finally:
     server.shutdown()

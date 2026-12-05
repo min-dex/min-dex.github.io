@@ -771,7 +771,6 @@ function completePresenterCitationSave(feedback, saved, autoOutput, submittedInp
 function renderPresenterCitationComposer(subgroup, serviceId) {
   const slide = subgroup.slides.find(({ slide }) => slide?.liveScriptureControl)?.slide;
   if (!slide?.elementId) return "";
-  const hintId = escapeAttr(`citation-enter-${serviceId}-${slide.elementId}`);
   const feedback = presenterCitationFeedback;
   const status = feedback?.serviceId === serviceId && feedback.elementId === slide.elementId ? feedback.text : "";
   return `
@@ -788,9 +787,8 @@ function renderPresenterCitationComposer(subgroup, serviceId) {
           data-presenter-citation-reference-input data-service-id="${escapeAttr(serviceId)}"
           data-presenter-citation-element-id="${escapeAttr(slide.elementId)}"
           data-presenter-citation-slot-key="${escapeAttr(slide.slotKey || "")}"
-          placeholder="예: 롬 5:7–8; 요 15:9" aria-label="실시간 인용 구절" aria-describedby="${hintId}" autocomplete="off" />
-        <div class="svc-citation-field-meta"><small class="svc-citation-enter-hint" id="${hintId}">Enter로 추가</small>
-          <small data-citation-status role="status">${escapeHtml(status)}</small></div>
+          placeholder="예: 롬 5:7–8; 요 15:9" aria-label="실시간 인용 구절" autocomplete="off" />
+        <small data-citation-status role="status">${escapeHtml(status)}</small>
       </div>
     </div>`;
 }
