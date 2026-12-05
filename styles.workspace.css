@@ -3530,6 +3530,17 @@ body:not(.presenter-output-body) .svc-volume-control input.svc-music-volume:focu
 .svc-board-subgroup-head-row > .svc-board-subgroup-head {
   flex: 1 1 160px;
 }
+.svc-board-subgroup-head-row.has-announcement-assignee > .svc-board-subgroup-head {
+  flex: 0 1 auto;
+}
+.svc-board-announcement-assignee {
+  flex: 0 1 160px;
+  width: 160px;
+  max-width: 100%;
+}
+.svc-board-subgroup-head-row.has-announcement-assignee > .svc-board-subgroup-flow {
+  margin-inline-start: auto;
+}
 .svc-board-subgroup-control-head {
   display: flex;
   flex: 1 0 100%;

@@ -10653,8 +10653,15 @@ async function resolveAndSaveCommittedServiceItem(serviceId, index, options = {}
   }
 }
 
+function serviceInputFeedbackFields(editor) {
+  const fields = [...editor.querySelectorAll("[data-service-item-field]")];
+  const announcementAssignee = editor.closest(".svc-board-subgroup")?.querySelector(".svc-board-announcement-assignee");
+  if (announcementAssignee && announcementAssignee.dataset.serviceItemIndex === editor.dataset.serviceItemIndex) fields.push(announcementAssignee);
+  return fields;
+}
+
 function serviceInputFeedbackSignature(editor) {
-  return JSON.stringify([...editor.querySelectorAll("input[data-service-item-field], textarea[data-service-item-field], select[data-service-item-field]")]
+  return JSON.stringify(serviceInputFeedbackFields(editor)
     .map((field) => [field.dataset.serviceItemField, field.value, field.checked]));
 }
 
@@ -10683,7 +10690,9 @@ function setServiceInputFeedback(editor, status) {
 }
 
 function markServiceInputFeedbackChanged(field) {
-  const editor = field.closest(".svc-board-subgroup-control-item");
+  const editor = field.closest(".svc-board-subgroup-control-item")
+    || (field.matches(".svc-board-announcement-assignee")
+      ? field.closest(".svc-board-subgroup")?.querySelector(".svc-board-subgroup-control-item") : null);
   if (editor) setServiceInputFeedback(editor, "modified");
 }
 
@@ -10702,7 +10711,7 @@ function beginServiceInputFeedback(serviceId, itemId) {
 function finishServiceInputFeedback(snapshots, saved) {
   for (const { editor, signature } of snapshots) {
     if (!editor.isConnected) continue;
-    const pending = [...editor.querySelectorAll("[data-service-item-field]")]
+    const pending = serviceInputFeedbackFields(editor)
       .some((field) => isDeferredServiceTextInput(field)
         && field.dataset.initialValue !== undefined && field.dataset.initialValue !== field.value);
     setServiceInputFeedback(editor, !saved ? "error"
