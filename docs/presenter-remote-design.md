@@ -657,6 +657,10 @@ during lookup reject the late result; no automatic retry is introduced.
 sermon-title item in this service and uses the normal presenter jump path, which
 clears temporary scripture. It is disabled if no such slide exists.
 Live reference is displayed separately; state updates never replace typed input.
+The Remote command completes after the PC selects the first verse. Navigation
+can proceed while the atomic save runs. Only another scripture submission waits
+for that save. The Remote displays the separate save result and retains the
+address for retry. Save results are scoped to the current service/output session.
 Only the selected citation item is saved through the existing atomic path; DB schema and stored lyrics are unchanged.
 
 

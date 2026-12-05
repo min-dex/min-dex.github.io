@@ -1,7 +1,7 @@
 import {obtainOutputPairing} from './mindex.output-pairing.mjs?v=5';
 import {adminRpc,relayRegistration,outputDirectorySummary} from './mindex.remote-admin.mjs?v=12';
 import {createPreview,createListPreview} from './remote.preview.mjs?v=3';
-import {openRemote} from './mindex.remote-session.mjs?v=16';
+import {openRemote} from './mindex.remote-session.mjs?v=17';
 import {setupPhoneExperience} from './remote.screen.mjs?v=5';
 window.lucide?.createIcons();
 const screenAwake=setupPhoneExperience();
@@ -138,6 +138,8 @@ function paint(){
 }
 function state(value){
  view=value;$('controller').hidden=!value;
+ const saveStatus={saving:'말씀 저장 중…',saved:'말씀 저장됨',failed:'말씀 저장 실패 · 주소를 확인하고 다시 송출해 주세요.'}[value?.scriptureSave]||'';
+ if($('scriptureSaveStatus').textContent!==saveStatus)$('scriptureSaveStatus').textContent=saveStatus;
  if(!value){currentPreview('','');nextPreview('','');$('nextPreview').open=false;$('nextTitle').textContent='마지막 슬라이드';return paint();}
  $('pairForm').hidden=true;$('position').textContent=value.outputState==='standby'?'송출 대기':value.outputState==='starting'?'송출 준비 중':`${value.index+1} / ${value.total}`;
  $('phonePosition').textContent=$('position').textContent;
@@ -260,7 +262,7 @@ function renderSlides(data){
  paint();
 }
 function remoteResult(r){
- $(['scripture-show','sermon-title'].includes(feedbackAction)?'scriptureFeedback':'result').textContent=r.message;
+ $(['scripture-show','sermon-title'].includes(feedbackAction)?'scriptureFeedback':'result').textContent=feedbackAction==='scripture-show'&&r.ok?'':r.message;
  if(jumpPending){jumpPending=false;$('slidesStatus').textContent=r.message;}
  paint();
 }

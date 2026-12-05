@@ -410,7 +410,6 @@ function updateLiveScriptureDraft(value, serviceId = state.selectedServiceId || 
   state.presenterScriptureDrafts[serviceId] = String(value || "");
   if (state.presenter.serviceId === serviceId) state.presenter.liveScripture.draft = String(value || "");
 }
-
 const pendingPresenterCitationRequests = new Set();
 let presenterCitationAutoOutput = true;
 
@@ -529,6 +528,7 @@ async function appendPresenterCitationReference(input, options = {}) {
         reservedWindow = null;
       }
       if (shouldOpenOutput) await openPresenterOutput(serviceId);
+      if (state.presenter.serviceId === serviceId && state.presenter.slides[state.presenter.index]?.id === slides[targetIndex].id && !state.presenter.safetyBlank) options.onOutputSelected?.();
       focusPresenterCitationNext(input, serviceId);
     } else {
       renderPresenterControlState(serviceId);
@@ -537,6 +537,7 @@ async function appendPresenterCitationReference(input, options = {}) {
       _itemId: targetElementId, renderAfterSave: false, silent: true,
     });
     completePresenterCitationSave(feedback, saved, autoOutput, input, rawValue);
+    options.onSaveResult?.(saved);
     if (!saved) return { ok: false, message: "말씀 저장을 완료하지 못했습니다. PC의 저장 상태를 확인해 주세요." };
     if (autoOutput && (!outputStillCurrent || state.selectedServiceId !== serviceId)) return { ok: false, message: "구절은 추가했지만 PC 화면이 바뀌어 송출하지 않았습니다." };
     return { ok: true, index: targetIndex };
@@ -551,7 +552,6 @@ async function appendPresenterCitationReference(input, options = {}) {
     pendingPresenterCitationRequests.delete(requestKey);
   }
 }
-
 function presenterSlideMatchesScriptureReference(slide = {}, targetReference = null) {
   if (!targetReference?.book?.code) return false;
   const slideReference = parseBibleReference(slide?.title || slide?.marker || "");

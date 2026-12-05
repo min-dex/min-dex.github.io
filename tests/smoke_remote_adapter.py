@@ -33,9 +33,15 @@ try:
      memo.manualScripture={reference:'요 3:16-17',verses:[{number:16,text:'첫 검증 구절'},{number:17,text:'다음 검증 구절'}]};
      item.memo=serializeServiceItemMemo(memo);
     };
-    let scriptureSaves=0;saveServiceItemPatch=async()=>{scriptureSaves++;return true};
+    let scriptureSaves=0,finishSave;
+    saveServiceItemPatch=()=>{scriptureSaves++;return new Promise(resolve=>{finishSave=resolve});};
     const beforeCount=state.presenter.slides.length;
-    await adapter.execute('scripture-show',{query:'요 3:16-17'});
+    const scriptureGate=createGate(adapter);
+    let scriptureSnapshot=scriptureGate.connect('scripture-phone');
+    const sendScriptureCommand=(sequence,action,target)=>scriptureGate.command('scripture-phone',{...scriptureSnapshot,id:id(),sequence,action,target});
+    const sent=await sendScriptureCommand(1,'scripture-show',{query:'요 3:16-17'});
+    check(sent.ok&&adapter.read().scriptureSave==='saving','command waited for persistence');
+    check(!adapter.read().allowed.includes('scripture-show')&&adapter.read().allowed.includes('next'),'wrong commands during save');
     check(!state.presenter.liveScripture.active,'legacy scripture overlay used');
     check(state.presenter.slides.length>=beforeCount+2&&scriptureSaves===1,'citation slides were not added and saved');
     const citationSlide=state.presenter.slides[state.presenter.index];
@@ -43,7 +49,14 @@ try:
     check(adapter.read().liveReference===citationSlide.title,'remote reference differs from current citation');
     const rendered=document.createElement('div');rendered.innerHTML=renderPresenterSlideFrame(citationSlide,{noChromakey:true});
     check(rendered.querySelector('.presenter-scripture-reading-ref'),'current fullscreen citation layout missing');
-    await adapter.execute('next');check(state.presenter.slides[state.presenter.index].scriptureVerse===17,'next verse not reachable');
+    scriptureSnapshot=scriptureGate.snapshot();
+    check((await sendScriptureCommand(2,'next')).ok&&state.presenter.slides[state.presenter.index].scriptureVerse===17,'next verse blocked by save');
+    finishSave(false);await Promise.resolve();
+    check(adapter.read().scriptureSave==='failed'&&adapter.read().allowed.includes('scripture-show'),'save failure or retry not reported');
+    check(state.presenter.slides[state.presenter.index].scriptureVerse===17,'late save failure moved the slide');
+    saveServiceItemPatch=async()=>true;
+    await adapter.execute('scripture-show',{query:'요 3:16-17'});await Promise.resolve();
+    check(adapter.read().scriptureSave==='saved','retry save success not reported');
     await adapter.execute('sermon-title');
     check(state.presenter.slides[state.presenter.index].elementId==='remote-0'&&!state.presenter.liveScripture.active,'real sermon return failed');
     for(const query of ['', 'x'.repeat(201), 123]){
