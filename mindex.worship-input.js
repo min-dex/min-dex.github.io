@@ -1837,10 +1837,12 @@ function syncServiceFormInputError(field) {
   const target = group?.querySelector("[data-live-form-warnings]");
   if (!target) return;
   const liveWarnings = [...group.querySelectorAll('.svc-form-hint')].flatMap(input => {
+    if (input === field) return warnings;
     const id = input.dataset.serviceId || state.selectedServiceId;
     return serviceFormInputWarnings(getServiceItems(id)[Number(input.dataset.serviceItemIndex)], input.value);
   });
-  target.innerHTML = renderPresenterWarnings(uniqueList([...JSON.parse(target.dataset.staticWarnings || "[]"), ...liveWarnings]));
+  const markup = renderPresenterWarnings(uniqueList([...JSON.parse(target.dataset.staticWarnings || "[]"), ...liveWarnings]));
+  if (target.innerHTML !== markup) target.innerHTML = markup;
 }
 
 function serviceScriptureDraftProblem(item, value) {

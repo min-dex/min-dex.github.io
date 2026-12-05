@@ -152,6 +152,11 @@ try:
     field.value='V0-C';field.setSelectionRange(1,2);syncServiceFormInputError(field);
     if(field.title!=='V0 없음'||field.value!=='V0-C'||field.selectionStart!==1||field.selectionEnd!==2||document.activeElement!==field)throw Error('live input/selection');
     if(host.querySelector('[data-live-form-warnings]').textContent!=='별도 안내V0 없음')throw Error('header live token');
+    const build=buildPresenterSlidesForServiceItem, notice=host.querySelector('[data-live-form-warnings]').firstElementChild;
+    let builds=0;
+    buildPresenterSlidesForServiceItem=(...args)=>{builds++;return build(...args)};
+    try{syncServiceFormInputError(field)}finally{buildPresenterSlidesForServiceItem=build}
+    if(builds!==1||host.querySelector('[data-live-form-warnings]').firstElementChild!==notice)throw Error('duplicate validation or identical warning repaint');
     if(JSON.stringify(item)!==before)throw Error('validation changed stored item');
    }""")
    print('PASS',engine,'form error initial/live/recovery, full token, both-theme colors and unchanged input/selection/model')

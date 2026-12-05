@@ -51,6 +51,23 @@ try:
               });
               check(!visibleDeferred.length,'visible deferred board left blank after rapid scroll');
               check(root.querySelectorAll('.svc-slide-thumb').length>10,'deferred slides were not hydrated');
+              presenterControllerIsLive=()=>true;
+              const zero=findPresenterBoardThumbByIndex(root,service.id,0);
+              zero.classList.add('selected');zero.setAttribute('aria-pressed','true');
+              zero.closest('.svc-slide-thumb-wrap').classList.add('selected');
+              let sizeAudits=0;presenterPreviewScaleNeedsUpdate=()=>{sizeAudits++;return false};
+              for(const index of [0,1,0]) {
+                state.presenter.index=index;
+                renderPresenterControlState(service.id,false,true);
+                const thumb=findPresenterBoardThumbByIndex(root,service.id,index);
+                check(root.querySelectorAll('.svc-slide-thumb.active').length===1&&thumb.classList.contains('active')
+                  &&thumb.getAttribute('aria-current')==='step','live navigation marks');
+              }
+              check(zero.getAttribute('aria-pressed')==='false'&&!root.querySelector('.svc-slide-thumb-wrap.selected'),'offline selection stuck');
+              state.presenter.safetyBlank=true;renderPresenterControlState(service.id,false,true);
+              check(!root.querySelector('.svc-slide-thumb[aria-current],.svc-slide-thumb.active,.svc-board-section.active'),'blackout left active marks');
+              state.presenter.safetyBlank=false;renderPresenterControlState(service.id,false,true);
+              check(zero.classList.contains('active')&&sizeAudits===0,'unchanged board rescaled or did not restore active mark');
               return 'PASS '+(focused?'horizontal':'vertical')+' rapid scroll hydrates visible controller sections';
             }''', focused), flush=True)
             browser.close()

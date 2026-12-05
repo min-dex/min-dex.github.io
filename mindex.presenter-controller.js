@@ -101,7 +101,7 @@ function runPresenterAction(action, serviceId = state.selectedServiceId, options
     && previousSlide?.type === "scripture" && previousSlide.citationQuickInsert
     && currentSlide?.type === "scripture" && currentSlide.citationQuickInsert
     && previousSlide.elementId && previousSlide.elementId === currentSlide.elementId;
-  renderPresenterControlState(serviceId, sameCitation);
+  renderPresenterControlState(serviceId, sameCitation, sameDeck && presenterControllerIsLive(serviceId));
   if (options.scrollOutline !== false) scrollPresenterOutlineToActive(serviceId);
   if (options.scroll !== false && ["next", "prev", "first", "last", "jump"].includes(action)) {
     scrollPresenterBoardToIndexStable(serviceId, p.index, { force: false });
@@ -692,14 +692,14 @@ function stopPresenterOutputWindowMonitor() {
   state.presenter.outputWindowMonitor = null;
 }
 
-function renderPresenterControlState(serviceId = state.selectedServiceId, reuseOutline = false) {
+function renderPresenterControlState(serviceId = state.selectedServiceId, reuseOutline = false, navigation = false) {
   window.MindexRemote?.notify();
-  const result = withServiceItemsScope(() => renderPresenterControlStateUnscoped(serviceId, reuseOutline));
+  const result = withServiceItemsScope(() => renderPresenterControlStateUnscoped(serviceId, reuseOutline, navigation));
   syncPresenterFocusView();
   return result;
 }
 
-function renderPresenterControlStateUnscoped(serviceId, reuseOutline) {
+function renderPresenterControlStateUnscoped(serviceId, reuseOutline, navigation) {
   updateServiceMusicTransportControls();
   renderLiveServiceReturnControl();
   if (state.module === "presenter" && state.selectedServiceId === serviceId) {
@@ -718,11 +718,12 @@ function renderPresenterControlStateUnscoped(serviceId, reuseOutline) {
         root.className = presenterControlsClassName(active, presenterServiceUsesChromakey(service));
         if (sideRoot) patchPresenterControlsTop(sideRoot, service, slides, active, index);
         else setRightSidebarContent(renderPresenterRightSidebar(service, slides, active, index));
-        patchPresenterBoardActiveState(root, serviceId, active, index);
+        if (navigation) patchPresenterBoardNavigation(root, serviceId, active, index);
+        else patchPresenterBoardActiveState(root, serviceId, active, index);
         patchServiceOutlineActiveState(serviceId);
-        clearPresenterTransientBoardActiveMarks(root, serviceId);
+        if (!navigation) clearPresenterTransientBoardActiveMarks(root, serviceId);
         refreshIcons();
-        if (presenterPreviewScaleNeedsUpdate(root)) schedulePresenterPreviewScaleUpdate(root);
+        if (!navigation && presenterPreviewScaleNeedsUpdate(root)) schedulePresenterPreviewScaleUpdate(root);
         updateSaveState();
         return;
       }

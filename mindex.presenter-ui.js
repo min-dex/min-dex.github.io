@@ -508,6 +508,26 @@ function renderPresenterFocusView() {
   </div>`;
 }
 
+function patchPresenterBoardNavigation(root, serviceId, active, index) {
+  const activeIndex = presenterBoardActiveIndex(state.presenter.slides, active, index);
+  const thumb = activeIndex >= 0 ? findPresenterBoardThumbByIndex(root, serviceId, activeIndex) : null;
+  const marks = new Set(thumb ? [thumb, thumb.closest(".svc-slide-thumb-wrap"),
+    thumb.closest(".svc-board-subgroup"), thumb.closest(".svc-board-section")].filter(Boolean) : []);
+  for (const node of root.querySelectorAll(".svc-slide-thumb:is(.active,[aria-current]), .svc-slide-thumb-wrap.active, .svc-board-subgroup.active, .svc-board-section.active")) {
+    if (marks.has(node)) continue;
+    node.classList.remove("active");
+    if (node.matches(".svc-slide-thumb")) node.removeAttribute("aria-current");
+  }
+  for (const node of marks) if (!node.classList.contains("active")) node.classList.add("active");
+  if (thumb && thumb.getAttribute("aria-current") !== "step") thumb.setAttribute("aria-current", "step");
+  // Live navigation clears the offline board selection. Don't rewrite the
+  // unselected thumbnails or rescale their frames; the resize observer owns that.
+  for (const node of root.querySelectorAll(".svc-slide-thumb:is(.selected,[aria-pressed=true]), .svc-slide-thumb-wrap.selected")) {
+    node.classList.remove("selected");
+    if (node.matches(".svc-slide-thumb")) node.setAttribute("aria-pressed", "false");
+  }
+}
+
 function syncPresenterFocusView() {
   const root = document.getElementById('servicePresenterControls');
   if (!root) { presenterTools.close(); return; }
