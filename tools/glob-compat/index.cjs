@@ -3,7 +3,9 @@ const modern = require('glob');
 const { braceExpand } = require('minimatch');
 
 function complete(matches, pattern, options) {
-  return matches.length || !options.nonull ? matches : braceExpand(pattern, options);
+  if (!matches.length && options.nonull) return braceExpand(pattern, options);
+  // Glob 7 returned forward-slash path strings on Windows too.
+  return process.platform === 'win32' ? matches.map(file => file.replaceAll('\\', '/')) : matches;
 }
 
 function glob(pattern, options, callback) {

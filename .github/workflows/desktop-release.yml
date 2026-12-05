@@ -36,6 +36,7 @@ on:
       - mindex.presenter-lifetime.js
       - mindex.icons.js
       - tools/minimatch-compat/**
+      - tools/glob-compat/**
       - tests/verify_candidate_package.cjs
       - tests/test_desktop_youtube_local.cjs
       - tests/test_desktop_upgrade.cjs
