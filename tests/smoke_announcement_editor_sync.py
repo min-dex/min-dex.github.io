@@ -39,6 +39,7 @@ try:
               host.innerHTML=renderPresenterBoardSubgroup({id:item.id,label:'광고',slides:[]},-1,service.id,{showHead:true});
               const field=host.querySelector('header [aria-label="광고 담당"]');
               if(!field || host.querySelectorAll('[data-service-item-field="assignee"]').length!==1) throw Error('담당자 위치');
+              if(field.value || field.placeholder!=='허호범 선생님')throw Error('청소년부 담당 기본값');
               field.value='테스트 선생님';
               markServiceInputFeedbackChanged(field);
               if(host.querySelector('[data-service-input-status]').textContent!=='미저장') throw Error('저장 피드백');
@@ -57,6 +58,17 @@ try:
               if(restored?.assignee!==row.person) throw Error('재열기');
               const bulletin=MindexBulletin.resolveSource({service:{id:service.id,service_type_id:'youth',service_date:service.date},
                 sections:rows.sections,elements:rows.elements,linkedWorship:true});
+              const defaults = [
+                ['children','2026-12-06','인도자'],
+                ['youth','2026-12-06','허호범 선생님'],
+                ['young_adult','2026-12-05','박지훈 서기'],
+                ['young-adult','2026-12-06','이슬 총무'],
+              ];
+              for(const [type,date,expected] of defaults){
+                const preview=MindexBulletin.resolveSource({service:{id:service.id,service_type_id:type,service_date:date},
+                  sections:rows.sections,elements:[{...row,person:''}],linkedWorship:true});
+                if(preview.announcer!==expected)throw Error(type+' '+date+' '+preview.announcer);
+              }
               return bulletin.announcer===row.person && bulletin.news==='주간 소식 원문';
             }""")
             print(engine, "PASS announcement editor body, header assignee, saved person and linked bulletin")

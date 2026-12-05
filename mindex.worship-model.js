@@ -7,6 +7,16 @@ function worshipOpeningBodyText(typeId = '') {
   return WORSHIP_LITURGICAL_DEFAULTS[WORSHIP_SERVICE_TYPE_ALIASES[typeId] || typeId]?.opening || '';
 }
 
+function worshipAnnouncementDefaultAssignee(service = {}) {
+  const rawType = service.type_id || service.service_type_id;
+  const type = WORSHIP_SERVICE_TYPE_ALIASES[rawType] || rawType;
+  if (type === "children") return "인도자";
+  if (type === "youth") return "허호범 선생님";
+  const date = String(service.date || service.service_date || "");
+  if (type !== "young-adult" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return "";
+  return date < "2026-12-06" ? "박지훈 서기" : "이슬 총무";
+}
+
 function worshipOpeningText(item, memo, displayText, canonical) {
   const explicit = Array.isArray(memo.slides) ? memo.slides.join('\n\n').trim() : '';
   if (explicit) return explicit;

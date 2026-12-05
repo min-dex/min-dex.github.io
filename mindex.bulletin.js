@@ -462,12 +462,16 @@
     const reference=settings.archiveReference!==false?archived:null;
     source.hasArchiveReference=!!archived;
     source.archiveReference=!!reference;
-    source.announcer=source.order.find(r=>r.label==="광고")?.person||"";
+    const announcementRow=source.order.find(r=>r.label==="광고");
+    source.announcer=announcementRow?.person||"";
     if(reference){
       for(const key of ["outline","sermonReference","outlineTitle","outlineColumns"])source[key]=reference[key];
       if(!source.leader)source.leader=reference.leader;
       if(!source.announcer)source.announcer=reference.announcer;
       if(source.rosterMonth===date.slice(0,7))source.prayers=source.prayers.map((r,i)=>({...r,person:reference.roster[i]||r.person}));
+    }
+    if (linkedWorship && announcementRow && !source.announcer) {
+      source.announcer=worshipAnnouncementDefaultAssignee(service);
     }
     // All reviewed 2026 youth issues include prayer between praise and the reading.
     const printPrayer=["young_adult","young-adult"].includes(service.service_type_id)&&date>="2026-01-18";

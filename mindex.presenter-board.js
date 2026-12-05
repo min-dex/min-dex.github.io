@@ -962,7 +962,8 @@ function renderPresenterBoardSubgroup(subgroup, activeIndex, serviceId, options 
   const announcementAssignee = headerContext && isAnnouncementTextInputItem(headerContext.item)
     ? `<input class="svc-presenter-input-control svc-board-announcement-assignee" type="text"
         data-service-item-field="assignee" data-service-id="${escapeAttr(serviceId)}" data-service-item-index="${headerContext.index}"
-        value="${escapeAttr(headerContext.item.assignee || "")}" placeholder="담당" aria-label="광고 담당"
+        value="${escapeAttr(headerContext.item.assignee || "")}"
+        placeholder="${escapeAttr(worshipAnnouncementDefaultAssignee(headerContext.service) || "담당")}" aria-label="광고 담당"
         onkeydown="handleDetailKeydown(event)" />` : "";
   const structureActions = context ? renderPresenterBoardStructureActions(serviceId, context) : "";
   const itemIndexAttr = context ? ` data-service-item-index="${escapeAttr(String(context.index))}"` : "";
