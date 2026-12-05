@@ -1566,9 +1566,12 @@ span.presenter-announcement-paren,
 .presenter-announcement-region--news{padding-top:1cqh}
 .presenter-slide--liturgical-body[data-section-key="announcements"] .presenter-announcement-items{font-size:calc(60 * var(--presenter-stage-unit))}
 .presenter-announcement-region--footer{font-size:calc(50 * var(--presenter-stage-unit))}
+.presenter-announcement-layout:has(>.presenter-announcement-region--footer:empty)>.presenter-announcement-region--news{grid-row:2 / -1}
+.presenter-announcement-region--footer:empty{display:none}
 .presenter-announcement-region--footer>.presenter-announcement-item:first-child{margin-top:auto}
 .presenter-announcement-region>.presenter-announcement-item{flex-shrink:0}
 .presenter-announcement-region .presenter-announcement-copy{align-items:stretch}
+.presenter-announcement-region--news .presenter-announcement-copy>span{overflow-wrap:anywhere}
 
 .presenter-slide--lyrics[data-section-key="announcements"]>.presenter-slide-text{font-weight:600}
 .presenter-slide--lyrics[data-section-key="announcements"]>.presenter-slide-text strong{font-weight:800}

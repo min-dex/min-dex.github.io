@@ -110,7 +110,7 @@ try:
                       check(summary.includes('왼쪽에서 입력한 공지') && summary.includes('명시 담당') && !summary.includes('인도자'),'closed row shows unrelated title');
                       const preview=buildPresenterSlidesForServiceItem(reopened,service,0).filter(slide=>slide.announcementRegions);
                       const numberedNews=editedNews.replace(/^1\. /,'① ').replace(/\\n2\. /,'\\n② ');
-                      check(preview.length===2 && preview.map(slide=>slide.announcementRegions.news).join('\\n')===numberedNews,'preview pages lost ordered multiline news or blank lines');
+                      check(preview.length===1 && preview[0].announcementRegions.news===numberedNews,'preview pages lost ordered multiline news or blank lines');
                       check(preview.every(slide=>slide.announcementRegions.welcome===restored.welcome && slide.announcementRegions.footer===restored.footer),'preview pages lost welcome/footer');
                       const legacy=structuredClone(reopened);
                       legacy.memo=serializeServiceItemMemo({elementType:'plain_text',inputMode:'text',slides:['1. 소식\\n설명','2. 소식']});

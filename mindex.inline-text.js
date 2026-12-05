@@ -87,37 +87,67 @@
     const end=numbered(input.value,input.selectionEnd,markersOnly,isFooter(input)).caret,direction=input.selectionDirection;
     input.value=result.value;input.setSelectionRange(result.caret,end,direction);
   }
-  // Derived display pages only: never replace the authored announcement regions.
-  function announcementPages(items) {
+  // The caller measures the output. Preserve authored line breaks and emphasis
+  // inside each fragment and carry the item number across page boundaries.
+  function announcementPages(items, fits) {
     const pages=[];
+    let page=[];
+    const flush=()=>{if(page.length)pages.push(page);page=[];};
     for(const item of items) {
-      let lines=[],line='',width=0,rows=1,bold=false;
-      const flush=()=>{lines.push(line);pages.push({...item,lines});lines=[];line='';width=0;rows=1;bold=false;};
-      for(const [index,raw] of item.lines.entries()) {
-        if(index) {
-          lines.push(line);line='';width=0;bold=false;
-          if(++rows>5){pages.push({...item,lines});lines=[];rows=1;}
-        }
-        const tokens=[];
-        for(const run of runs(raw))for(const text of run.text.match(/\s+|\S+/gu)||[]) {
-          const space=/^\s/u.test(text),last=tokens.at(-1),part={text,bold:run.bold};
-          if(last&&last.space===space){last.text+=text;last.parts.push(part);}
-          else tokens.push({text,space,parts:[part]});
-        }
-        for(const token of tokens) {
-          // Conservative 22em columns at the existing 60px news size. Split at
-          // word boundaries; the normal fitter handles an indivisible long word.
-          const size=Array.from(token.text).reduce((n,c)=>n+(/\s/u.test(c)?.5:/[ -~]/.test(c)?.65:1),0);
-          if(width&&width+size>22) {
-            width=0;
-            if(++rows>5){flush();}
-          }
-          for(const part of token.parts){line=part.bold&&bold?line.slice(0,-2)+part.text+'**':line+(part.bold?`**${part.text}**`:part.text);bold=!!part.bold;}
-          width+=size;
+      if(fits([...page,item])) {page.push(item);continue;}
+      if(page.length){
+        flush();
+        if(fits([item])) {page.push(item);continue;}
+      }
+      const runsWithOffsets=[];
+      let text="";
+      for(const [i,line] of item.lines.entries()){
+        if(i)text+="\n";
+        for(const run of runs(line)){
+          runsWithOffsets.push({...run,start:text.length,end:text.length+run.text.length});
+          text+=run.text;
         }
       }
-      if(line||lines.length)flush();
+      const words=[...text.matchAll(/\S+/gu)];
+      const fragment=(first,last)=>{
+        const start=first===0?0:words[first].index;
+        const end=last===words.length-1?text.length:words[last].index+words[last][0].length;
+        let styled="",cursor=start;
+        for(const run of runsWithOffsets){
+          if(run.end<=start||run.start>=end)continue;
+          const left=Math.max(run.start,start),right=Math.min(run.end,end);
+          styled+=text.slice(cursor,left);
+          const body=text.slice(left,right);
+          styled+=run.bold?`**${body}**`:body;
+          cursor=right;
+        }
+        return {...item,lines:(styled+text.slice(cursor,end)).split("\n")};
+      };
+      for(let first=0;first<words.length;){
+        let low=first,high=words.length-1,last=first-1;
+        while(low<=high){
+          const middle=Math.floor((low+high)/2);
+          if(fits([...page,fragment(first,middle)])){last=middle;low=middle+1;}
+          else high=middle-1;
+        }
+        if(last<first&&page.length){flush();continue;}
+        if(last<first){
+          // A single unbroken token can span more than a whole slide.
+          const word=words[first];
+          const letters=Array.from(new Intl.Segmenter("ko",{granularity:"grapheme"}).segment(word[0]),
+            ({segment,index})=>({0:segment,index:word.index+index}));
+          if(letters.length>1){
+            words.splice(first,1,...letters);
+            continue;
+          }
+        }
+        last=Math.max(first,last);
+        page.push(fragment(first,last));
+        first=last+1;
+        if(first<words.length)flush();
+      }
     }
+    flush();
     return pages;
   }
 

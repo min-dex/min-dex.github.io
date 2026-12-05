@@ -150,10 +150,13 @@ function presenterAnnouncementItems(text = "") {
   return items.filter((item) => item.lines.some((line) => line.trim()));
 }
 
-function presenterAnnouncementBodyText(text = "") {
-  return presenterAnnouncementItems(text)
-    .flatMap((item) => item.lines.map((line, index) => (index === 0 && item.marker ? `${item.marker} ${line}` : line)))
+function serializePresenterAnnouncementItems(items) {
+  return items.flatMap((item) => item.lines.map((line, index) => (index === 0 && item.marker ? `${item.marker} ${line}` : line)))
     .join("\n");
+}
+
+function presenterAnnouncementBodyText(text = "") {
+  return serializePresenterAnnouncementItems(presenterAnnouncementItems(text));
 }
 
 function liturgicalBodyText(item = {}, memo = parseServiceItemMemo(item?.memo), displayText = "", service = {}) {
@@ -238,14 +241,16 @@ function buildPresenterLiturgicalBodySlides(item, section, index, service, memo,
       const regions=explicit
         ? Object.fromEntries(Object.entries(explicit).map(([key,value])=>[key,presenterAnnouncementItems(value)]))
         : presenterAnnouncementRegions(announcementItems);
-      const pages=window.MindexInlineText.announcementPages(regions.news);
-      const serialize=items=>items.map(entry=>entry.lines.map((line,i)=>i===0&&entry.marker?`${entry.marker} ${line}`:line).join("\n")).join("\n");
+      const pageRegions={welcome:explicit?.welcome??serializePresenterAnnouncementItems(regions.welcome),news:"",footer:explicit?.footer??serializePresenterAnnouncementItems(regions.footer)};
+      const pages=regions.news.length
+        ? paginatePresenterAnnouncements(regions.news,{...base,layout:PRESENTER_SLIDE_LAYOUTS.CENTER_TEXT,type:"liturgical-body",announcementRegions:pageRegions},service)
+        : [];
       if(pages.length)return pages.map((page,pageIndex)=>{
-        const pageRegions={welcome:explicit?.welcome??serialize(regions.welcome),news:serialize([page]),footer:explicit?.footer??serialize(regions.footer)};
-        const pageText=Object.values(pageRegions).filter(Boolean).join("\n\n");
+        const announcementRegions={...pageRegions,news:serializePresenterAnnouncementItems(page)};
+        const pageText=Object.values(announcementRegions).filter(Boolean).join("\n\n");
         return {...base,id:`${item.id || index}:liturgical-body${pageIndex?`:${pageIndex}`:''}`,
           layout:PRESENTER_SLIDE_LAYOUTS.CENTER_TEXT,type:"liturgical-body",
-          announcementRegions:pageRegions,announcementItems:presenterAnnouncementItems(pageText),
+          announcementRegions,announcementItems:presenterAnnouncementItems(pageText),
           text:pageText,bodyText:pageText,sort:index+pageIndex/100};
       });
     }
@@ -262,8 +267,12 @@ function buildPresenterLiturgicalBodySlides(item, section, index, service, memo,
   const chromakeyText = title === "사도신경" && text === PRESENTER_PUBLIC_APOSTLES_CREED_TEXT
     ? PRESENTER_PUBLIC_APOSTLES_CREED_CHROMAKEY_TEXT
     : text;
-  const chunks=announcementItems.length
-    ? announcementItems.flatMap(entry=>presenterLiturgicalChromakeyChunks(title,entry.lines.map((line,i)=>i===0&&entry.marker?`${entry.marker} ${line}`:line).join("\n")))
+  const chromakeySlide={...base,layout:PRESENTER_SLIDE_LAYOUTS.LOWER_BAR_TEXT,type:"lyrics",text};
+  const chromakeyItems=base.announcementRegions
+    ? Object.values(base.announcementRegions).flatMap(presenterAnnouncementItems)
+    : announcementItems;
+  const chunks=chromakeyItems.length
+    ? paginatePresenterAnnouncements(chromakeyItems,chromakeySlide,service).map(serializePresenterAnnouncementItems)
     : presenterLiturgicalChromakeyChunks(title,chromakeyText);
   return chunks.map((chunk, chunkIndex) => ({
     id: `${item.id || index}:liturgical:${chunkIndex}`,
@@ -3213,6 +3222,14 @@ function invalidatePresenterFontFits() {
 document.fonts?.addEventListener("loadingdone", invalidatePresenterFontFits);
 document.fonts?.addEventListener("loadingerror", invalidatePresenterFontFits);
 
+function presenterLyricBoxFits(box) {
+  const style=getComputedStyle(box);
+  const width=box.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight);
+  const tolerance=presenterTextFitScale(box);
+  return [...box.children].every(line=>presenterTextNaturalWidth(line)<=width-2*tolerance)
+    && box.scrollHeight<=box.clientHeight+tolerance;
+}
+
 function fitPresenterLyricText(host) {
   if (!host) return;
   fitPresenterAnnouncementRegions(host);
@@ -3222,6 +3239,10 @@ function fitPresenterLyricText(host) {
     textBox.style.removeProperty("font-size");
     const baseSize = Number.parseFloat(getComputedStyle(textBox).fontSize);
     if (!Number.isFinite(baseSize) || baseSize <= 0 || !textBox.clientWidth) return;
+    if(textBox.parentElement.dataset.sectionKey==="announcements"){
+      presenterTextFitStatus(textBox,!presenterLyricBoxFits(textBox));
+      return;
+    }
     const key = document.fonts?.status === "loading" ? null : JSON.stringify([presenterTextFitScale(textBox),presenterLyricFitKey(textBox)]);
     if (key !== null && presenterLyricFitCache.has(key)) {
       const record = presenterLyricFitCache.get(key);
@@ -3229,14 +3250,7 @@ function fitPresenterLyricText(host) {
       presenterTextFitStatus(textBox, record.overflow);
       return;
     }
-    const fits = () => {
-      const style = getComputedStyle(textBox);
-      const width = textBox.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-      const tolerance = presenterTextFitScale(textBox);
-      return [...textBox.children].every(line => presenterTextNaturalWidth(line) <= width - 2 * tolerance)
-        && textBox.scrollHeight <= textBox.clientHeight + tolerance;
-    };
-    fitPresenterTextBox(textBox, {fits});
+    fitPresenterTextBox(textBox,{fits:()=>presenterLyricBoxFits(textBox)});
     if (key !== null) rememberPresenterLyricFit(key, textBox.style.fontSize, textBox.dataset.presenterFitOverflow === "true");
   });
 }
@@ -4584,26 +4598,55 @@ function renderPresenterAnnouncementItems(items,slide) {
   }).join("");
 }
 
+function presenterAnnouncementRegionFits(box) {
+  const bounds=box.getBoundingClientRect();
+  const heading=box.matches(".presenter-announcement-items")
+    ? box.parentElement.querySelector(".presenter-liturgical-body-heading")?.getBoundingClientRect()
+    : null;
+  const top=heading?Math.max(bounds.top,heading.bottom):bounds.top;
+  const tolerance=presenterTextFitScale(box);
+  return presenterTextFits(box) && [...box.children].every(item=>{
+    const rect=item.getBoundingClientRect();
+    return rect.top>=top-tolerance&&rect.bottom<=bounds.bottom+tolerance;
+  });
+}
+
+function paginatePresenterAnnouncements(items,slide,service) {
+  // Use the same fixed stage and base typography as the presenter previews.
+  const stage=document.createElement("div");
+  const chromakey=slide.type==="lyrics";
+  stage.className=`presenter-output-root${chromakey?"":" no-chromakey"}`;
+  stage.style.cssText="position:fixed;left:-2000px;top:0;width:1920px;height:1080px;visibility:hidden;pointer-events:none";
+  stage.setAttribute("aria-hidden","true");
+  stage.innerHTML=renderPresenterSlideFrame(slide,{noChromakey:!chromakey,serviceId:service?.id});
+  document.body.append(stage);
+  try {
+    const box=stage.querySelector(chromakey?".presenter-slide-text":".presenter-announcement-region--news");
+    if(!box?.clientWidth||!box.clientHeight)return [items];
+    return window.MindexInlineText.announcementPages(items,page=>{
+      if(chromakey){
+        box.innerHTML=renderPresenterSlideText({...slide,text:serializePresenterAnnouncementItems(page)});
+        return box.children.length<=2&&presenterLyricBoxFits(box);
+      }
+      box.innerHTML=renderPresenterAnnouncementItems(page,slide);
+      return presenterAnnouncementRegionFits(box);
+    });
+  } finally {
+    stage.remove();
+  }
+}
+
 function fitPresenterAnnouncementRegions(host) {
   host.querySelectorAll(".presenter-announcement-region, .presenter-liturgical-body > .presenter-announcement-items").forEach(box=>{
     box.style.removeProperty("font-size");
     const base=parseFloat(getComputedStyle(box).fontSize);
     if(!box.clientWidth||!box.clientHeight||!Number.isFinite(base))return;
-    const fits=()=>{
-      const bounds=box.getBoundingClientRect();
-      const heading=box.matches(".presenter-announcement-items")
-        ? box.parentElement.querySelector(".presenter-liturgical-body-heading")?.getBoundingClientRect()
-        : null;
-      const top=heading?Math.max(bounds.top,heading.bottom):bounds.top;
-      const root=box.closest(".presenter-output-root");
-      const tolerance=(root?.getBoundingClientRect().width || 1920)/1920;
-      return presenterTextFits(box)
-        && [...box.children].every(item=>{
-          const rect=item.getBoundingClientRect();
-          return rect.top>=top-tolerance&&rect.bottom<=bounds.bottom+tolerance;
-        });
-    };
-    fitPresenterTextBox(box, {fits});
+    const fits=()=>presenterAnnouncementRegionFits(box);
+    if(box.matches(".presenter-announcement-region--news")){
+      presenterTextFitStatus(box,!fits());
+      return;
+    }
+    fitPresenterTextBox(box,{fits});
   });
 }
 
