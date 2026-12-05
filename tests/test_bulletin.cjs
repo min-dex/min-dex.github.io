@@ -17,6 +17,19 @@ const fixture={service:{id:'service',service_date:'2026-09-20',worship_leader:'�
     {date:'2026-09-27',young_adult_prayer:'다음 담당자'}]};
 const before=JSON.stringify(fixture);
 const result=c.window.MindexBulletin.resolveSource(fixture);
+for(const type of ['children','youth','young-adult']){
+  const bulletin=c.window.MindexBulletin;
+  const source=bulletin.resolveSource({service:{service_date:'2026-12-06',service_type_id:type}});
+  const doc={...bulletin.normalizeSnapshot({months:{'2026-12':'부서별 원본'}}),source};
+  assert.equal(bulletin.fieldValue(doc,'eventsText'),'부서별 원본');
+  source.monthlySchedule={month:'2026-12',events:'20일 공통 행사',revision:1};
+  assert.equal(bulletin.fieldValue(doc,'eventsText'),'20일 공통 행사');
+  assert.equal(bulletin.storedValue(doc).content.months['2026-12'],'부서별 원본');
+  source.monthlySchedule.events='';
+  assert.equal(bulletin.fieldValue(doc,'eventsText'),'');
+  source.monthlySchedule.month='2027-01';
+  assert.equal(bulletin.fieldValue(doc,'eventsText'),'부서별 원본');
+}
 assert.equal(result.order[0].content,'309 DB 찬양');
 assert.equal(result.order[1].person,'교회력 담당자');
 assert.equal(result.sermon,'저장된 설교');

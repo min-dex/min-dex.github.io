@@ -170,12 +170,14 @@
     const palette=a.palette;
     let y=f.y;
     for(const line of String(value||'').split('\n').filter(Boolean)){
-      const match=line.match(/^(.+?) \| (.+)$/)||line.match(/^(\d+월 \d+일)\s+(.+)$/);
-      const date=match?.[1]||'',body=match?.[2]||line,w=date?f.w-30:f.w;
-      const h=Math.max(8.5,Math.max(a.wrap(date,27.5,f.size).length,a.wrap(body,w,f.size).length)*12.5/a.MM+3);
-      if(date)a.text(group,date,{...f,y,w:27.5,h,weight:700,color:palette.accent},issues,f.id);
-      a.styled(group,a.runs(body),{...f,x:f.x+(date?30:0),y,w,h,color:palette.ink},issues,f.id);
-      y+=h;group.append(a.svg('line',{x1:f.x,y1:y,x2:f.x+f.w,y2:y,stroke:palette.line,'stroke-width':.25}));
+      const {date,time,title}=a.scheduleLine(line);
+      const labelWidth=date?(time?Math.min(62.5,f.w/2):30):0,w=f.w-labelWidth;
+      const dateRuns=[{text:date,weight:700},...(time?[{text:' '+time,size:Math.max(7.5,f.size-2.5)}]:[])];
+      const dateLines=date?a.wrap([date,time].filter(Boolean).join(' '),labelWidth-2.5,f.size).length:0;
+      const h=Math.max(8.5,Math.max(dateLines,a.wrap(title,w,f.size).length)*12.5/a.MM+3);
+      if(date)a.styled(group,dateRuns,{...f,y,w:labelWidth-2.5,h,color:palette.accent},issues,f.id);
+      a.styled(group,a.runs(title),{...f,x:f.x+labelWidth,y,w,h,color:palette.ink},issues,f.id);
+      y+=h;if(f.type==='events')group.append(a.svg('line',{x1:f.x,y1:y,x2:f.x+f.w,y2:y,stroke:palette.line,'stroke-width':.25}));
       if(y>f.y+f.h+.01)issues.add(f.id);
     }
   }
@@ -241,9 +243,9 @@
         if(f.type==='logo'||f.type==='art')group.append(a.svg('image',{href:new URL(f.type==='logo'?appearance.assets.logo:appearance.assets.artwork,document.baseURI).href,x:f.x,y:f.y,width:f.w,height:f.h,preserveAspectRatio:tov?'xMidYMax meet':'xMinYMid meet'}));
         else if(f.id==='coverTitle')a.text(group,String(value).replace(/^(\S{2,8})[ \t]+(\S{2,8})$/u,'$1\n$2'),{...box,leading:40},check,f.id);
         else if(f.id==='coverTheme')a.text(group,value,{...box,size:12.5,leading:17.5,color:palette.accent},check,f.id);
+        else if(f.id==='events')events(group,value,box,check,a);
         else if(tov&&f.type==='list')a.list(group,value,{...box,itemGap:1.5},check);
         else if(f.type==='news')news(group,value,box,check,a);
-        else if(f.type==='events')events(group,value,box,check,a);
         else if(f.type==='order')order(group,doc,box,check,a);
         else if(f.type==='reading')reading(group,value,box,check,a);
         else if(f.id==='monthlyTheme'){

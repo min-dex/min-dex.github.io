@@ -15082,12 +15082,13 @@ async function loadServiceBulletinSource(serviceId, settings = {}) {
   const [year, month] = months[months.length - 1].split("-").map(Number);
   const rangeEnd = new Date(Date.UTC(year, month, 7)).toISOString().slice(0, 10);
   const scriptureIds = [...new Set(aggregate.elements.map(row => row.scripture_id).filter(Boolean))];
-  const [songs, scriptures, calendar, bulletinServices, history] = await Promise.all([
+  const [songs, scriptures, calendar, bulletinServices, history, monthlySchedule] = await Promise.all([
     window.MindexBulletin.readLinkedSongs(state.client, aggregate.elements),
     scriptureIds.length ? read(state.client.from("mindex_scriptures").select("id,reference").in("id", scriptureIds)) : [],
     read(state.client.from("mindex_sunday_calendar").select("date,liturgical,note,church_schedule,young_adult_prayer,children_prayer,youth_prayer").gte("date", monthStart).lte("date", rangeEnd).order("date")),
     read(state.client.from("mindex_worship_services").select("id,service_type_id,service_date,title,service_alias,source_ref").gte("service_date", monthStart).lte("service_date", rangeEnd).order("service_date")),
     loadBulletinReusableContent(aggregate.service),
+    window.MindexBulletin.readMonthlySchedule(state.client, settings.eventsMonth || normalized.date.slice(0, 7)),
   ]);
   const linkedWorship = normalized.date >= "2026-11-22";
   // Hydrated catalogs own native/legacy identity conversion. Never add a second
@@ -15108,6 +15109,7 @@ async function loadServiceBulletinSource(serviceId, settings = {}) {
     services: (bulletinServices || []).map(normalizeWorshipService).filter(s => worshipAppServiceTypeId(s.type_id) === worshipAppServiceTypeId(normalized.type_id))
       .map(s => ({date: s.date, noGathering: serviceIsNoGathering(s), label: s.alias || (serviceIsNoGathering(s) ? (/연합|헌신예배/.test(s._worshipSourceRef?.no_gathering_reason||"")?"연합예배":"집회 없음") : s.title) || "집회 없음"}))});
   source.linkedWorship = linkedWorship;
+  source.monthlySchedule = monthlySchedule;
   source.autoBackground = bulletinBackgroundForService(normalized, (calendar || []).find(row => row.date === normalized.date));
   return source;
 }
@@ -15207,6 +15209,7 @@ function mountServiceBulletinWorkbench(service) {
       .map(({fileName,path}) => ({key:fileName,url:state.worshipBackgroundRegistry[fileName]?.dataUrl || path})),
     loadDraft: loadBulletinDraft,
     saveDraft: saveBulletinDraft,
+    saveMonthlySchedule: (...args) => window.MindexBulletin.writeMonthlySchedule(bulletinClient, ...args),
     loadTemplate: loadBulletinTemplate,
     saveTemplate: saveBulletinTemplate,
     loadSource: loadServiceBulletinSource,

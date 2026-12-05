@@ -24,6 +24,15 @@
   const escape = value => String(value ?? "").replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const dateLabel = value => { const [y,m,d]=String(value).split("-").map(Number); return y&&m&&d ? `${y}년 ${m}월 ${d}일` : ""; };
   const shortDate = value => { const [,m,d]=String(value).split("-").map(Number); return m&&d ? `${m}월 ${d}일` : ""; };
+  function scheduleLine(value) {
+    const line=clean(value),pipe=line.indexOf("|");
+    const parts=pipe>=0?[line.slice(0,pipe),line.slice(pipe+1)]
+      :line.match(/^(.*?)\s{2,}(.+)$/)?.slice(1)||line.match(/^(\d+월 \d+일)\s+(.+)$/)?.slice(1);
+    const label=clean(parts?.[0]);
+    const time=label.match(/^(.*\((?:월|화|수|목|금|토|일)(?:요일)?\)|.*\(주일\))\s+(.+)$/)
+      ||label.match(/^(.*?)\s+((?:오전|오후|새벽|저녁|낮|평일|매일|\d{1,2}:|\d+부\s+예배\s+이후).*)$/);
+    return {date:time?.[1]||label,time:time?.[2]||"",title:parts?clean(parts[1]):line,explicit:pipe>=0};
+  }
 
   const departments = Object.freeze({"young-adult":"청년부",children:"어린이부",youth:"청소년부"});
   const supportsDepartment = type => Object.hasOwn(departments,type);
@@ -327,6 +336,33 @@
       return summaryOnly ? {...row, content: ""} : row;
     });
   }
+  const monthlyScheduleTable="mindex_bulletin_monthly_schedules";
+  const monthlyScheduleColumns="month,events,revision";
+  function validateMonthlySchedule(row,month) {
+    if(row?.month!==month||typeof row.events!=="string"||!Number.isSafeInteger(row.revision)||row.revision<1)
+      throw new Error("월별 공통 일정 응답을 확인해 주세요.");
+    return row;
+  }
+  async function readMonthlySchedule(client,month) {
+    if(!validMonth(month))throw new Error("교회 일정 표시 월을 확인해 주세요.");
+    const {data,error}=await client.from(monthlyScheduleTable).select(monthlyScheduleColumns).eq("month",month).maybeSingle();
+    if(["42P01","PGRST205"].includes(error?.code))return null;
+    if(error)throw new Error("월별 공통 일정을 불러오지 못했습니다.");
+    return data?validateMonthlySchedule(data,month):{month,revision:0};
+  }
+  async function writeMonthlySchedule(client,month,events,revision) {
+    if(!validMonth(month)||typeof events!=="string"||!Number.isSafeInteger(revision)||revision<0)
+      throw new Error("월별 공통 일정 저장값을 확인해 주세요.");
+    const table=client.from(monthlyScheduleTable);
+    const query=revision?table.update({events}).eq("month",month).eq("revision",revision):table.insert({month,events});
+    const {data,error}=await query.select(monthlyScheduleColumns).maybeSingle();
+    if(error?.code==="23505"||(!error&&!data))throw new Error("다른 곳에서 이 달의 일정을 수정했습니다. 초안을 복사한 뒤 공통 일정을 다시 불러와 주세요.");
+    if(error)throw new Error("월별 공통 일정을 저장하지 못했습니다. 입력은 유지됩니다.");
+    const saved=validateMonthlySchedule(data,month);
+    if(saved.revision!==revision+1||saved.events!==events)throw new Error("월별 공통 일정 저장 결과를 확인해 주세요.");
+    return saved;
+  }
+
   async function readLinkedSongs(client, elements) {
     const ids = [...new Set(elements.map(row => row.praise_record_id).filter(Boolean))];
     const legacyIds = [...new Set(elements.filter(row => !row.praise_record_id).map(row => row.song_id).filter(Boolean))];
@@ -579,11 +615,10 @@
     let y=heading(0,'eventsTitle','교회 일정',10,25,month('eventsMonth'),'eventsMonth');
     const events=group(0,'events');
     for(const line of value('eventsText').split('\n').filter(Boolean)){
-      const split=line.includes('|')?line.split('|'):line.split(/\s{2,}/),a=split.shift(),b=split.join(' ');
-      const timeAt=a.search(/\s+(?=(?:오전|오후|새벽|저녁|낮|평일|매일|\d{1,2}:))/),date=timeAt<0?a:a.slice(0,timeAt),time=timeAt<0?'':a.slice(timeAt);
-      const gap=time?' ':'',timeText=time.trim(),breakTime=time&&textWidth(date+gap,12.5,500)+textWidth(timeText,10,500)>(b?63:128.5);
-      const left=writeStyled(events,[...runs(date+(breakTime?'':gap),12.5),...runs((breakTime?'\n':'')+timeText,10)],{x:10,y,w:b?63:128.5,h:210-y,baselineY:y+12.5/MM,size:12.5,leading:6.25*MM,weight:500,align:'left',color:'#171717',family:'MindexBulletin'},issues,'events');
-      const h=Math.max(6.25,left,b?text(events,'events',b,75.5,y,63,12.5,'right'):0);y+=h+2.5;
+      const {date,time,title}=scheduleLine(line);
+      const gap=time?' ':'',breakTime=time&&textWidth(date+gap,12.5,500)+textWidth(time,10,500)>63;
+      const left=date?writeStyled(events,[...runs(date+(breakTime?'':gap),12.5),...runs((breakTime?'\n':'')+time,10)],{x:10,y,w:63,h:210-y,baselineY:y+12.5/MM,size:12.5,leading:6.25*MM,weight:500,align:'left',color:'#171717',family:'MindexBulletin'},issues,'events'):0;
+      const h=Math.max(6.25,left,text(events,'events',title,date?75.5:10,y,date?63:128.5,12.5,date?'right':'left'));y+=h+2.5;
     }
     const eventsEnd=y-2.5;
     const newsStart=y+5;let ny=heading(0,'newsTitle',departmentName(department)+' 소식',10,newsStart);
@@ -1089,6 +1124,8 @@
     if(key==="brand"&&!Object.hasOwn(doc.fields,key)&&!Object.hasOwn(doc.inherited?.common||{},key))return doc.source?.department==="youth"?departmentName("youth"):"RIA\n청년부";
     if(key==="eventsText") {
       const month=doc.settings.eventsMonth||doc.source?.eventsMonth;
+      const shared=doc.source?.monthlySchedule;
+      if(shared?.revision>0&&shared.month===month)return shared.events;
       if(Object.hasOwn(doc.months||{},month))return doc.months[month];
       if(Object.hasOwn(doc.inherited?.months||{},month))return doc.inherited.months[month];
     }
@@ -1235,7 +1272,7 @@
     return result;
   }
   function renderPageContent(doc,mode,selected) {
-    if(["children-forest","youth-tov"].includes(doc.settings?.design))return window.MindexBulletinForest.render(doc,mode,selected,{svg,text:writeText,styled:writeStyled,value:fieldValue,bound:boundText,order:orderRowsForDisplay,person:personText,personRuns,wrap,MM,list:renderList,runs:value=>window.MindexInlineText.runs(String(value||"")).map(r=>({text:r.text,...(r.bold?{weight:700}:{})}))});
+    if(["children-forest","youth-tov"].includes(doc.settings?.design))return window.MindexBulletinForest.render(doc,mode,selected,{svg,text:writeText,styled:writeStyled,value:fieldValue,bound:boundText,order:orderRowsForDisplay,person:personText,personRuns,scheduleLine,wrap,MM,list:renderList,runs:value=>window.MindexInlineText.runs(String(value||"")).map(r=>({text:r.text,...(r.bold?{weight:700}:{})}))});
     if(["simple","editorial"].includes(doc.settings?.design))return renderEditorial(doc,mode,selected);
     const issues=new Set(); const pages=[];
     for(let page=0;page<2;page++) {
@@ -1306,15 +1343,13 @@
         } else if(f.type==="events") {
           let y=f.y;
           for(const line of String(boundText(doc,f)).split("\n").filter(Boolean)) {
-            const printed=line.includes(" | ");
-            const parts=printed?line.match(/^(.+?) \| (.+)$/):line.match(/^(\d+월 \d+일)\s+(.+)$/);
-            if(!parts){y+=writeText(group,line,{...f,y,h:f.y+f.h-y},frameIssues,f.id)+2.5;continue;}
-            const body=parts[2],labelWidth=printed?65:30,bodyX=labelWidth+5,bodyWidth=f.w-bodyX;
+            const {date,time,title:body,explicit}=scheduleLine(line);
+            if(!date){y+=writeText(group,body,{...f,y,h:f.y+f.h-y},frameIssues,f.id)+2.5;continue;}
+            const labelWidth=explicit?65:30,bodyX=labelWidth+5,bodyWidth=f.w-bodyX;
             if(bodyWidth<10){frameIssues.add(f.id);continue;}
-            const h=Math.max(7.5,Math.max(wrap(body,bodyWidth,f.size).length,wrap(parts[1],labelWidth,f.size).length)*snap(f.size*1.2)/MM+2.5);
-            const dateTime=printed?parts[1].match(/^(.*?\))\s+((?:평일 )?(?:오전|오후).*)$/):null;
-            if(dateTime)writeStyled(group,[{text:dateTime[1]+"   ",weight:700},{text:dateTime[2],size:Math.max(7.5,f.size-2.5)}],{...f,y,w:labelWidth,h},frameIssues,f.id);
-            else writeText(group,parts[1],{...f,y,w:labelWidth,h},frameIssues,f.id);
+            const h=Math.max(7.5,Math.max(wrap(body,bodyWidth,f.size).length,wrap([date,time].filter(Boolean).join(" "),labelWidth,f.size).length)*snap(f.size*1.2)/MM+2.5);
+            if(time)writeStyled(group,[{text:date+" ",weight:700},{text:time,size:Math.max(7.5,f.size-2.5)}],{...f,y,w:labelWidth,h},frameIssues,f.id);
+            else writeText(group,date,{...f,y,w:labelWidth,h},frameIssues,f.id);
             writeText(group,body,{...f,x:f.x+bodyX,y,w:bodyWidth,h,align:"right",weight:700},frameIssues,f.id);y+=h;
             if(y>f.y+f.h+.01)frameIssues.add(f.id);
           }
@@ -1550,7 +1585,7 @@
     const months=clone(doc.months||{}),month=eventsMonth||doc.source?.eventsMonth;
     if(validMonth(month)&&Object.hasOwn(doc.fields,"eventsText"))months[month]=doc.fields.eventsText;
     const inherited={common:Object.fromEntries(profileKeys.map(key=>[key,fieldValue(doc,key)])),months:clone(doc.inherited?.months||{})};
-    if(validMonth(month))inherited.months[month]=fieldValue(doc,"eventsText");
+    if(validMonth(month)&&!doc.source?.monthlySchedule?.revision)inherited.months[month]=fieldValue(doc,"eventsText");
     return {content:{templateKey:doc.settings.templateKey,templateRevision:doc.settings.templateRevision,templateBaseline:clone(doc.settings.templateBaseline||null),fields:clone(doc.fields),eventsMonth,rosterMonth,compactOrder:compactOrder!==false,archiveReference:doc.settings.archiveReference!==false,sourceSnapshot:captureSource(doc),months,inherited,reuse:{common:doc.settings.templateKey?{}:common,months}},
       layout:{...(doc.settings.editorFields?{editorFields:clone(doc.settings.editorFields)}:{}),...(doc.settings.appearance?{appearance:clone(doc.settings.appearance)}:{}),lineHeight:doc.settings.lineHeight,itemGap:doc.settings.itemGap,orderPadding:doc.settings.orderPadding,background:backgroundKey(theme),frames:clone(doc.frames),outlineColumns:doc.settings.outlineColumns||doc.source?.outlineColumns||1,design:doc.settings.design&&doc.settings.design!=="auto"?doc.settings.design:inkLayout(doc.source?.date)?"ink":"panels"}};
   }
@@ -1723,6 +1758,31 @@
       }catch(e){target.saveError=e.message;if(doc===target)saveError=e.message;target.dirty=true;return false;}
       finally{target.saving=false;window.dispatchEvent(new CustomEvent("mindex-bulletin-save-settled",{detail:target}));}
     }
+    function monthlyScheduleDraft(target=doc) {
+      return target?.scheduleDrafts?.get(target.source?.eventsMonth);
+    }
+    function editMonthlySchedule(events) {
+      const month=doc.source.eventsMonth;
+      doc.scheduleDrafts??=new Map();
+      const existing=monthlyScheduleDraft();
+      doc.scheduleDrafts.set(month,{events,revision:existing?.revision??doc.source.monthlySchedule.revision});
+      doc.scheduleError="";
+      fitInputs();status();
+    }
+    async function saveMonthlySchedule() {
+      const target=doc,draft=monthlyScheduleDraft(target),month=target.source.eventsMonth;
+      if(!draft||target.scheduleSaving||loading||projectionBlocked())return;
+      target.scheduleSaving=true;target.scheduleError="";status();
+      try{
+        const row=await options.saveMonthlySchedule(month,draft.events,draft.revision);
+        target.scheduleDrafts.delete(month);
+        if(target.source.eventsMonth===month)target.source={...target.source,monthlySchedule:row};
+      }catch(e){target.scheduleError=e.message;}
+      finally{
+        target.scheduleSaving=false;
+        if(doc===target&&!signal.aborted){properties();preview();}
+      }
+    }
     on(window,"mindex-bulletin-save-settled",event=>{if(event.detail===doc){saveError=doc.saveError||"";status();}});
     on(root,"mindex-bulletin-save",event=>{const result=save();if(event.detail)event.detail.result=result;});
     on(window,"mindex-server-state-settled",()=>{if(!signal.aborted)status()});
@@ -1755,6 +1815,13 @@
       q("[data-bulletin-local]").hidden=!!templateSession||!recoveryChoices().length;
       q("[data-bulletin-local]").disabled=loading||!!doc?.saving;
       root.querySelectorAll(".bulletin-properties input,.bulletin-properties select,.bulletin-properties textarea,.bulletin-properties button").forEach(el=>el.disabled=loading||(!doc?.dbLoaded&&!!error));
+      const scheduleInput=q("[data-bulletin-shared-schedule]"),scheduleSave=q("[data-bulletin-shared-schedule-save]");
+      if(scheduleInput){
+        scheduleInput.disabled||=!!doc.scheduleSaving;
+        scheduleSave.disabled=loading||!!doc.scheduleSaving||!monthlyScheduleDraft();
+        q("[data-bulletin-shared-schedule-reset]").disabled=loading||!!doc.scheduleSaving||!monthlyScheduleDraft();
+        q("[data-bulletin-shared-schedule-status]").textContent=doc.scheduleError||(doc.scheduleSaving?"공통 일정 저장 중…":monthlyScheduleDraft()?"공통 일정 수정 중":doc.source?.monthlySchedule?.revision?"공통 일정 저장됨":"공통 일정 미등록");
+      }
       options.onStateChange?.();
     }
     function preview(){
@@ -1788,7 +1855,13 @@
         }
         p.innerHTML=`${!swissDesign(doc.settings.design)?'<button type="button" data-bulletin-use-swiss title="문구와 연결 자료를 유지하고 공통 그리드를 적용합니다.">공통 그리드 양식 적용</button>':""}${options.loadTemplate&&TEMPLATE_KEYS[doc.source?.department]?`<div class="bulletin-connected"><strong>${escape(templateTitle(doc))}</strong><small>예배 날짜에 맞춰 자동 적용</small></div>`:""}${doc.source?.department==="youth"&&!tov?'<button type="button" data-bulletin-use-tov title="작성한 내용은 유지하고 배치만 바꿉니다.">토브 양식 적용</button>':""}${!child&&doc.source?.department!=="youth"&&doc.settings.design!=="simple"?'<button type="button" data-bulletin-use-simple title="내용은 유지하고 배치만 바꿉니다.">새 청년부 양식 적용</button>':""}${modern?`<div class="bulletin-connected"><span>예배에서 연결됨</span><strong>${escape(doc.source?.sermon||"설교 제목 미입력")}</strong><small>${escape(doc.source?.scripture||"본문 미입력")}</small></div>`:""}<section class="bulletin-property-section" aria-label="이번 주 내용">${doc.source?.hasArchiveReference?`<label><input type="checkbox" data-bulletin-setting="archiveReference" ${doc.settings.archiveReference!==false?"checked":""}> 발행 원본의 담당·요점·위원표 사용</label>`:""}${(child?[...(["children-forest","swiss-children"].includes(doc.settings.design)?["coverTitle"]:[]),"news","memoryVerse","memoryReference","readingPlan","leader","issue"]:tov?["news","leader",...(swissDesign(doc.settings.design)?["scriptureNote"]:[]),"outline","nextPrayer","worshipPoint",...(!swissDesign(doc.settings.design)||!doc.frames.find(f=>f.id==="reflection")?.hidden?["reflection"]:[]),"issue"]:modern?["news","outline"]:["news","outline","leader","issue"]).map(field).join("")}<details class="bulletin-property-section" data-bulletin-section="weekly" ${window.MindexDisclosure?.attrs(["bulletin",doc.id,"weekly"])||""}><summary>담당·발행 정보</summary>${(child?["announcer"]:modern?["leader","issue","announcer","sermonReference","outlineTitle"]:["announcer","sermonReference","outlineTitle"]).map(field).join("")}</details></section>
           ${modern?`<details class="bulletin-property-section" data-bulletin-section="greetings" ${window.MindexDisclosure?.attrs(["bulletin",doc.id,"greetings"])||""}><summary>환영 문구 · 정기 안내</summary><p class="bulletin-help">${doc.settings.templateKey?"이번 주에만 적용됩니다.":"새 주보에도 이어지는 문구입니다."}</p>${field("welcome")}${field("notices")}</details>`:""}
-          <details class="bulletin-property-section" data-bulletin-section="monthly" ${window.MindexDisclosure?.attrs(["bulletin",doc.id,"monthly"])||""}><summary>이번 달 · ${child?"일정과 주제":"일정과 위원"}</summary><p class="bulletin-help">일정 변경은 같은 달의 새 주보에도 적용됩니다.</p>${child?field("monthlyTheme"):""}${field("eventsText")}<button type="button" data-bulletin-calendar-events>교회력 일정 불러오기</button><div class="bulletin-number-grid">
+          <details class="bulletin-property-section" data-bulletin-section="monthly" ${window.MindexDisclosure?.attrs(["bulletin",doc.id,"monthly"])||""}><summary>이번 달 · ${child?"일정과 주제":"일정과 위원"}</summary>
+          ${child?field("monthlyTheme"):""}${doc.source?.monthlySchedule&&options.saveMonthlySchedule
+            ?`<label>교회 일정 (세 부서 공통)<textarea data-bulletin-shared-schedule maxlength="12000" placeholder="20일 (주일) 3부 예배 이후 | 제56회 사무총회">${escape(monthlyScheduleDraft()?.events??fieldValue(doc,"eventsText"))}</textarea></label>
+              <button type="button" data-bulletin-shared-schedule-save>공통 일정 저장</button>
+              <button type="button" data-bulletin-shared-schedule-reset>공통 일정 다시 불러오기</button>
+              <p class="bulletin-help" role="status" data-bulletin-shared-schedule-status></p>`
+            :field("eventsText")+'<button type="button" data-bulletin-calendar-events>교회력 일정 불러오기</button>'}<div class="bulletin-number-grid">
           <label>교회 일정<input type="month" data-bulletin-setting="eventsMonth" value="${escape(doc.settings.eventsMonth||doc.source?.eventsMonth||"")}"></label>
           ${child?"":`<label>예배 위원<input type="month" data-bulletin-setting="rosterMonth" value="${escape(doc.settings.rosterMonth||doc.source?.rosterMonth||"")}"></label>`}</div></details>
           <details class="bulletin-property-section" data-bulletin-common data-bulletin-section="common" ${window.MindexDisclosure?.attrs(["bulletin",doc.id,"common"])||""}><summary>공동체 · 공통 정보</summary><p class="bulletin-help">${doc.settings.templateKey?"이번 주에만 적용됩니다.":"새 주보에도 이어지는 정보입니다."}</p>${doc.settings.templateKey?"":'<button type="button" data-bulletin-common-reset>공통 내용 다시 연결</button>'}${profileKeys.filter(key=>(!child||key!=="brand")&&(!modern||!["welcome","notices"].includes(key))).map(field).join("")}</details>`;
@@ -1919,6 +1992,7 @@
       }
       if(t.dataset.bulletinDesignColor){changeAppearance(value=>{value.palette[t.dataset.bulletinDesignColor]=t.value;});return;}
       if(t.dataset.bulletinDesignLabel){changeAppearance(value=>{value.labels[t.dataset.bulletinDesignLabel]=t.value;});return;}
+      if(event.target.hasAttribute("data-bulletin-shared-schedule")){editMonthlySchedule(event.target.value);return;}
       const key=event.target.dataset.bulletinField;if(!key)return;
       remember();
       if(key==="eventsText"){doc.months[doc.source.eventsMonth]=event.target.value;delete doc.fields.eventsText;}
@@ -1985,6 +2059,13 @@
       if(b.hasAttribute("data-bulletin-calendar-events")){
         remember();doc.months[doc.source.eventsMonth]=doc.source.calendarEvents||"";delete doc.fields.eventsText;
         persist();properties();preview();return;
+      }
+      if(b.hasAttribute("data-bulletin-shared-schedule-save")){void saveMonthlySchedule();return;}
+      if(b.hasAttribute("data-bulletin-shared-schedule-reset")){
+        if(monthlyScheduleDraft()&&window.confirm("공통 일정의 미저장 입력을 버리고 서버 값을 불러올까요?")){
+          doc.scheduleDrafts.delete(doc.source.eventsMonth);doc.scheduleError="";properties();status();void refreshSourceRemote();
+        }
+        return;
       }
       if(b.hasAttribute("data-bulletin-common-reset")){
         if(doc.settings.templateKey){saveError="공통 양식 문구는 최신 공통 양식 가져오기로 다시 연결해 주세요.";status();return;}
@@ -2078,7 +2159,7 @@
     for(const event of ["input","change","pointerdown","keydown"])on(root,event,()=>interactionRevision++);
     const remoteBlocked=()=>signal.aborted||!root.isConnected||!doc||loading||printing||printSession||drag||doc.dirty||doc.saving||!!doc.saveError||!!error
       ||root.contains(document.activeElement)&&document.activeElement.matches("input,textarea,select,[contenteditable]")||options.remoteBlocked?.();
-    const projectionBlocked=()=>signal.aborted||!root.isConnected||!doc||loading||printing||printSession||drag||doc.saving||!!error||!!(options.projectionBlocked||options.remoteBlocked)?.();
+    const projectionBlocked=()=>signal.aborted||!root.isConnected||!doc||loading||printing||printSession||drag||doc.saving||doc.scheduleSaving||!!error||!!(options.projectionBlocked||options.remoteBlocked)?.();
     async function refreshRemote(kind,id){
       if(kind==="worship"&&id===doc?.id||kind==="calendar"||kind==="praise")return refreshSourceRemote();
       if(kind==="bulletin-template"&&!templateSession)return refreshTemplateRemote(id);
@@ -2129,11 +2210,13 @@
       finally{remoteBusy=false;}
     }
     async function refreshSourceRemote(){
-      if(templateSession||remoteBusy||projectionBlocked()||document.hidden||doc.source?.date<"2026-11-22")return false;
+      if(templateSession||remoteBusy||projectionBlocked()||document.hidden||doc.source?.date<"2026-11-22"&&!doc.source?.monthlySchedule)return false;
       const target=doc,request=serial,settings=JSON.stringify(target.settings);remoteBusy=true;
       try{
-        const source=await options.loadSource(target.id,target.settings);
+        const source=applySourceSnapshot(await options.loadSource(target.id,target.settings),target.sourceSnapshot);
         if(projectionBlocked()||doc!==target||request!==serial||JSON.stringify(target.settings)!==settings)return false;
+        const currentSchedule=target.source?.monthlySchedule;
+        if(currentSchedule?.month===source.eventsMonth&&currentSchedule.revision>(source.monthlySchedule?.revision??-1))return false;
         const signature=s=>JSON.stringify({...s,loadedAt:undefined});
         const changed=signature(source)!==signature(target.source);sourceRefreshError="";
         if(changed){const positions=[".bulletin-canvas",".bulletin-inspector"].map(s=>[s,q(s).scrollTop,q(s).scrollLeft]);target.source=source;if(!root.contains(document.activeElement)||!document.activeElement.matches("input,textarea,select,[contenteditable]"))properties();preview();for(const [s,top,left] of positions){q(s).scrollTop=top;q(s).scrollLeft=left;}}
@@ -2144,7 +2227,10 @@
     const refreshTemplate=()=>void refreshTemplateRemote().then(()=>refreshSourceRemote());
     const templateTimer=setInterval(refreshTemplate,15000);
     on(window,"focus",refreshTemplate);on(window,"online",refreshTemplate);
-    on(root,"focusout",()=>queueMicrotask(refreshTemplate));
+    on(root,"focusout",event=>{
+      if(event.target.hasAttribute("data-bulletin-shared-schedule"))return;
+      queueMicrotask(refreshTemplate);
+    });
     on(document,"visibilitychange",refreshTemplate);
     signal.addEventListener("abort",()=>clearInterval(templateTimer),{once:true});
     function remoteIdentity(){return doc?{kind:templateSession?"bulletin-template":"bulletin",recordId:templateSession?templateKey():q("[data-bulletin-service]").value}:null;}
@@ -2163,7 +2249,7 @@
         remember();Object.assign(target,normalizeSnapshot(draft.value));persist();properties();preview();status();return true;
       }catch(e){saveError=e.message;status();return false;}
     }
-    return {canApplyUpdate:()=>!remoteBusy&&!remoteBlocked()&&![...templateDrafts.values()].some(d=>d.dirty||d.saving||d.saveError),matchesDraft:draft=>!!doc&&draft?.schema===1&&draftSignature(draft.value)===draftSignature(doc),destroy, refreshRemote, refreshSourceRemote, remoteIdentity,handoffIdentity,restoreHandoff, reload(){return load(q("[data-bulletin-service]").value);}};
+    return {canApplyUpdate:()=>!remoteBusy&&!remoteBlocked()&&![...documents.values()].some(d=>d.scheduleSaving||d.scheduleDrafts?.size)&&![...templateDrafts.values()].some(d=>d.dirty||d.saving||d.saveError),matchesDraft:draft=>!!doc&&draft?.schema===1&&draftSignature(draft.value)===draftSignature(doc),destroy, refreshRemote, refreshSourceRemote, remoteIdentity,handoffIdentity,restoreHandoff, reload(){return load(q("[data-bulletin-service]").value);}};
   }
   // Saved-ID catalogue owns no worship state or document DOM. Callers supply
   // their client/project identity, paginated reader and presentation callbacks.
@@ -2244,5 +2330,5 @@
     }
     return {state: savedState, remember, load, select, renderStatus};
   }
-  window.MindexBulletin=Object.freeze({departmentName,supportsDepartment,createSavedList,mount,readLinkedSongs,resolveSource,orderRowsForDisplay,reusableContent,fieldValue,defaultFrames,renderPages,readyAssets,TOKENS,wrap,profileForDate,monthlyView,storedValue,applyStored,normalizeSnapshot,applySourceSnapshot,templateValue,normalizeTemplate,applyTemplate,followTemplate,TEMPLATE_KEY,TEMPLATE_KEYS,templateKeyFor});
+  window.MindexBulletin=Object.freeze({departmentName,supportsDepartment,createSavedList,mount,readLinkedSongs,readMonthlySchedule,writeMonthlySchedule,resolveSource,orderRowsForDisplay,reusableContent,fieldValue,defaultFrames,renderPages,readyAssets,TOKENS,wrap,profileForDate,monthlyView,storedValue,applyStored,normalizeSnapshot,applySourceSnapshot,templateValue,normalizeTemplate,applyTemplate,followTemplate,TEMPLATE_KEY,TEMPLATE_KEYS,templateKeyFor});
 })();
