@@ -13756,6 +13756,7 @@ function sundayFirstMinisterDefaultsForService(serviceOrDate = null) {
 function serviceMinisterDefaults(typeId = "", serviceOrDate = null) {
   const appTypeId = worshipAppServiceTypeId(typeId);
   if (appTypeId === "sunday-first") return sundayFirstMinisterDefaultsForService(serviceOrDate);
+  if (appTypeId === "children" && serviceDateString(serviceOrDate) >= "2026-12-06") return { sermon: "박소영 전도사님" };
   return SERVICE_MINISTER_DEFAULTS[appTypeId] || {};
 }
 
@@ -14037,7 +14038,8 @@ function buildWorshipServiceScaffold(serviceId, typeId, options = {}) {
         sort_order: elementIndex + 1,
         element_type: elementType,
         title: ready ? "" : (defaultSong ? "" : independentServiceContentTitle(elementLabel, elementStep.default_text || elementStep.title, elementStep.elementType || elementStep.element_type || elementType)),
-        person: cleanServiceAssignee(elementStep.person || elementStep.assignee || ""),
+        person: cleanServiceAssignee(elementStep.person || elementStep.assignee
+          || (slotKey === "sermon.title" && worshipAppServiceTypeId(typeId) === "children" ? defaultServiceSermonLeader(typeId, service) : "")),
         body: "",
         scripture_reference: "",
         song_id: defaultSong?.song.id || null,

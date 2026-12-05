@@ -775,6 +775,8 @@ Small visual polish that does not alter behavior does not need an entry.
 - 금요기도회 defaults to 김남영 목사 for sermon. It has no benediction element.
 - 청년부 예배 defaults to 김석범 목사 for sermon, offering prayer, and
   benediction.
+- 어린이부 설교 기본 담당자는 2026-12-06 예배부터 박소영 전도사님이다.
+  회차별로 입력한 설교 담당자를 우선한다.
 - In the sending section, `축도` and `주기도문` are mutually exclusive in the
   presenter/order projection. If both legacy/persisted items exist, keep `축도`
   and drop `주기도문`.
