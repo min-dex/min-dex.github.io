@@ -23,6 +23,9 @@ async function startEncoder({exe, key, destination = youtube, onState, signal, b
   let completeRelay;
   const relayDrained = new Promise(resolve => { completeRelay = resolve; });
   let child, muxer, recording, transfer, finished, relaySocket, closing = false, live = false;
+  const stages = {encoder:null,muxer:null,transfer:null,relay:null,transport:null};
+  let deadlineExpired = false;
+  const observe = (name, promise) => { promise.then(value => { stages[name] = value; }); return promise; };
   const cleanup = preserveSocket => {
     completeRelay(false);
     transferAbort.abort();
@@ -44,11 +47,13 @@ async function startEncoder({exe, key, destination = youtube, onState, signal, b
   }
   signal.addEventListener('abort', cleanup, {once:true});
   try {
-    const encrypted = remember(tls.connect({...destination, rejectUnauthorized:true, minVersion:'TLSv1.2'}));
+    // Peer EOF must not end our outgoing side before local RTMP EOF.
+    // The pipe ends TLS after all source bytes, bounded by the same stop deadline.
+    const encrypted = remember(tls.connect({...destination, allowHalfOpen:true, rejectUnauthorized:true, minVersion:'TLSv1.2'}));
     // Local muxer exit does not mean the relay's final TLS writes have drained.
     // Finish local TLS writes, then allow a graceful half-close. A peer need
     // not return EOF immediately; the original stop deadline bounds retirement.
-    let transportFailed = false;
+    let transportFailed = false, transportTimedOut = false;
     const transportDrained = new Promise(resolve => {
       encrypted.once('finish', () => resolve(true));
       encrypted.once('error', () => { transportFailed = true; resolve(false); });
@@ -57,7 +62,7 @@ async function startEncoder({exe, key, destination = youtube, onState, signal, b
         resolve(!transportFailed);
       });
     });
-    encrypted.setTimeout(12000, () => encrypted.destroy(Error('전송 시간 초과')));
+    encrypted.setTimeout(12000, () => { transportTimedOut = true; encrypted.destroy(Error('전송 시간 초과')); });
     await once(encrypted, 'secureConnect', {signal});
     encrypted.once('end', () => { if (!closing) cleanup(); });
     encrypted.once('close', () => { if (!closing) cleanup(); });
@@ -147,7 +152,7 @@ async function startEncoder({exe, key, destination = youtube, onState, signal, b
         live = true; onState('live');
       }
     });
-    finished = Promise.all([encoderClosed,muxerClosed,transfer,relayDrained,transportDrained])
+    finished = Promise.all([observe('encoder',encoderClosed),observe('muxer',muxerClosed),observe('transfer',transfer),observe('relay',relayDrained),observe('transport',transportDrained)])
       .then(results=>results.every(Boolean) && !transportFailed && !signal.aborted);
     finished.then(ok => {
       const graceful = closing && ok;
@@ -159,6 +164,11 @@ async function startEncoder({exe, key, destination = youtube, onState, signal, b
     });
     let writing = false;
     return {
+      // Scalar-only diagnostics for isolated acceptance; never paths, keys,
+      // packet bodies, FFmpeg arguments or unfiltered stderr.
+      diagnostics: () => ({...stages,stopping:closing,deadlineExpired,transportFailed,transportTimedOut,
+        aborted:signal.aborted,encoderCode:child.exitCode??null,muxerCode:muxer.exitCode??null,
+        relayEOF:relaySocket?.readableEnded??false,tlsFinished:encrypted.writableFinished}),
       async write(bytes) {
         if (writing || closing || !(bytes instanceof Uint8Array) || !bytes.length || bytes.length > 1048576)
           throw Error('방송 입력을 확인해 주세요.');
@@ -169,7 +179,7 @@ async function startEncoder({exe, key, destination = youtube, onState, signal, b
       async stop() {
         closing = true;
         child.stdin.end();
-        const timer = setTimeout(cleanup, 8000);
+        const timer = setTimeout(() => { deadlineExpired = true; cleanup(); }, 8000);
         try { return await finished; } finally {
           // Successful writes may finish before the peer's half-close. Keep
           // that TLS socket alive only within the same total stop deadline.

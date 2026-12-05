@@ -206,7 +206,8 @@ async function main() {
       await panel.waitForFunction(()=>document.querySelector('#ytStatus').textContent==='송출 종료 · 녹화 저장 완료');
     } catch (error) {
       const status=await panel.locator('#ytStatus').textContent();
-      throw new Error('Recording stop status: '+status+'; receiver exited: '+(sink.exitCode!==null),{cause:error});
+      const detail=await app.evaluate(()=>globalThis.__mindexYoutubeDiagnostics?.());
+      throw new Error('Recording stop status: '+status+'; receiver exited: '+(sink.exitCode!==null)+'; drain: '+JSON.stringify(detail),{cause:error});
     }
     await received;
     assert.equal(publishes,1); assert(matchingKey);

@@ -1,3 +1,18 @@
+## 1.2.6 종료 신호 순서 보완 후보 · 2026-12-05
+
+수신 측 EOF가 로컬 RTMP EOF보다 먼저 도착하면 TLS 기본 half-close가
+송신 측을 끝내고 아직 EOF를 받지 못한 relay를 파괴하는 경우를 합성 재현했다.
+`allowHalfOpen:true`로 로컬 입력 pipe가 마지막 바이트와 EOF를 전달한 뒤 TLS를
+끝낸다. Node 공식 계약: https://nodejs.org/api/tls.html#tlsconnectoptions-callback
+누락 EOF·전송 오류·abort는 계속 실패하며 기존 8초 종료 제한은 유지한다.
+회귀 검사는 EOF 순서, 뒤늦은 source 바이트 동일성, 누락 EOF 실패를 포함한다.
+격리 설치 검사 실패 시에는 키·경로·원문 stderr 없이 각 종료 단계의 boolean,
+프로세스 종료 코드와 deadline만 기록한다.
+
+1.2.5 main Intel 및 이전 Windows 실패에는 단계 로그가 없으므로 같은 원인으로
+확정하지 않는다. 수정 후보의 전체 web/native gate와 main 게시 검증이 필요하다.
+1.2.5 설치본은 미게시이며 published upgrade fixture에 추가하지 않는다.
+
 ## 1.0.9 합성 주기 수정 후보 · 2026-11-13
 
 설치 앱의 예약된 합성은 모니터 주사율 대신 인코더와 같은 30fps를 따른다.

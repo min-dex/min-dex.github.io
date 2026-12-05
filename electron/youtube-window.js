@@ -40,6 +40,7 @@ ipcMain.handle('mindex:youtube',async (event,action,value) => {
         panel.webContents.send('mindex:youtube-state',state);
         if (state !== 'live') { owner = null; encoder = null; }
       }});
+      if (globalThis.__mindexTestIsolation) globalThis.__mindexYoutubeDiagnostics = () => run.diagnostics();
       if (owner === token) encoder = run;
       return {recording:recordingPath?path.basename(recordingPath):null};
     } catch { if (owner === token) cancel(); throw Error('방송 연결을 열지 못했습니다.'); }

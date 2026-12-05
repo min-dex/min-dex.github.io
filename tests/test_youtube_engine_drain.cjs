@@ -5,7 +5,7 @@ const {EventEmitter,once,getEventListeners}=require('node:events');
 const {Duplex,PassThrough,Writable}=require('node:stream');
 const {setTimeout:sleep}=require('node:timers/promises');
 
-function fixture({delay=40,holdClose=false,closeDelay=0,sourceCloseWithoutEOF=false,replyAfterMuxerExit=false,deadlineDelay}={}) {
+function fixture({delay=40,holdClose=false,closeDelay=0,sourceCloseWithoutEOF=false,replyAfterMuxerExit=false,peerEOFBeforeSourceEOF=false,lateSourceBytes=false,missingSourceEOF=false,deadlineDelay}={}) {
  const delivered=[],replies=[],states=[],servers=[],children=[],deadlines=[];
  let relaySocket, muxerExited=false;
  class DelayedTLS extends Duplex {
@@ -24,7 +24,7 @@ function fixture({delay=40,holdClose=false,closeDelay=0,sourceCloseWithoutEOF=fa
   const server=new EventEmitter();server.accept=accept;server.listen=()=>{process.nextTick(()=>server.emit('listening'));return server;};
   server.close=()=>server;server.address=()=>({port:12345});servers.push(server);return server;
  }};
- const fakeTLS={connect(){process.nextTick(()=>encrypted.emit('secureConnect'));return encrypted;}};
+ const fakeTLS={connect(options){encrypted.allowHalfOpen=options.allowHalfOpen??false;process.nextTick(()=>encrypted.emit('secureConnect'));return encrypted;}};
  const fakeSpawn=(_exe,args)=>{
   const child=new EventEmitter();child.kill=()=>{};child.stdout=new PassThrough();child.stdio=[null,child.stdout,null,new PassThrough()];children.push(child);
   if(args.includes('mp4')&&args.includes('flv')){
@@ -32,7 +32,7 @@ function fixture({delay=40,holdClose=false,closeDelay=0,sourceCloseWithoutEOF=fa
    // still has asynchronous TLS writes outstanding, like a slow real transport.
    relaySocket=new Duplex({read(){},write(_bytes,_encoding,done){replies.push(Buffer.from(_bytes));done(replyAfterMuxerExit && muxerExited ? Error('write after muxer exit') : undefined);}});
    servers[0].accept(relaySocket);
-   child.stdin=new Writable({write(bytes,_encoding,done){for(let offset=0;offset<bytes.length;offset+=65536)relaySocket.push(Buffer.from(bytes.subarray(offset,offset+65536)));child.stdout.write('out_time_us=1\n');done();},final(done){if(sourceCloseWithoutEOF)setImmediate(()=>relaySocket.destroy());else relaySocket.push(null);done();setImmediate(()=>{muxerExited=true;child.emit('exit',0);if(replyAfterMuxerExit)setTimeout(()=>encrypted.push(Buffer.from('late acknowledgement')),5);setTimeout(()=>{child.stdout.end();child.emit('close',0);},replyAfterMuxerExit?15:0);});}});
+   child.stdin=new Writable({write(bytes,_encoding,done){for(let offset=0;offset<bytes.length;offset+=65536)relaySocket.push(Buffer.from(bytes.subarray(offset,offset+65536)));child.stdout.write('out_time_us=1\n');done();},final(done){if(peerEOFBeforeSourceEOF){setTimeout(()=>encrypted.push(null),10);setTimeout(()=>{if(missingSourceEOF)return;if(lateSourceBytes)relaySocket.push(Buffer.from('last packet after peer EOF'));relaySocket.push(null);},30);}else if(sourceCloseWithoutEOF)setImmediate(()=>relaySocket.destroy());else relaySocket.push(null);done();setImmediate(()=>{muxerExited=true;child.emit('exit',0);if(replyAfterMuxerExit)setTimeout(()=>encrypted.push(Buffer.from('late acknowledgement')),5);setTimeout(()=>{child.stdout.end();child.emit('close',0);},replyAfterMuxerExit?15:0);});}});
   }else{
    child.stdin=new Writable({write(bytes,_encoding,done){child.stdout.write(bytes);done();},final(done){child.stdout.end();done();setImmediate(()=>child.emit('close',0));}});
   }
@@ -155,4 +155,38 @@ test('retired TLS sockets detach abort listeners without affecting a new session
   if(!second.encrypted.destroyed)await once(second.encrypted,'close');
   assert.equal(getEventListeners(second.abort.signal,'abort').length,0);
  }finally{first.abort.abort();second.abort.abort();}
+});
+
+
+test('normal peer EOF must not destroy a pending local RTMP EOF after all bytes drained',async()=>{
+ const f=fixture({delay:1,peerEOFBeforeSourceEOF:true});
+ try{
+  const run=await f.start();const bytes=Buffer.from('complete RTMP packets');await run.write(bytes);
+  assert.equal(await run.stop(),true,JSON.stringify(run.diagnostics()));
+  assert.deepEqual(Buffer.concat(f.delivered),bytes);
+  assert(f.states.includes('stopped'));assert(!f.states.includes('failed'));
+  const detail=run.diagnostics();assert(detail.relayEOF&&detail.tlsFinished);
+  assert(!JSON.stringify(detail).includes('synthetic-key'));
+ }finally{f.abort.abort();}
+});
+
+
+test('peer EOF preserves subsequent source bytes until local EOF',async()=>{
+ const f=fixture({delay:1,peerEOFBeforeSourceEOF:true,lateSourceBytes:true});
+ try{
+  const run=await f.start();const bytes=Buffer.from('first packet');await run.write(bytes);
+  assert.equal(await run.stop(),true,JSON.stringify(run.diagnostics()));
+  assert.deepEqual(Buffer.concat(f.delivered),Buffer.concat([bytes,Buffer.from('last packet after peer EOF')]));
+  assert(run.diagnostics().relayEOF);assert(f.states.includes('stopped'));
+ }finally{f.abort.abort();}
+});
+
+
+test('peer EOF without local EOF still fails at the original deadline',async()=>{
+ const f=fixture({delay:1,peerEOFBeforeSourceEOF:true,missingSourceEOF:true,deadlineDelay:50});
+ try{
+  const run=await f.start();await run.write(Buffer.from('incomplete local stream'));
+  assert.equal(await run.stop(),false);assert.deepEqual(f.deadlines,[8000]);
+  assert(run.diagnostics().deadlineExpired);assert(!f.states.includes('stopped'));
+ }finally{f.abort.abort();}
 });
