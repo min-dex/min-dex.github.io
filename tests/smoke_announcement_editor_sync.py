@@ -69,6 +69,13 @@ try:
                   sections:rows.sections,elements:[{...row,person:''}],linkedWorship:true});
                 if(preview.announcer!==expected)throw Error(type+' '+date+' '+preview.announcer);
               }
+              const published=MindexBulletin.resolveSource({service:{id:service.id,service_type_id:'young_adult',service_date:'2026-11-22'},
+                sections:rows.sections,elements:[{...row,person:''}],linkedWorship:true});
+              const snapshot={serviceId:service.id,date:published.date,weekly:{announcer:'',order:published.order}};
+              if(MindexBulletin.applySourceSnapshot(published,snapshot).announcer!=='')throw Error('이전 저장 주보 공란 변경');
+              const manual=MindexBulletin.resolveSource({service:{id:service.id,service_type_id:'young_adult',service_date:'2026-11-22'},
+                sections:rows.sections,elements:[row],linkedWorship:true});
+              if(MindexBulletin.applySourceSnapshot(manual,snapshot).announcer!==row.person)throw Error('직접 입력 담당 변경');
               return bulletin.announcer===row.person && bulletin.news==='주간 소식 원문';
             }""")
             print(engine, "PASS announcement editor body, header assignee, saved person and linked bulletin")

@@ -472,6 +472,7 @@
     }
     if (linkedWorship && announcementRow && !source.announcer) {
       source.announcer=worshipAnnouncementDefaultAssignee(service);
+      source.announcementAssigneeIsDefault=!!source.announcer;
     }
     // All reviewed 2026 youth issues include prayer between praise and the reading.
     const printPrayer=["young_adult","young-adult"].includes(service.service_type_id)&&date>="2026-01-18";
@@ -1537,7 +1538,14 @@
   }
   function applySourceSnapshot(source,value) {
     const saved=normalizeSourceSnapshot(value);
-    if(!saved||saved.serviceId!==source.id||saved.date!==source.date||source.date>="2026-11-22")return source;
+    if(!saved||saved.serviceId!==source.id||saved.date!==source.date)return source;
+    if(source.date>="2026-11-22"){
+      // Preserve the issued announcement entry when a historical default fills a blank live source.
+      if(source.department==="young-adult"&&source.date<"2026-12-06"&&source.announcementAssigneeIsDefault&&Object.hasOwn(saved.weekly,"announcer")){
+        return {...source,announcer:saved.weekly.announcer};
+      }
+      return source;
+    }
     const result={...source,...clone(saved.weekly)};
     // Older snapshots kept the order row but missed titles on native praise links.
     result.order = result.order.map(row => !row.content && source.linkedPraiseTitles?.[row.id]
