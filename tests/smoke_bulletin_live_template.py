@@ -63,8 +63,29 @@ try:
     page.evaluate("""field=>{row.revision++;row.layout.editorFields[field].label='새 이름';}""",field)
     assert not page.evaluate("(key)=>editor.refreshRemote('bulletin-template',key)",key)
     assert page.locator("[data-bulletin-field="+field+"]").input_value()=="지금 작성 중"
-    page.locator("[data-bulletin-save]").click()
+    # Pause the template's image preparation across a completed weekly save.
+    # Remote projection must not restore its captured old revision/dirty flag.
+    if department != "young-adult":
+     page.evaluate("""()=>{
+       window.imageReplies=[];window.holdImages=true;
+       const NativeImage=window.Image;window.originalImage=NativeImage;
+       window.Image=class extends NativeImage {
+         set onload(callback){super.onload=(...args)=>{const reply=()=>callback.apply(this,args);if(holdImages)imageReplies.push(reply);else reply();};}
+       };
+     }""")
+     save=page.locator("[data-bulletin-save]");save.scroll_into_view_if_needed();box=save.bounding_box()
+     page.mouse.move(box["x"]+box["width"]/2,box["y"]+box["height"]/2)
+     page.mouse.down()
+     page.evaluate("document.activeElement?.blur();window.dispatchEvent(new Event('focus'))")
+     page.wait_for_function("imageReplies.length>0")
+     page.mouse.up()
+    else:
+     page.locator("[data-bulletin-save]").click()
     page.wait_for_function("writes===1&&!docs.get('fixture').dirty")
+    if department != "young-adult":
+     page.evaluate("holdImages=false;window.Image=originalImage;imageReplies.splice(0).forEach(reply=>reply())")
+     page.wait_for_timeout(100)
+     assert page.evaluate("docs.get('fixture').revision===5&&!docs.get('fixture').dirty"), (engine,department,'template refresh rolled back completed save')
     page.evaluate("blocked=true")
     assert not page.evaluate("(key)=>editor.refreshRemote('bulletin-template',key)",key)
     page.evaluate("blocked=false")
