@@ -398,7 +398,7 @@ function syncServiceMusicSyncedLyricsWithCurrentTime(options = {}) {
   if (options.render !== false && state.module === "presenter" && state.selectedServiceId === state.presenter.serviceId) {
     renderPresenterControlState(state.presenter.serviceId);
   }
-  if (options.scroll !== false) scrollPresenterBoardToIndexStable(state.presenter.serviceId, state.presenter.index, { force: false });
+  if (options.scroll !== false) scrollPresenterBoardToIndex(state.presenter.serviceId, state.presenter.index);
   return true;
 }
 

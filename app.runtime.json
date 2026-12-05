@@ -1,6 +1,6 @@
 {
   "generator": "terser@5.44.0",
-  "version": "20261205-bulletin-announcement-127",
+  "version": "20261206-presenter-performance-128",
   "options": {
     "compress": false,
     "mangle": {
@@ -14,10 +14,10 @@
       "comments": "@license|@preserve|^!"
     }
   },
-  "source_sha256": "fb7ba2909e8d5c387f2bca5f563a892faec3d91c960836f00f7064c03fd22416",
-  "runtime_sha256": "899643bf5855543e3ef87158ce98464b111e6a6b2dfd970067dbd589c6767197",
-  "source_bytes": 1358343,
-  "runtime_bytes": 969085,
-  "source_gzip": 312024,
-  "runtime_gzip": 244449
+  "source_sha256": "d6ebede7fe01b303db865b521365546f304e59a9afbced4b0b20c25d8bbb8123",
+  "runtime_sha256": "74ef4300aa998f6f1498b8249f728ff9de0fc31b18ae1457b490b2764b217e45",
+  "source_bytes": 1358531,
+  "runtime_bytes": 969210,
+  "source_gzip": 312055,
+  "runtime_gzip": 244483
 }

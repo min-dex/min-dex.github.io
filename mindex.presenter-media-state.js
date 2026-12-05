@@ -80,6 +80,40 @@ function publishPresenterPayload(payload, options = {}) {
   }
 }
 
+function applyPresenterOutputStillBackground(root, frameState) {
+  const sources = frameState.showBackground ? presenterPayloadBackgroundImages(frameState) : [];
+  // CSS lists the foreground first, while DOM layers paint from back to front.
+  const decoded = sources.map((source) => presenterOutputImagePreloadCache.get(normalizePresenterMediaSource(source)))
+    .filter((record) => record?.ready && record.image?.naturalWidth > 0)
+    .map((record) => record.image);
+  const images = [...new Set(decoded)].reverse();
+  let background = root.querySelector(":scope > .presenter-output-background");
+  if (images.length) {
+    if (!background) {
+      background = document.createElement("div");
+      background.className = "presenter-output-background";
+      background.setAttribute("aria-hidden", "true");
+      root.prepend(background);
+    }
+    // Keep decoded nodes attached across frames. This also compares order and
+    // identity when another source finishes decoding or replaces a cache entry.
+    for (const [index, image] of images.entries()) {
+      const current = background.childNodes[index];
+      if (current !== image) background.insertBefore(image, current ?? null);
+    }
+    while (background.childNodes.length > images.length) background.lastChild.remove();
+  } else {
+    background?.remove();
+  }
+  root.classList.toggle("has-decoded-background", images.length > 0);
+  const css = presenterBackgroundCssValue(sources);
+  for (const { style } of [document.body, root]) {
+    if (style.getPropertyValue("--presenter-bg-image") === css) continue;
+    if (css) style.setProperty("--presenter-bg-image", css);
+    else style.removeProperty("--presenter-bg-image");
+  }
+}
+
 // Output video lifecycle subscription; controller/remote transport remains external.
 function bindPresenterOutputMediaState(isActive, notify) {
   let timer = null;

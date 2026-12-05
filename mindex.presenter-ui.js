@@ -125,6 +125,40 @@ function patchPresenterControlTree(current, next) {
   return patched;
 }
 
+let pendingPresenterNavigationControls = null;
+
+function cancelPresenterNavigationControls() {
+  const pending = pendingPresenterNavigationControls;
+  if (!pending) return;
+  window.cancelAnimationFrame(pending.frame);
+  window.clearTimeout(pending.timer);
+  window.clearTimeout(pending.fallback);
+  pendingPresenterNavigationControls = null;
+}
+
+function schedulePresenterNavigationControls(serviceId, options) {
+  cancelPresenterNavigationControls();
+  const { outputSessionId, outputGeneration, slides, index } = state.presenter;
+  const pending = {};
+  const refresh = () => {
+    if (pendingPresenterNavigationControls !== pending) return;
+    cancelPresenterNavigationControls();
+    const current = state.presenter;
+    if (current.outputSessionId !== outputSessionId || current.outputGeneration !== outputGeneration
+      || current.slides !== slides || current.index !== index || current.safetyBlank || current.liveScripture?.active
+      || state.module !== "presenter"
+      || state.selectedServiceId !== serviceId || !presenterControllerIsLive(serviceId)) return;
+    updatePresenterNavigationControls(serviceId, true, options);
+  };
+  pendingPresenterNavigationControls = pending;
+  // Let the output handle the message and paint before controller layout.
+  // A covered controller may not receive an animation frame promptly.
+  pending.frame = window.requestAnimationFrame(() => {
+    pending.timer = window.setTimeout(refresh, 0);
+  });
+  pending.fallback = window.setTimeout(refresh, 40);
+}
+
 function bindPresenterViewportLifecycleEvents() {
   const refreshPreviewLayout = () => {
     if (state.module !== "presenter") return;
@@ -1182,7 +1216,11 @@ function patchPresenterSidebarOutline(service, slides, reuse = false) {
 function patchPresenterSidebarOutlineUnscoped(service, slides, reuse) {
   const current = refs.songList?.querySelector(".service-sidebar-section--current");
   if (!current || !service) return;
-  if (reuse && current._presenterOutlineSlides === slides && !current.contains(document.activeElement)) return;
+  if (reuse && current.dataset.serviceId === service.id && current._presenterOutlineSlides === slides
+    && !current.contains(document.activeElement)) {
+    patchPresenterOutlineSelection(current, service, slides);
+    return;
+  }
   current._presenterOutlineSlides = null;
   const markup = renderServiceCurrentSidebar(service, slides).trim();
   if (current._presenterOutlineMarkup === markup) {
@@ -1208,6 +1246,22 @@ function patchPresenterSidebarOutlineUnscoped(service, slides, reuse) {
   refreshIcons(next);
 }
 
+function patchPresenterOutlineSelection(outline, service, slides) {
+  const selectedIndex = Number(state.selectedServiceItemIndex);
+  const editorIndexes = outline.dataset.outlineEditorIndexes?.split(" ") || [];
+  const index = editorIndexes.includes(String(selectedIndex)) ? selectedIndex
+    : serviceSidebarSelectedItemIndex(service.id, normalizeServiceItems(getServiceItems(service.id)), slides);
+  const target = `.service-outline-group[data-outline-item-indexes~="${index}"], .service-outline-row--child[data-service-outline-item-index="${index}"]`;
+  for (const node of outline.querySelectorAll(`.service-outline-group.selected, .service-outline-row--child.selected, ${target}`)) {
+    const selected = node.matches(target);
+    if (node.classList.contains("selected") === selected) continue;
+    node.classList.toggle("selected", selected);
+    // The cached full markup has the previous selection. The next content
+    // refresh must compare against the DOM, including if selection moves back.
+    outline._presenterOutlineMarkup = null;
+  }
+}
+
 function renderServiceOutlineGroup(service, group, groupIndex, selectedIndex, slides = [], slideIndexByItemId = null, inlineFields = new Map(), groupCount = 0) {
   if (!group?.items?.length) return "";
   const firstEntry = group.items[0];
@@ -1221,7 +1275,7 @@ function renderServiceOutlineGroup(service, group, groupIndex, selectedIndex, sl
     && group.items.some(({ item }) => presenterSlideBelongsToItem(state.presenter.slides[state.presenter.index], item));
   const title = serviceSidebarSectionTitle(group, firstEntry.item);
   const interactionHint = presenterSlideInteractionHint(service.id, title);
-  return `<div class="service-outline-group${selected ? " selected" : ""}${activeSlide ? " active" : ""}">
+  return `<div class="service-outline-group${selected ? " selected" : ""}${activeSlide ? " active" : ""}" data-outline-item-indexes="${escapeAttr(group.items.map(({ index }) => index).join(" "))}">
     <div class="service-outline-section-heading">
       <button class="service-outline-row service-outline-row--section${activeSlide ? " active" : ""}" type="button"
         data-service-outline-slide="${escapeAttr(firstSlideIndex >= 0 ? firstSlideIndex : "")}" data-service-outline-item-index="${escapeAttr(firstSlideEntry.index)}"

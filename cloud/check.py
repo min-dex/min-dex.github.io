@@ -294,6 +294,7 @@ SMOKES = (
     "smoke_preparation_form_default.py",
     "smoke_seasonal_waiting_video.py",
     "smoke_presenter_focus.py",
+    "smoke_presenter_background_policy.py",
     "smoke_output_session_isolation.py",
     "smoke_output_tab_lifetime.py",
     "smoke_output_restart.py",
