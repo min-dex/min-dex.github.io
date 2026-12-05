@@ -987,3 +987,12 @@ native and hydrated legacy rows, automatic edits/deletions and authored drafts.
 ## 늦은 공통 양식 갱신과 저장 revision · 2026-12-05
 
 공통 양식/주보 원격 갱신은 읽기 시작 시 주보 CAS revision도 고정한다. 이미지 준비 중 저장이 완료돼 revision이 바뀌면, 편집 snapshot이 같아도 이전 갱신 결과를 적용하지 않는다. 저장 완료 revision과 dirty 상태를 이전 값으로 되돌리지 않으며 다음 갱신에서 최신 양식을 읽는다. 버튼 pointerdown→focusout→click 사이 시작된 갱신을 이미지 준비에서 지연해, 저장 완료 후에도 revision/저장됨과 작성값이 보존되는지 양 엔진에서 검사한다.
+
+## 2026-12-05 광고 원문과 무기호 설명 줄
+
+송출의 항목별 분할은 주보 원문에 영향을 주지 않는다. Swiss 세 부서 주보는
+번호 아래의 모든 설명 줄을 같은 본문 열에 들여쓴다. `-`가 없어도 일시·장소·
+캠프·일반 설명이 같은 항목에 속한다. Shift+Enter의 구조용 전각 공백은 열 위치로
+표현하고 추가 작성 공백과 굵게는 보존한다. 공통 목록 renderer도 구조용 공백을
+중복 들여쓰지 않고 빈 줄을 보존한다. 인쇄·미리보기 모두 같은 renderer를 사용한다.
+원문·서버 자료를 다시 쓰거나 내용을 요약·삭제하지 않는다.

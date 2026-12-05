@@ -196,6 +196,18 @@ try:
    page.evaluate('editor.destroy()')
    out=Path('output/bulletin-swiss');out.mkdir(parents=True,exist_ok=True)
    (out/(engine+'-results.json')).write_text(json.dumps(results,ensure_ascii=False,indent=2))
+   page.evaluate('''()=>{
+    const B=MindexBulletin;
+    for(const department of ['young-adult','children','youth'])for(const mode of ['print','preview']) {
+     const d=structuredClone(samples[department]);d.fields.news='① **행사 안내**\\n　 일시 안내\\n장소 안내\\n캠프 안내';
+     const before=JSON.stringify(d),r=B.renderPages(d,mode),nodes=[...r.pages[0].querySelectorAll('[data-frame-id=news] text')];
+     for(const word of ['행사 안내','일시 안내','장소 안내','캠프 안내']){
+      const n=nodes.find(n=>n.textContent.includes(word));if(!n||+n.getAttribute('x')!==18)throw Error('Unmarked continuation indentation: '+word);
+     }
+     if(!r.pages[0].querySelector('[data-frame-id=news] tspan[font-weight="700"]'))throw Error('Numbered bold lost');
+     if(JSON.stringify(d)!==before)throw Error('Bulletin original changed');
+    }
+   }''')
    for department in ('young-adult','children','youth'):
     page.evaluate('''d=>{const host=document.getElementById('host');host.replaceChildren(...MindexBulletin.renderPages(samples[d],'print').pages);host.style.cssText='background:white;width:1123px';host.querySelectorAll('svg').forEach(e=>e.style.cssText='display:block;width:1123px;height:794px')}''',department)
     page.locator('#host').screenshot(path=str(out/(engine+'-'+department+'.png')))

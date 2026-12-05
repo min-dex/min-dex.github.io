@@ -42,7 +42,40 @@ try:
     check(!news.dataset.presenterFitOverflow,'long news did not fit');
     check(Math.abs(footer.getBoundingClientRect().bottom-anchor)<1,'footer anchor moved');
     check(Math.abs(parseFloat(getComputedStyle(footer).fontSize)-50)<.1,'news resized footer');
+    const authored={welcome:'오늘도 **환영**합니다.',news:'① 첫 번째 모임\\n② 두 번째 행사\\n　 장소 안내\\n③ 세 번째 소식\\n④ 마지막 안내',footer:'함께 기도해 주세요.'};
+    const memo={announcementRegions:authored};
+    const item={id:'announcement-fixture',label:'청소년부 광고'};
+    const before=JSON.stringify(memo);
+    const pages=buildPresenterLiturgicalBodySlides(item,{sectionKey:'announcements'},0,{type_id:'youth'},memo,'');
+    check(pages.length===4,'numbered announcements not separated: '+pages.length);
+    check(pages.every((p,i)=>presenterAnnouncementItems(p.announcementRegions.news)[0].marker===presenterCircledNumber(i)),'numbering changed');
+    check(pages[1].announcementRegions.news.includes('장소 안내'),'unmarked continuation lost');
+    check(JSON.stringify(memo)===before,'authored memo mutated');
+    const long='④ **'+('여름 수련회 준비와 신청 안내 '.repeat(35))+'**\\n　 마지막 설명';
+    const longItems=presenterAnnouncementItems(long),chunks=presenterAnnouncementPages(longItems);
+    check(chunks.length>1,'long item not paginated');
+    const plain=items=>items.flatMap(i=>i.lines).map(t=>MindexInlineText.plain(t)).join('').replace(/\\s/g,'');
+    check(plain(chunks)===plain(longItems),'pagination lost or duplicated words');
+    check(chunks.every(c=>c.marker==='④'),'continued page changed number');
+    const legacy=presenterAnnouncementRegions(presenterAnnouncementItems('① 첫 줄\\n\\n설명 줄'));
+    check(legacy.news[0].lines[1]==='','legacy blank line lost');
+    for(const p of [...pages,...buildPresenterLiturgicalBodySlides(item,{sectionKey:'announcements'},0,{type_id:'youth'},{announcementRegions:{...authored,news:long}},'')]) {
+      stage.innerHTML=renderPresenterSlideFrame(p,{noChromakey:true});fitPresenterSongTitleText(stage);
+      const box=stage.querySelector('.presenter-announcement-region--news');
+      check(box&&parseFloat(getComputedStyle(box).fontSize)>=48,'split news still too small');
+      check(box.scrollHeight<=box.clientHeight+1,'split page overflow');
+      check(stage.textContent.includes('함께 기도해 주세요.'),'footer lost');
+    }
+    const keyed=buildPresenterLiturgicalBodySlides(item,{sectionKey:'announcements'},0,{type_id:'sunday-second'},memo,'');
+    check(keyed.length>=4&&keyed.every(p=>p.type==='lyrics'),'chromakey item boundary lost');
+    check(keyed.every(p=>(p.text.match(/[①-④]/g)||[]).length<=1),'chromakey combines numbered items');
+    document.body.replaceChildren(stage);stage.style.margin='0';
+    stage.innerHTML=renderPresenterSlideFrame(pages[1],{noChromakey:true});fitPresenterSongTitleText(stage);
     return 'PASS50/60/50px,600/800 weights,100px title, stage scaling and independent long-copy fit';
    }'''),flush=True)
+   if os.environ.get('ANNOUNCEMENT_IMAGE_DIR'):
+    from pathlib import Path
+    out=Path(os.environ['ANNOUNCEMENT_IMAGE_DIR']);out.mkdir(parents=True,exist_ok=True)
+    page.locator('#type-stage').screenshot(path=str(out/(engine+'-announcement.png')))
    browser.close()
 finally:server.shutdown()

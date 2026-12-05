@@ -637,8 +637,16 @@
     const eventsEnd=y-1.25;
     const newsStart=y+2.5;let ny=heading(0,'newsTitle',departmentName(department)+' 소식',10,newsStart);
     const welcome=group(0,'welcome');ny+=text(welcome,'welcome',value('welcome'),10,ny,128.5,12.5,'left',500,true)+2.5;
-    const news=group(0,'news');for(const line of value('news').split('\n').filter(Boolean)){
-      const detail=/^\s*[-–]/.test(line),number=line.match(/^\s*([①-⑳]|\d+[.)])\s*/);if(number){const label=svg('g');news.append(label);text(label,'news',number[1],10,ny,8,12.5);label.querySelectorAll('text').forEach(e=>e.setAttribute('fill',accent));}ny+=text(news,'news',number?line.slice(number[0].length):line,detail||number?18:10,ny,detail||number?120.5:128.5,detail?10:12.5,'left',500,true)+1.25;
+    const news=group(0,'news');let newsItem=false;
+    for(const line of value('news')?value('news').split('\n'):[]){
+      if(!line.trim()){ny+=2.5;continue;}
+      const number=window.MindexInlineText.listLine(line,true);
+      if(number){newsItem=true;const label=svg('g');news.append(label);text(label,'news',number.number<=20?String.fromCodePoint(0x245f+number.number):`${number.number}.`,10,ny,8,12.5);label.querySelectorAll('text').forEach(e=>e.setAttribute('fill',accent));}
+      const detail=!number&&(newsItem||/^\s*[-–]/.test(line)),indent=number||detail;
+      // Shift+Enter's structural prefix is represented by the hanging column.
+      // Extra authored whitespace is kept; a hyphen is not required.
+      const body=number?number.body:line.replace(/^　 /u,'');
+      ny+=text(news,'news',body,indent?18:10,ny,indent?120.5:128.5,detail?10:12.5,'left',500,true)+1.25;
     }
     ny+=2.5;const notices=group(0,'notices');ny+=text(notices,'notices',value('notices'),10,ny,128.5,12.5,'left',500,true);
     const staff=group(0,'staff'),roles='설교자|주일학교장|담당\\s*교역자|위임목사|담임목사|부회장|회장|총무|서기|회계|부장';
@@ -1191,7 +1199,8 @@
     return "";
   }
   function renderList(group,value,f,issues,columns=1) {
-    const lines=String(value||"").replace(/ +(?=(?:일시|장소|교재):)/g,"\n").split("\n").filter(Boolean);
+    if(!value)return 0;
+    const lines=String(value||"").replace(/ +(?=(?:일시|장소|교재):)/g,"\n").split("\n");
     const columnSize=Math.ceil(lines.length/columns),width=(f.w-(columns-1)*7.5)/columns;
     const mainCount=lines.filter(t=>/^(?:[①-⑳]|\d+[.)])/.test(window.MindexInlineText.plain(t).trimStart())).length;
     let y=f.y,bottom=f.y,lastColumn=0,number=0,indented=false;
@@ -1203,7 +1212,7 @@
       const detail=f.id==="news"&&/^\s*(?:-\s*)?(?:일시|장소|교재):/.test(plain);
       if(marker&&index>0&&y>f.y)y+=f.itemGap??(f.id==="news"?(mainCount>2?0:5):2.5);
       let skip=marker?plain.length-marker[3].length:0;
-      const bodyRuns=copyRuns(paragraph,f.childrenReference&&f.id==="notices"?"children-notices":f.id,f.size).flatMap(run=>{
+      const bodyRuns=copyRuns(marker?paragraph:paragraph.replace(/^　 /u,""),f.childrenReference&&f.id==="notices"?"children-notices":f.id,f.size).flatMap(run=>{
         const text=run.text.slice(skip);skip=Math.max(0,skip-run.text.length);
         return text?[{...run,text}]:[];
       });
