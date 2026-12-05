@@ -18,7 +18,10 @@ const unchanged = {worshipChanged:false,praise:{changed:[],missing:[]}};
 
 try {
   await db.exec(`
-    create role anon; create role authenticated; create role outsider; create role mindex_single_writer;
+    create role anon; create role authenticated; create role outsider;
+    create role mindex_single_writer; create role migration_runner;
+    grant mindex_single_writer to migration_runner with admin true, inherit false, set false;
+    grant create on schema public to migration_runner with grant option;
     create table public.mindex_worship_services(id uuid primary key,save_revision bigint, visible boolean);
     alter table public.mindex_worship_services enable row level security;
     grant select on public.mindex_worship_services to anon,authenticated,outsider;
@@ -33,6 +36,7 @@ try {
     end $body$;
     create schema mindex_single_song;
     grant usage on schema mindex_single_song to mindex_single_writer;
+    grant usage on schema mindex_single_song to migration_runner;
     create table mindex_single_song.records(id text primary key,revision bigint,payload jsonb);
     create table mindex_single_song.state_id_alias_cache(alias text primary key,record_id text);
     grant select on all tables in schema mindex_single_song to mindex_single_writer;
@@ -50,7 +54,13 @@ try {
     revoke all on function public.get_single_praise_records_v1(text[]) from public;
     grant execute on function public.get_single_praise_records_v1(text[]) to anon,authenticated;
   `);
+  const memberships = () => result(`select jsonb_agg(to_jsonb(m) order by grantor) as value from pg_auth_members m
+    where roleid='mindex_single_writer'::regrole and member='migration_runner'::regrole`);
+  const before = await memberships();
+  await db.exec('set role migration_runner');
   await db.exec(await readFile(new URL('../migrations/2026-12-06-conditional-worship-and-live-praise.sql', import.meta.url),'utf8'));
+  await db.exec('reset role');
+  assert.deepEqual(await memberships(),before);
   await db.exec("set role anon; set mindex.test_refuse_body='yes'");
   assert.deepEqual(await service(sid,'2'),{status:'unchanged'});
   assert.deepEqual(await service(hidden,'9'),{status:'missing'});
@@ -71,6 +81,7 @@ try {
   await db.exec('reset role; set role outsider');
   await assert.rejects(service(sid,'2'), /permission denied/);
   await assert.rejects(live(sid,'2',{}), /permission denied/);
+  await assert.rejects(result('select public.get_live_praise_delta_v1($1) as value', [{[a]:0}]), /permission denied/);
   console.log('PASS conditional worship and live Praise SQL, aliases/missing records, RLS and function grants');
 } finally {
   await db.close();

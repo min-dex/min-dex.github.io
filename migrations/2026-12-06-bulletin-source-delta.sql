@@ -1,4 +1,4 @@
--- Unapplied. Keep existing table policies and canonical aggregate/praise readers.
+-- Keep existing table policies and canonical aggregate/praise readers.
 begin;
 create or replace function public.get_bulletin_source_delta_v1(
   service_id uuid, events_month text, roster_month text, known jsonb

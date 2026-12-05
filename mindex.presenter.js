@@ -2099,8 +2099,25 @@ function applyPresenterOutputViewportScale(root = document.getElementById("prese
   root.style.setProperty("--presenter-stage-scale", "1");
 }
 
+let presenterPreviewZoomChecked = false;
+function detectPresenterPreviewZoom() {
+  if (presenterPreviewZoomChecked || !document.body) return;
+  presenterPreviewZoomChecked = true;
+  if (!globalThis.CSS?.supports("zoom", "0.5")) return;
+  // A 406px preview has a fractional painted height. Some engines round the
+  // zoomed layout before reporting offset dimensions in stage coordinates.
+  const probe = document.createElement("div");
+  probe.style.cssText = "position:fixed;top:0;left:0;width:1920px;height:1080px;visibility:hidden;pointer-events:none";
+  probe.style.zoom = String(406 / 1920);
+  document.body.append(probe);
+  const preservesStage = probe.offsetWidth === 1920 && probe.offsetHeight === 1080;
+  probe.remove();
+  if (preservesStage) document.documentElement.dataset.presenterPreviewZoom = "true";
+}
+
 function applyPresenterPreviewScales(host = document) {
   if (!host?.querySelectorAll) return;
+  detectPresenterPreviewZoom();
   arrangePresenterBoardMediaControls(host);
   // Read every frame before writing styles, avoiding one forced layout per slide.
   const updates = [...host.querySelectorAll(".svc-slide-mini-canvas.presenter-output-root")].map((canvas) => {

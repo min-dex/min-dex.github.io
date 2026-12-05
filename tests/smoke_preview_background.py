@@ -33,9 +33,18 @@ try:
     const host=document.createElement('div');host.className='svc-presenter-live-preview';
     host.style.cssText='position:fixed;left:0;top:0;width:406px;height:228.375px';
     host.innerHTML=renderPresenterSlideMiniPreview(slide,service.id);document.body.append(host);
-    applyPresenterPreviewScales(host);await document.fonts.ready;fitPresenterPreviewText(host);
     const canvas=host.querySelector('.svc-slide-mini-canvas'),box=host.querySelector('.presenter-slide-text');
-    if(canvas.offsetWidth!==1920||canvas.offsetHeight!==1080)throw Error('text stage changed');
+    for(const width of [46,250,333,522.375,600,406]){
+     host.style.width=width+'px';host.style.height=width*9/16+'px';
+     applyPresenterPreviewScales(host);
+     if(canvas.offsetWidth!==1920||canvas.offsetHeight!==1080)
+      throw Error('text stage changed at '+width+': '+canvas.offsetWidth+'x'+canvas.offsetHeight);
+     const frame=host.getBoundingClientRect(),painted=canvas.getBoundingClientRect();
+     for(const edge of ['left','top','right','bottom']){
+      if(Math.abs(frame[edge]-painted[edge])>.06)throw Error('preview fit changed at '+width+': '+edge);
+     }
+    }
+    await document.fonts.ready;fitPresenterPreviewText(host);
     if(!getComputedStyle(canvas).backgroundImage.includes('/previews/26-A1.webp'))throw Error('preview original still active');
     const bounds=box.getBoundingClientRect(),range=document.createRange();range.selectNodeContents(box);
     if([...range.getClientRects()].some(r=>r.left<bounds.left-1||r.right>bounds.right+1||r.top<bounds.top-1||r.bottom>bounds.bottom+1))throw Error('clipped preview');

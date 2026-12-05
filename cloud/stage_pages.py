@@ -6,6 +6,7 @@ import tarfile
 import tempfile
 
 DEVELOPMENT_DIRECTORIES = frozenset({'.github', 'cloud', 'tests', 'tools', 'migrations', 'electron'})
+AUTHORING_FILES = frozenset({Path('data/hymn-musical-structure.json')})
 
 
 # Reviewed standalone broadcast preview only; never publish all development tools.
@@ -21,7 +22,7 @@ def is_public_path(path):
     if len(path.parts) == 3 and path.parts[:2] == ('tools', 'broadcast-prototype'):
         return path.name in PUBLIC_BROADCAST_FILES
 
-    return not (path.parts and path.parts[0] in DEVELOPMENT_DIRECTORIES)
+    return path not in AUTHORING_FILES and not (path.parts and path.parts[0] in DEVELOPMENT_DIRECTORIES)
 
 
 def stage(root, destination):

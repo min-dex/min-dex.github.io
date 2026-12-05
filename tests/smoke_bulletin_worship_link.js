@@ -26,11 +26,17 @@ async () => {
  if(!warmSource.order.some(r=>r.content.includes('연결 찬양')))throw Error('Warm native praise link lost');
  const linkedData={aggregate:{...structuredClone(aggregate),revision:"1"},songs:{native:records,legacy:[]},
    scriptures:[],calendar:[],services:[aggregate.service],history:[],monthly:window.monthlySchedule};
- let monthlyChanged=false;
+ let monthlyChanged=false, praiseChanged=false;
  const readDelta=B.createSourceLoader({rpc:async (_name,{known})=>{
-   const tokens=Object.fromEntries(Object.keys(linkedData).map(key=>[key,key==="monthly"&&monthlyChanged?"2":"1"]));
+   const tokens=Object.fromEntries(Object.keys(linkedData).map(key=>[key,
+     (key==="monthly"&&monthlyChanged)||(key==="songs"&&praiseChanged)?"2":"1"]));
    const changed=Object.fromEntries(Object.entries(linkedData).filter(([key])=>known[key]!==tokens[key]));
-   if(monthlyChanged)changed.monthly={...linkedData.monthly,events:'새 일정',revision:2};
+   if(changed.monthly&&monthlyChanged)changed.monthly={...linkedData.monthly,events:'새 일정',revision:2};
+   if(changed.songs&&praiseChanged){
+     const song=records[0];
+     if(known.songRevisions[song.id]!==1)throw Error('Missing cached Praise revision');
+     changed.songs={revisions:[[song.id,2]],legacy:[],native:[{...song,revision:2,metadata:{title:'제목이 바뀐 찬양'}}]};
+   }
    return {data:{tokens,changed}};
  }},loadServiceBulletinSource);
  const comparable=value=>JSON.stringify({...value,loadedAt:undefined});
@@ -39,6 +45,10 @@ async () => {
  const updatedSchedule=await readDelta(id);
  if(updatedSchedule.monthlySchedule.events!=='새 일정'||JSON.stringify(updatedSchedule.order)!==JSON.stringify(warmSource.order))
    throw Error('Schedule-only delta modified linked order');
+ praiseChanged=true;
+ const updatedPraise=await readDelta(id);
+ if(!updatedPraise.order.some(r=>r.content.includes('제목이 바뀐 찬양'))||updatedPraise.monthlySchedule.events!=='새 일정')
+   throw Error('Praise-only delta failed to update the linked title or retain the schedule');
  const praise=aggregate.elements[0];delete praise.praise_record_id;
  praise.song_id=records[0].legacy.songId;praise.song_version_id=records[0].legacy.versionId;
  const legacyBefore=JSON.stringify(aggregate);

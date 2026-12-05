@@ -387,11 +387,36 @@
 
   function linkedSongMetadata(ids, records, legacy) {
     if (!ids.length) return legacy;
-    const catalog = window.MindexSingleSong.createCatalog(records);
+    // Bulletin rows use the catalog's alias checks with a metadata-only view.
+    const catalog = window.MindexSingleSong.createCatalog(records.map(({id, previousIds, metadata, content}) => ({
+      id, previousIds, metadata:metadata && {title:metadata.title, hymn_no:metadata.hymn_no}, content:content && {},
+    })));
     return [...legacy, ...ids.map(id => {
-      const {title, hymn_no} = catalog.appSong(id);
+      const {title, hymn_no} = catalog.get(id).metadata;
       return {id, title, hymn_no};
     })];
+  }
+
+  function mergeLinkedSongDelta(delta, previous) {
+    if (!delta || !Object.hasOwn(delta, "revisions")) return delta;
+    const invalid = () => Error("주보 연결 찬양 리비전 응답이 올바르지 않습니다.");
+    if (!Array.isArray(delta.revisions) || !Array.isArray(delta.native)) throw invalid();
+    const cached = new Map(previous?.native.map(record => [record.id, record]) || []);
+    const updated = new Map(delta.native.map(record => [record?.id, record]));
+    if (updated.size !== delta.native.length) throw invalid();
+    const seen = new Set();
+    const native = delta.revisions.map(entry => {
+      if (!Array.isArray(entry) || entry.length !== 2) throw invalid();
+      const [id, revision] = entry;
+      if (typeof id !== "string" || !id || seen.has(id) || !Number.isSafeInteger(revision) || revision < 0) throw invalid();
+      seen.add(id);
+      const record = updated.has(id) ? updated.get(id) : cached.get(id);
+      if (!record || record.revision !== revision) throw invalid();
+      updated.delete(id);
+      return record;
+    });
+    if (updated.size) throw invalid();
+    return {native, legacy:delta.legacy};
   }
 
   function createSourceLoader(client, projectSource) {
@@ -405,7 +430,8 @@
       const prior = cache?.key === key ? cache : null;
       const serial = ++request;
       const {data, error} = await client.rpc(rpc, {
-        service_id: id, events_month: eventsMonth, roster_month: rosterMonth, known: prior?.tokens || {},
+        service_id: id, events_month: eventsMonth, roster_month: rosterMonth,
+        known: {...prior?.tokens, songRevisions:prior?.songRevisions || {}},
       });
       if (error?.code === "PGRST202" && String(error.message).includes(rpc)) {
         supported = false;
@@ -419,7 +445,8 @@
       for (const group of groups) {
         const token = tokens?.[group];
         if (typeof token !== "string" || !token || !changed) throw Error("주보 연동 자료 리비전 응답이 올바르지 않습니다.");
-        if (Object.hasOwn(changed, group)) values[group] = changed[group];
+        if (Object.hasOwn(changed, group)) values[group] = group === "songs"
+          ? mergeLinkedSongDelta(changed.songs, prior?.values.songs) : changed[group];
         else if (token === prior?.tokens[group]) values[group] = prior.values[group];
         else throw Error("변경된 주보 연동 자료가 누락됐습니다.");
       }
@@ -429,12 +456,19 @@
           || !["scriptures", "calendar", "services", "history"].every(group => Array.isArray(values[group]))) {
         throw Error("저장된 주보 연동 자료 응답이 올바르지 않습니다.");
       }
-      const ids = [...new Set(aggregate.elements.map(row => row.praise_record_id).filter(Boolean))];
-      const songMetadata = prior?.values.songs === songs && prior.values.aggregate === aggregate
+      const ids = prior?.values.aggregate === aggregate ? prior.ids
+        : [...new Set(aggregate.elements.map(row => row.praise_record_id).filter(Boolean))];
+      const sameSongs = prior?.values.songs === songs;
+      const sameIds = prior?.ids === ids || (prior?.ids.length === ids.length && ids.every((id,index)=>id===prior.ids[index]));
+      const songMetadata = sameSongs && sameIds
         ? prior.songMetadata : linkedSongMetadata(ids, songs.native, songs.legacy);
       const source = await projectSource(id, settings, {...values, songs: songMetadata,
         monthly: values.monthly === null ? null : validateMonthlySchedule(values.monthly, eventsMonth || aggregate.service.service_date.slice(0, 7))});
-      if (serial === request) cache = {key, tokens, values, songMetadata};
+      if (serial === request) {
+        const songRevisions = sameSongs ? prior.songRevisions
+          : Object.fromEntries(songs.native.map(record => [record.id, record.revision]));
+        cache = {key, tokens, values, ids, songMetadata, songRevisions};
+      }
       return source;
     };
   }

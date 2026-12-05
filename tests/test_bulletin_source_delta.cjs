@@ -5,6 +5,7 @@ const vm = require("node:vm");
 
 const read = name => fs.readFileSync(path.join(__dirname, "..", name), "utf8");
 const context = vm.createContext({window: {}, isPresenterOutputRoute: () => true});
+context.window.MindexSingleSong = require("../mindex.single-song.js");
 vm.runInContext(read("mindex.bulletin.js"), context);
 vm.runInContext(read("mindex.service-list-live.js"), context);
 const {createSourceLoader} = context.window.MindexBulletin;
@@ -35,15 +36,15 @@ async function sourceLoader() {
   const load = createSourceLoader(client, async (_,settings,data) => ({data,settings}));
   const first = await load("service-a");
   assert.deepEqual(json((await load("service-a")).data), json(first.data));
-  assert.deepEqual(calls[0].known,{});
-  assert.deepEqual(calls[1].known,initialTokens);
+  assert.deepEqual(calls[0].known,{songRevisions:{}});
+  assert.deepEqual(calls[1].known,{...initialTokens,songRevisions:{}});
   const updated = await load("service-a");
   assert.equal(updated.data.monthly.events, "일정");
   assert.equal(updated.data.aggregate, first.data.aggregate);
   assert.equal((await load("service-a")).data.monthly, null);
   await assert.rejects(load("service-a"), /누락/);
   await load("service-a",{rosterMonth:"2027-01"});
-  assert.deepEqual(calls[5].known,{});
+  assert.deepEqual(calls[5].known,{songRevisions:{}});
   assert.equal(calls[5].roster_month,"2027-01");
   await assert.rejects(load("service-a",{rosterMonth:"2027-01"}), /확인하지 못했습니다/);
 
@@ -55,6 +56,55 @@ async function sourceLoader() {
   await legacy("service-a");
   assert.equal(probes,1);
   assert.equal(fallbacks,2);
+}
+
+async function linkedSongDelta() {
+  const alias = "ccm-999";
+  const songs = Array.from({length:7},(_,i)=>({id:`ccm-10${i}`,revision:1,
+    metadata:{title:`Song ${i}`,hymn_no:i===0?18:null},content:{forms:[{lyrics:"Synthetic lyric"}]},
+    previousIds:i===0?[alias]:[],
+  }));
+  const revised = {...songs[2],revision:2,metadata:{title:"New title"}};
+  const linked = songs.map((s,i)=>({praise_record_id:i===0?alias:s.id}));
+  const aggregate = {...values.aggregate,elements:linked};
+  const revisions = songs.map(s=>[s.id,s.id===revised.id?2:1]);
+  const tokens = {...initialTokens,songs:"v2"};
+  const calls = [];
+  const replies = [
+    {tokens:initialTokens,changed:{...values,aggregate,songs:{native:songs,legacy:[]}}},
+    {tokens,changed:{songs:{native:[],revisions,legacy:[]}}},
+    {tokens,changed:{songs:{native:[revised],revisions,legacy:[]}}},
+    {tokens,changed:{}},
+    {tokens:{...tokens,aggregate:"v2",songs:"v3"},changed:{
+      aggregate:{...aggregate,elements:linked.slice(1)},
+      songs:{native:[],revisions:revisions.slice(1),legacy:[]},
+    }},
+    {tokens:{...tokens,aggregate:"v2",songs:"v4"},changed:{songs:{native:[revised,revised],revisions,legacy:[]}}},
+    {tokens:{...tokens,aggregate:"v3",songs:"v3"},changed:{
+      aggregate:{...aggregate,revision:"3",elements:linked.slice(1).map(item=>({...item}))},
+    }},
+    {tokens:{...tokens,aggregate:"v3",songs:"v4"},changed:{songs:{native:[{...revised,revision:3,content:null}],
+      revisions:revisions.slice(1).map(entry=>entry[0]===revised.id?[revised.id,3]:entry),legacy:[]}}},
+  ];
+  const load = createSourceLoader({async rpc(_,args){calls.push(json(args.known));return {data:replies.shift()};}},
+    async (_,__,source)=>source.songs);
+  const first = await load("service-a");
+  assert.equal(first.length,7);
+  assert.deepEqual(json(first[0]),{id:alias,title:"Song 0",hymn_no:18});
+  await assert.rejects(load("service-a"),/리비전 응답/);
+  const updated = await load("service-a");
+  assert.deepEqual(calls[1],calls[2]);
+  assert.equal(calls[2].songRevisions[revised.id],1);
+  assert.equal(updated[2].title,"New title");
+  assert.equal(updated[6].title,"Song 6");
+  assert.equal(await load("service-a"),updated);
+  assert.equal(calls[3].songRevisions[revised.id],2);
+  const removed = await load("service-a");
+  assert.equal(removed.length,6);
+  await assert.rejects(load("service-a"),/리비전 응답/);
+  assert(!Object.hasOwn(calls[5].songRevisions,songs[0].id));
+  assert.equal(await load("service-a"),removed);
+  await assert.rejects(load("service-a"),/INVALID_SINGLE_SONG_RECORD/);
 }
 
 async function serviceList() {
@@ -82,7 +132,7 @@ async function serviceList() {
   }),2), /Invalid service list cursor/);
 }
 
-Promise.all([sourceLoader(),serviceList()]).then(()=>console.log("PASS bulletin source deltas, legacy fallback and stable list cursor"),error=>{
+Promise.all([sourceLoader(),linkedSongDelta(),serviceList()]).then(()=>console.log("PASS bulletin source and per-song deltas, legacy fallback and stable list cursor"),error=>{
   console.error(error);
   process.exitCode=1;
 });

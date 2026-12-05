@@ -101,8 +101,11 @@ class PagesGate(unittest.TestCase):
             (root / 'index.html').write_text('tested commit')
             excluded = ['tests/fixture.json', 'cloud/check.py', '.github/workflows/test.yml',
                         'tools/build.js', 'tools/broadcast-prototype/private.json',
-                        'tools/broadcast-prototype/nested/index.html', 'migrations/schema.sql', 'electron/main.js']
+                        'tools/broadcast-prototype/nested/index.html', 'migrations/schema.sql', 'electron/main.js',
+                        'data/hymn-musical-structure.json']
             retained = ['assets/tests/image.webp', 'assets/video.mp4', 'vendor/LICENSE',
+                        'assets/hymn-scores/manifest.json', 'assets/hymn-scores/manifest.runtime.json',
+                        'mindex.hymn-structure.runtime.json',
                         'data/runtime.json', 'docs/manual.md', '.nojekyll', 'app.js'] + [
                         'tools/broadcast-prototype/' + name for name in stager.PUBLIC_BROADCAST_FILES]
             for name in excluded + retained:

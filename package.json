@@ -1,6 +1,6 @@
 {
   "name": "mindex",
-  "version": "1.2.8",
+  "version": "1.2.9",
   "private": true,
   "description": "Mindex desktop shell",
   "author": "Mindex",
@@ -113,6 +113,7 @@
       "apple-touch-icon.png",
       "manifest.webmanifest",
       "assets/**/*",
+      "!assets/hymn-scores/manifest.json",
       "!assets/presenter/chromakey-ready-loop-pingpong.mp4",
       "!assets/presenter/christmas-ready-loop-60496e152d48.mp4",
       "!assets/presenter/dawn-bgm-5efc56784907.mp3",

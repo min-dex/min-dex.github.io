@@ -72,6 +72,21 @@ test('retired waiting videos stay public but outside the shared renderer identit
  }finally{f.close();}
 });
 
+test('desktop packages use the score runtime index while retaining the authoring source in Git',()=>{
+ const {build}=require('../package.json');
+ const f=fixture();try{
+  const authoring='assets/hymn-scores/manifest.json', runtime='assets/hymn-scores/manifest.runtime.json';
+  fs.mkdirSync(path.join(f.root,'assets/hymn-scores'),{recursive:true});
+  for(const name of [authoring,runtime])fs.writeFileSync(path.join(f.root,name),'{}');
+  fs.writeFileSync(path.join(f.root,'package.json'),JSON.stringify({version:'0.1.1',build}));
+  f.commit();
+  const names=identity(f.root).files.map(file=>file.name);
+  assert.ok(!names.includes(authoring));
+  assert.ok(names.includes(runtime));
+  assert.ok(fs.existsSync(path.join(f.root,authoring)));
+ }finally{f.close();}
+});
+
 test('home-screen icon participates in web/native renderer identity',()=>{
  const f=fixture();try{
   const before=identity(f.root);fs.writeFileSync(path.join(f.root,'apple-touch-icon.png'),'synthetic icon');f.commit();

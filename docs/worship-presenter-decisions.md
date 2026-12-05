@@ -1254,6 +1254,7 @@ Small visual polish that does not alter behavior does not need an entry.
 - Keep `assets/hymn-scores/manifest.json` as the unchanged authoring source. Generate `manifest.runtime.json` with `python3 scripts/build_hymn_score_runtime.py`; check drift with `--check`. The form-label updater rebuilds the runtime index after writing the source.
 - The runtime index retains exactly the fields consumed by `presenterHymnScoreAssetSlides`. Verify every hymn's rendered projection with `tests/test_hymn_score_runtime.cjs`. All 645 hymns and 5,855 slides preserve URL, title, order and form metadata.
 - Version the runtime request with the app release and use normal HTTP caching. Keep in-flight deduplication and failed-load retry. Manifest arrival patches current presenter controls rather than rebuilding the full app; persisted data and playback rules remain unchanged.
+- Desktop packages include the runtime index and retain the authoring index in Git only. The public authoring URL continues serving older web clients. Pages keeps the generated hymn structure runtime and omits its authoring JSON from the artifact.
 
 ### 2026-10-08 Archive numbering with empty slots
 - Live worship archive numbering counts existing praise slots before omitting empty rows. Filled slots 1 and 4 remain 1 and 4 when slots 2 and 3 are empty, rather than appearing as 1 and 2. Actual deletion/suppression still removes a slot from numbering.
@@ -2453,8 +2454,16 @@ resizing. `tools/build_preview_backgrounds.py` reproduces them; originals remain
 untouched for output/print. Unknown names, uploaded/external/data/blob URLs and
 the scripture-reading illustration retain their source. No slide text, stage
 geometry, fitting rules, output readiness gate or persisted service changes.
+The preview generator selects the smaller of two lossless WebP encodings and
+retains an existing smaller encoding when its decoded pixels match. The
+2026-12-06 recompression preserved all decoded pixels and preview metadata.
 This fixes the reproduced built-in background case, not arbitrary oversized
 user uploads. Derived assets total approximately20MB versus140MB of originals.
+
+The sidebar keeps a logical 1920×1080 text stage even at fractional preview
+sizes. The controller checks CSS zoom geometry once. Engines reporting rounded
+offset dimensions use the existing transform fit. Output windows and bulletin
+print sheets retain their own layout rules.
 
 The 180-thumbnail test retains the500ms assertion and now includes background
 arrival/decode/two paint callbacks in its measurement window. Three cold candidate
