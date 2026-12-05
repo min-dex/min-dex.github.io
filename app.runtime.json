@@ -1,6 +1,6 @@
 {
   "generator": "terser@5.44.0",
-  "version": "20261206-bulletin-delta-129",
+  "version": "20261206-announcement-capacity-1210",
   "options": {
     "compress": false,
     "mangle": {
