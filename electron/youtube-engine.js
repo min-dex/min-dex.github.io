@@ -72,7 +72,9 @@ async function startEncoder({exe, key, destination = youtube, onState, signal, b
       socket.once('end', () => completeRelay(true));
       socket.once('error', () => completeRelay(false));
       socket.once('close', () => completeRelay(socket.readableEnded));
-      remember(socket).pipe(encrypted).pipe(socket);
+      // A peer reply EOF must not send FIN to a muxer still flushing RTMP.
+      // Its own readable EOF completes the source; TLS replies never own that lifetime.
+      remember(socket).pipe(encrypted).pipe(socket, {end:false});
       // FFmpeg can close its local RTMP socket without a readable EOF. Once
       // that source is closed, end (not destroy) TLS so buffered writes flush.
       socket.once('close', () => {

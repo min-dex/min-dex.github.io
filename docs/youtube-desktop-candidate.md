@@ -1,3 +1,22 @@
+## 1.2.7 로컬 RTMP 응답 EOF 보완 후보 · 2026-12-05
+
+공개 웹 `f9e2db91`은 게시·13파일 바이트 대조와 실제 주보6면 동일성 확인을
+완료했다. 설치본은 main Windows 교회용 검사에서 relay=false/relayEOF=false,
+encoder·muxer·transfer·transport=true로 실패했으며 아직 게시하지 않았다.
+
+상대 TLS의 응답 EOF가 실행 중인 muxer의 로컬 TCP 쓰기 쪽까지 끝내면,
+muxer가 자기 송신 EOF 전 연결을 닫아 마지막 source 바이트를 잃을 수 있다.
+이 순서와 같은 단계 실패를 합성 재현했다. 응답 pipe에는 `end:false`를
+명시해 상대 EOF가 로컬 muxer의 수명을 결정하지 않게 한다. 로컬 source EOF와
+TLS 송신 완료는 여전히 모두 필요하며 마지막 바이트 동일성·누락 EOF 실패·
+전송 오류·abort·기존8초 제한 검사를 그대로 유지한다. 이전 allowHalfOpen
+수정도 유지한다. 실제 CI 실패의 세부 OS 이벤트는 기록되지 않았으므로
+합성 재현만으로 현장 해결을 단정하지 않고 새 exact 전체 gate로 검증한다.
+
+주보 renderer·간격·서버 자료는 바뀌지 않는다. 미게시1.2.5/1.2.6/1.2.7을
+published upgrade fixture에 추가하지 않는다. 새1.2.7 설치 후보의 동일 SHA
+웹·3OS·main 게시 검사와 공개 readback이 필요하다.
+
 ## 1.2.6 종료 신호 순서 보완 후보 · 2026-12-05
 
 수신 측 EOF가 로컬 RTMP EOF보다 먼저 도착하면 TLS 기본 half-close가
