@@ -13,15 +13,20 @@ RELEASE_MAINTENANCE_FILES = frozenset({
     'tests/verify_published_upgrade.py',
 })
 
-def preserve_existing_release(tag, sha):
+def preserve_existing_release(repo, tag, sha):
     release = json.loads(gh(
         'release', 'view', tag, '--json', 'tagName,targetCommitish,isDraft,isPrerelease'))
     source = release['targetCommitish']
     if (release['tagName'] != tag or release['isDraft'] or release['isPrerelease']
             or len(source) != 40 or any(char not in '0123456789abcdef' for char in source)):
         raise RuntimeError('Existing release has an unexpected identity')
+    # The runner checkout is shallow, so a fetch of two individual commits
+    # cannot prove ancestry. Ask the origin for the commit relationship.
+    comparison = json.loads(gh('api', f'repos/{repo}/compare/{source}...{sha}?per_page=1'))
+    if (comparison['status'] not in ('ahead', 'identical')
+            or comparison['merge_base_commit']['sha'] != source):
+        raise RuntimeError('Existing release source is outside the candidate history')
     subprocess.run(['git', 'fetch', '--no-tags', 'origin', source], check=True)
-    subprocess.run(['git', 'merge-base', '--is-ancestor', source, sha], check=True)
     changed = set(subprocess.check_output(
         ['git', 'diff', '--name-only', '--no-renames', '-z', source, sha],
         text=True).split('\0')) - {''}
@@ -48,7 +53,7 @@ def main():
     tag='church-v'+version
     existing=subprocess.run(['gh','release','view',tag],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
     if existing.returncode==0:
-        preserve_existing_release(tag, sha)
+        preserve_existing_release(repo, tag, sha)
         return
     files=[root/'release-artifacts'/f'Mindex-{version}-{target}' for target in ['mac-arm64.dmg','mac-x64.dmg','win-x64.exe']]
     records=[]
