@@ -13,6 +13,7 @@ const roots = [
   "mindex.scripture-repair-display.js",
   "mindex.worship-input.js",
   "mindex.presenter-tools.js",
+  "mindex.presenter-announcement.js",
   "mindex.presenter-ui.js",
   "mindex.setlist-links.js",
   "styles.css",
