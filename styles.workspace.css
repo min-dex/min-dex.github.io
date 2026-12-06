@@ -5076,9 +5076,26 @@ body.is-chromium .svc-slide-thumb.active:hover .svc-slide-thumb-frame {
 .svc-progression-media-controls { display: flex; flex-wrap: wrap; gap: 5px; padding: 5px; }
 .svc-progression-media-controls select { min-width: 0; max-width: 100%; flex: 1 1 120px; }
 
-.svc-media-order { display: grid; gap: 5px; min-width: 0; }
-.svc-media-order-row { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; }
-.svc-media-order-row > span { flex: 1 1 100px; min-width: 0; overflow-wrap: anywhere; font-size: 12px; }
+.svc-reference-media-input > .svc-media-order {
+  flex: 0 0 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 36rem);
+  gap: 2px;
+  min-width: 0;
+}
+.svc-media-order-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(3, max-content);
+  align-items: center;
+  gap: 4px;
+}
+.svc-media-order-row > span {
+  padding-inline-start: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--ui-meta-size);
+}
 
 .service-sidebar-presenter-meta {
   grid-column: 1;
