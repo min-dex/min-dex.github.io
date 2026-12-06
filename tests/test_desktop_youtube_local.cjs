@@ -185,6 +185,26 @@ async function main() {
     assert.equal(publishes,0);
     assert.equal(await app.evaluate(()=>globalThis.__recordDialogFixture.calls),1);
     await app.evaluate((_electron,destination)=>{ globalThis.__recordDialogFixture.destination=destination; },file('recording.mp4'));
+    // Classify received.flv at 4 fps; partial files decode the packets already written.
+    const receivedPhases = () => {
+      const decode = args => execFileSync(ffmpeg,['-loglevel','error','-i',file('received.flv'),...args,'pipe:1'],{maxBuffer:40*1024*1024,stdio:['ignore','pipe','ignore']});
+      const frames = decode(['-an','-vf','fps=4,scale=160:90','-pix_fmt','rgb24','-f','rawvideo']);
+      const audio = decode(['-vn','-ac','1','-ar','8000','-f','s16le']);
+      const phases=[];
+      for(let i=0;i<Math.floor(frames.length/(160*90*3));i++){
+        const frame=frames.subarray(i*160*90*3,(i+1)*160*90*3), blue=frame[2]>180&&frame[0]<60;
+        let bright=0;
+        for(let y=60;y<89;y++)for(let x=5;x<155;x++){const j=3*(y*160+x);if(Math.min(...frame.subarray(j,j+3))>150) bright++;}
+        let peak=0;
+        for(let j=i*4000;j<Math.min(audio.length,(i+1)*4000);j+=2)peak=Math.max(peak,Math.abs(audio.readInt16LE(j)));
+        phases.push(blue && bright>5 && peak>200?'caption+tone':!blue && peak===0?'slate+silent':'transition');
+      }
+      const runs=[];
+      for(const phase of phases.filter(x=>x!=='transition')){
+        if(runs.at(-1)?.phase===phase) runs.at(-1).frames++; else runs.push({phase,frames:1});
+      }
+      return {phases,runs};
+    };
     await panel.locator('#ytStart').click();
     await panel.waitForFunction(()=>document.querySelector('#ytStatus').textContent==='송출·녹화 중',null,{timeout:30000});
     assert.equal(await panel.locator('#ytKey').inputValue(),'');
@@ -198,9 +218,17 @@ async function main() {
     await panel.waitForFunction(() => broadcastPrototype.routing().broadcast &&
       document.querySelector('#broadcast').getContext('2d').getImageData(10,10,1,1).data[2] > 210,
     null,{timeout:10000});
-    // Give the installed Intel app time to encode a stable restored phase.
-    // The receiver must still decode caption and tone, in sequence, below.
-    await sleep(4500);
+    // Wait for the receiver itself to hold a stable restored phase instead of a
+    // fixed delay: a slow Intel runner can encode behind the local preview.
+    const restoredAt = Date.now();
+    for (;;) {
+      let sequence = [];
+      try { sequence = receivedPhases().runs; } catch {}
+      const last = sequence.at(-1);
+      if (sequence.length >= 3 && last.phase === 'caption+tone' && last.frames >= 8) break;
+      if (Date.now() - restoredAt > 30000) throw new Error('Receiver did not hold the restored phase: '+JSON.stringify(sequence));
+      await sleep(500);
+    }
     await panel.locator('#ytStop').click();
     try {
       await panel.waitForFunction(()=>document.querySelector('#ytStatus').textContent==='송출 종료 · 녹화 저장 완료');
@@ -231,19 +259,7 @@ async function main() {
       assert.deepEqual(streamHashes(recorded,stream),streamHashes(transmitted,stream),'Recorded and transmitted packets differ for stream '+stream);
     }
     console.log('PASS packaged MP4 dialog cancellation and 1080p recording match local RTMPS packets');
-    const decode = args => execFileSync(ffmpeg,['-loglevel','error','-i',file('received.flv'),...args,'pipe:1'],{maxBuffer:40*1024*1024});
-    const frames = decode(['-an','-vf','fps=4,scale=160:90','-pix_fmt','rgb24','-f','rawvideo']);
-    const audio = decode(['-vn','-ac','1','-ar','8000','-f','s16le']);
-    const phases=[];
-    for(let i=0;i<Math.floor(frames.length/(160*90*3));i++){
-      const frame=frames.subarray(i*160*90*3,(i+1)*160*90*3), blue=frame[2]>180&&frame[0]<60;
-      let bright=0;
-      for(let y=60;y<89;y++)for(let x=5;x<155;x++){const j=3*(y*160+x);if(Math.min(...frame.subarray(j,j+3))>150) bright++;}
-      let peak=0;
-      for(let j=i*4000;j<Math.min(audio.length,(i+1)*4000);j+=2)peak=Math.max(peak,Math.abs(audio.readInt16LE(j)));
-      phases.push(blue && bright>5 && peak>200?'caption+tone':!blue && peak===0?'slate+silent':'transition');
-    }
-    const sequence=phases.filter(x=>x!=='transition').filter((x,i,a)=>!i||a[i-1]!==x);
+    const {phases,runs}=receivedPhases(), sequence=runs.map(run=>run.phase);
     assert.deepEqual(sequence,['caption+tone','slate+silent','caption+tone'],JSON.stringify(phases));
     sink = spawn(ffmpeg,['-loglevel','error','-listen','1','-timeout','30','-i','rtmp://127.0.0.1:'+port+'/live2/'+key,'-c','copy','-f','null','-'],{stdio:'ignore'});
     await panel.locator('#ytRecord').uncheck();
