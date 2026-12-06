@@ -208,6 +208,9 @@ summary.svc-editor-action::-webkit-details-marker { display: none; }
 /* Item status and slide state stay explicit without moving their controls. */
 .svc-input-status {
   display: inline-flex;
+  width: 60px;
+  min-width: 60px;
+  flex: 0 0 60px;
   height: 30px;
   align-items: center;
   justify-content: flex-end;
@@ -220,7 +223,6 @@ summary.svc-editor-action::-webkit-details-marker { display: none; }
   line-height: 1;
   white-space: nowrap;
 }
-.svc-input-status:empty { position: absolute; }
 .svc-board-subgroup-flow[data-input-status="error"] .svc-input-status { color: var(--danger); }
 .svc-slide-thumb-wrap.active .svc-slide-thumb-meta::before,
 .svc-slide-thumb-wrap.selected:not(.active) .svc-slide-thumb-meta::before {

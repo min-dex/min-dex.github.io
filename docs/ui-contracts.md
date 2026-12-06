@@ -255,6 +255,8 @@ Presenter details live in `docs/thread-worship-presenter.md`. Keep shell edits o
   re-enables retry; retry reads the current fields, not the previous snapshot.
 - A failed save in the worship outline keeps the same editor, field values and
   save button visible. The button becomes available again when the request ends.
+- Worship item actions reserve the save status width even when the label is
+  empty so that status changes do not move the editor or save button.
 - An older successful response must leave newer typing marked modified. Only
   success for an unchanged input snapshot may display saved.
 - Repeated identical feedback does not rewrite matching DOM text/attributes.
