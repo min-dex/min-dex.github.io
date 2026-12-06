@@ -1,8 +1,41 @@
 """Synthetic publisher checks; never contacts GitHub or creates real releases."""
-import hashlib, importlib.util, json, os, pathlib, tempfile, unittest
+import hashlib, importlib.util, json, os, pathlib, plistlib, runpy, subprocess, sys, tempfile, unittest
 from unittest.mock import patch
 spec=importlib.util.spec_from_file_location('publish_internal',pathlib.Path(__file__).parents[1]/'scripts/publish-internal.py')
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+class MacInstallerFixture(unittest.TestCase):
+ def test_busy_eject_retries_using_attach_receipt_until_disk_is_gone(self):
+  script=pathlib.Path(__file__).with_name('install_test_fixture.py')
+  with tempfile.TemporaryDirectory(prefix='mindex-install-qa-') as folder:
+   root=pathlib.Path(folder).resolve()
+   (root/'fixture-only').write_text('kr.mindex.app.test')
+   state=root/'state.json'
+   state.write_text(json.dumps({'root':str(root)}))
+   artifact=root/'Mindex-TEST.dmg'
+   device='/dev/disk77'
+   entities=[{'dev-entry':device},{'dev-entry':device+'s2','mount-point':str(root/'mounted')}]
+   outstanding=[{'image-path':str(artifact),'system-entities':entities}]
+   replies=iter([outstanding,[]])
+   detach_results=iter(['Resource busy','No such file or directory'])
+   detach_args=[]
+   def check_output(args):
+    if args[1]=='attach':
+     return plistlib.dumps({'system-entities':entities})
+    self.assertEqual(args,['hdiutil','info','-plist'])
+    return plistlib.dumps({'images':next(replies)})
+   def run(args,**kwargs):
+    if args[0]=='ditto':
+     binary=pathlib.Path(args[-1])/'Contents/MacOS/Mindex'
+     binary.parent.mkdir(parents=True)
+     binary.touch()
+     return subprocess.CompletedProcess(args,0)
+    detach_args.append(args)
+    return subprocess.CompletedProcess(args,1,'',next(detach_results))
+   with patch.object(sys,'argv',[str(script),str(artifact),str(state),'internal']),patch.object(sys,'platform','darwin'),patch('subprocess.check_output',side_effect=check_output),patch('subprocess.run',side_effect=run),patch('time.sleep'):
+    runpy.run_path(str(script))
+   self.assertEqual(detach_args,[['hdiutil','detach',device]]*2)
+   self.assertTrue(pathlib.Path(json.loads(state.read_text())['exe']).is_file())
+
 class Publication(unittest.TestCase):
  def run_case(self, gate='success', current='a'*40, missing=False):
   calls=[];sha='a'*40
