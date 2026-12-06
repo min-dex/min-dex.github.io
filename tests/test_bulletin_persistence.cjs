@@ -7,8 +7,8 @@ let result,calls;
 const query=new Proxy({}, {get:(_,method)=>(...args)=>{
   calls.push([method,...args]);return method==='maybeSingle'?Promise.resolve(result):query;
 }});
-const ctx=vm.createContext({state:{client:{from(table){calls.push(['from',table]);return query;}}}});
-vm.runInContext(code,ctx);
+const ctx=vm.createContext({window:{MINDEX_CONTENT_LIVE:{publish:(...args)=>calls.push(['publish',...args])}},rememberRecentEdit:(...args)=>calls.push(['recent',...args]),savedBulletinList:{remember:id=>calls.push(['remember',id])},state:{client:{from(table){calls.push(['from',table]);return query;}}}});
+vm.runInContext(app.slice(app.indexOf('function departmentInputError('),app.indexOf('function setCalendarCellSaveState('))+code,ctx);
 (async()=>{
   calls=[];result={data:null,error:null};assert.equal(await ctx.loadBulletinDraft('service'),null);
   assert.deepEqual(calls.find(c=>c[0]==='eq'),['eq','service_id','service']);
@@ -18,13 +18,16 @@ vm.runInContext(code,ctx);
   calls=[];result={data:{...value,revision:3},error:null};await ctx.saveBulletinDraft('service',value,2);
   assert.deepEqual(calls.filter(c=>c[0]==='eq'),[['eq','service_id','service'],['eq','revision',2]]);
   assert.deepEqual(calls.find(c=>c[0]==='update')[1],value);
+  assert.deepEqual(calls.find(c=>c[0]==='publish'),['publish','bulletin','service']);
+  assert.deepEqual(calls.find(c=>c[0]==='remember'),['remember','service']);
   for(const response of [{data:null,error:null},{data:null,error:{code:'23505'}}]){
     calls=[];result=response;await assert.rejects(()=>ctx.saveBulletinDraft('service',value,2),/다른 곳에서/);
+    assert.equal(calls.some(c=>['publish','remember','recent'].includes(c[0])),false);
   }
   calls=[];result={data:null,error:{code:'42501',message:'permission denied'}};
-  await assert.rejects(()=>ctx.saveBulletinDraft('service',value,2),/DB 저장 실패/);
+  await assert.rejects(()=>ctx.saveBulletinDraft('service',value,2),/자료에 접근할 권한/);
   calls=[];result={data:null,error:{code:'PGRST205',message:'missing table'}};
-  await assert.rejects(()=>ctx.loadBulletinDraft('service'),/DB를 불러오지/);
+  await assert.rejects(()=>ctx.loadBulletinDraft('service'),/주보 불러오기에 실패/);
   console.log('PASS bulletin DB adapter: content/layout writes, revision compare, conflicts, permission and missing schema');
 })().catch(e=>{console.error(e);process.exitCode=1;});
 
@@ -42,8 +45,10 @@ const reuseCode=app.slice(app.indexOf('async function loadBulletinReusableConten
   const data=await context.loadBulletinReusableContent({id:'current',service_type_id:'young_adult',service_date:'2026-09-20'});
   assert.equal(data.length,201);assert.equal(data.at(-1).date,'2026-09-13');
   assert.ok(reads.some(r=>r[0]==='eq'&&r[1]==='mindex_worship_services.service_type_id'&&r[2]==='young_adult'));
-  assert.ok(reads.some(r=>r[0]==='lte'&&r[2]==='2026-09-20'));
+  // Later rows are read as issue-number anchors (2026-12-05 contract);
+  // reusableContent() applies the effective-date bound (tests/test_bulletin.cjs).
+  assert.ok(!reads.some(r=>['lte','lt'].includes(r[0])&&r[1]==='mindex_worship_services.service_date'));
   assert.ok(reads.some(r=>r[0]==='neq'&&r[1]==='service_id'&&r[2]==='current'));
   assert.deepEqual(reads.filter(r=>r[0]==='range'),[['range',0,199],['range',200,399]]);
-  console.log('PASS shared-content DB read: department, effective date, current-record exclusion and pagination');
+  console.log('PASS shared-content DB read: department, later issue anchors, current-record exclusion and pagination');
 })().catch(e=>{console.error(e);process.exitCode=1;});

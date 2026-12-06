@@ -57,11 +57,11 @@ const server=http.createServer((req,res)=>{
  const twoDoc={...doc,source:two};const twoIssues=[...B.renderPages(twoDoc,'print').issues];
  return {twoIssues,issues:[...rendered.issues],text:rendered.pages.map(p=>p.textContent).join(' '),prayers:source.prayers,reading:source.readingPlan,restored:restored.settings.design,two:two.readingPlan,future:{theme:future.monthlyTheme,verse:future.memoryVerse}};
  });
- assert.deepEqual(result.issues,[]);assert.deepEqual(result.twoIssues,[]);assert.doesNotMatch(result.text,/RIA|청년부|이재희|김석범/);assert.match(result.text,/새길 말씀/);assert.equal(result.restored,'children');assert.equal(result.prayers[0].person,'김예담 어린이');assert.equal(result.reading.split('\n').length,7);assert.match(result.reading,/잠언 16장/);assert.equal(result.two.split('\n').length,14);assert.match(result.two,/잠언 1장/);assert.deepEqual(result.future,{theme:'',verse:''});
+ assert.deepEqual(result.issues,[]);assert.deepEqual(result.twoIssues,[]);assert.doesNotMatch(result.text,/RIA|청년부|이재희|김석범/);assert.match(result.text,/새길 말씀/);assert.equal(result.restored,'children');assert.equal(result.prayers[0].person,'김예담 어린이');assert.equal(result.reading.split('\n').length,7);assert.match(result.reading,/잠언 16장/);assert.equal(result.two.split('\n').length,14);assert.match(result.two,/잠언 1장/);assert.deepEqual(result.future,{theme:'섬김\n가진 것을 먼저 나누어요\n예수님을 본받아 섬겨요',verse:''},'October edits do not leak into November; November uses its reviewed default');
  if(process.env.BULLETIN_DESIGN_IMAGE)console.log('IMAGE:'+(await page.screenshot({type:'jpeg',quality:65,fullPage:true})).toString('base64'));
  await page.evaluate(()=>{document.body.replaceChildren();const host=document.createElement('div');document.body.append(host);window.audit={documents:new Map(),row:null};audit.mount=()=>MindexBulletin.mount(host,{serviceId:childSource.id,scope:'children-test',documents:audit.documents,services:[{id:childSource.id,label:'어린이부 주보'}],loadSource:async()=>childSource,loadDraft:async()=>audit.row,saveDraft:async(id,v,r)=>audit.row={...structuredClone(v),revision:r+1}});audit.handle=audit.mount();});
  await page.waitForFunction(()=>document.querySelector('[data-bulletin-print]')?.disabled===false).catch(async e=>{console.error(await page.locator('.bulletin-status').textContent());throw e;});
- assert.equal(await page.evaluate(()=>audit.documents.get(childSource.id).settings.design),'children');
+ assert.equal(await page.evaluate(()=>audit.documents.get(childSource.id).settings.design),'children-forest');
  await page.locator('[data-bulletin-field="memoryVerse"]').fill('이번 주 새길 말씀');await page.locator('[data-bulletin-save]').click();await page.waitForFunction(()=>audit.row?.revision===1);
  await page.evaluate(()=>{audit.handle.destroy();audit.documents.clear();localStorage.clear();audit.handle=audit.mount();});await page.waitForFunction(()=>document.querySelector('[data-bulletin-print]')?.disabled===false);
  assert.equal(await page.locator('[data-bulletin-field="memoryVerse"]').inputValue(),'이번 주 새길 말씀');
@@ -72,6 +72,7 @@ const server=http.createServer((req,res)=>{
  await page.locator('[data-bulletin-mode="layout"]').click();
  await page.locator('[data-bulletin-mode="content"]').click();
  assert.equal(await page.locator('[data-bulletin-common]').evaluate(el=>el.open),true,'Mode switching keeps disclosure state');
+ await page.locator('details[data-bulletin-section="monthly"] > summary').click();
  await page.locator('[data-bulletin-setting="eventsMonth"]').fill('2026-11');await page.locator('[data-bulletin-setting="eventsMonth"]').press('Tab');
  await page.waitForFunction(()=>document.querySelector('[data-bulletin-print]')?.disabled===false);
  assert.equal(await page.locator('[data-bulletin-common]').evaluate(el=>el.open),true,'Reloading source keeps disclosure state');

@@ -195,3 +195,33 @@ token/marker/profile/network/symlink 보호는 유지한다. ownership 응답을
 종료를 시작하고, 실제 native 중단과 launcher exit 0으로 완료를 판정한다.
 Windows shell 종료만으로 실제 앱 종료를 가정하지 않는다. 실패·비정상 exit·timeout은
 계속 실패한다. 실제 앱 종료 보호와 주보/Keynote 본문 단언은 변경하지 않는다.
+
+## CCM 메타데이터 검토 재개 · 2026-11-21
+
+앱·배포와 별개로 P03을 재개했다. 11월 9일 상세 대장은 694판본 중 조사 대기 576, 기존 정보 재검증 대기 45로 기록되어 있다. 현재 전체 DB 집계가 아니므로 그대로 최신 수치로 인용하지 않는다.
+
+첫 5판본 운영 읽기 확인: The Blessing 원곡 아티스트와 공동 저작자 공식 출처 확보(입력 전), 가서 제자 삼으라 3판본의 기존 최용덕 작사·작곡 표기 재확인, Sings My Soul 곡 식별 조사 중. 음반·트랙은 최초 발매 확인 전 보류한다. 가사·송폼·실제 예배 쓰기 없음. 근거: `backups/20261121-praise-metadata-resume/{before.private.json,source-review.json}`. 기존 상세 진행률을 완료로 덮어쓰지 않는다.
+
+### 2026-11-22 메타데이터 2판본 운영 반영
+
+Sings My Soul: R45 / SINGS MY SOUL / 1번 트랙, 작사·작곡 심웅보. The Blessing: Kari Jobe, Cody Carnes, Elevation Worship / The Blessing (Live) 최초 싱글 / 1번 트랙. 공식 유통 자료와 음원 카탈로그 대조 후 빈 필드만 revision 조건부 저장하고 새 세션에서 재조회 PASS. 제목·원제·가사·송폼·음원 자료 등 나머지 레코드 불변, 실제 예배 쓰기 0. 상세 근거: `backups/20261122-metadata-batch04/{source-review.json,verification.json}`. 전체 판본 검토 완료를 뜻하지 않는다.
+
+### 2026-11-22 메타데이터 추가 4판본 운영 반영
+
+감사와 찬양 드리며(Billy Funk), 감사함으로 그 문에 들어가며(Leona Von Brethorst), 거룩하신 하나님 주께 감사드리세(Henry Smith), 거리마다 기쁨으로(Reuben Morgan)의 빈 작사·작곡자 필드만 보완했다. 원제와 가사 식별, 공식 발매·출판 크레딧 교차 확인 후 revision 조건부 저장·독립 재조회 PASS. 최초 음반·아티스트·트랙은 미확정으로 유지했으며, 감사의 기존 손경민 표기도 유지했다. 제목·가사·송폼·음원 등 비대상 필드 불변, 예배 쓰기 0. 근거: `backups/20261122-metadata-batch05/{source-review.json,verification.json}`. 전체 CCM 완료나 네 곡의 모든 메타데이터 확정을 뜻하지 않는다.
+
+### 2026-11-22 메타데이터 batch06 운영 반영
+
+구합니다: 기존 앨범·1번 트랙·조영준 크레딧 재검증, 아티스트 시와 그림만 보완. 그 사랑: 박희정, 그 사랑 얼마나: 설경욱, 기대: 천강수 작사·작곡 필드 보완. 첫 소절과 공식 발매 크레딧·출판 자료로 식별했다. 뒤 세 곡은 최초 녹음 음반·아티스트·트랙을 확정하지 않아 빈 값 유지. 네 레코드 revision 조건부 저장 및 독립 재조회 PASS, 대상 외 전체 필드 불변, 실제 예배 쓰기 0. 근거: `backups/20261122-metadata-batch06/{source-review.json,verification.json}`. 전체 CCM 검토는 계속 미완료.
+
+### 2026-11-22 메타데이터 batch07 운영 반영
+
+그날: Matt Redman / Glory Song / 5번 트랙. 작사·작곡자는 공식 출판·음반 크레딧의 인명 범위 차이로 미입력 유지. 기뻐하며 승리의 노래 부르리·기뻐하며 왕께 노래 부르리: 각각 David Fellingham 작사·작곡 보완; 최초 음반은 보류. 운영 본절·후렴으로 곡 식별 후 revision 조건부 저장 및 독립 재조회 PASS. 제목·가사·송폼·메들리·음원 등 대상 외 필드 불변, 실제 예배 쓰기 0. 근거: `backups/20261122-metadata-batch07/{source-review.json,verification.json}`. 전체 CCM 검토 미완료.
+
+### 2026-11-22 메타데이터 batch08 운영 반영
+
+나: 송명희 작사·최덕신 작곡. 나 주의 믿음 갖고: John W. Peterson 작사·작곡 및 원제 I Just Keep Trusting My Lord. 나는 예배자입니다: 송세라 작사·전종혁 작곡, 파이디온선교회 / Jump Start (학령기) / 4번 트랙. 파이디온 공식 2011 학령기 카탈로그와 후대 디지털 발매 구분, 표기는 공식 기관명 및 기존 DB 표기와 통일. 앞 두 곡의 최초 음반은 보류. 조건부 저장·독립 재조회 PASS, 대상 외 필드 불변·예배 쓰기 0. 근거: `backups/20261122-metadata-batch08/{source-review.json,verification.json}`.
+
+## 한라 변형 후렴 자동 송폼 · 2026-11-26
+
+웹 1.0.20 `b4cda35a` 공개 파일 byte 동일 확인. Chromium/WebKit 운영 곡 읽기 + 쓰기 차단 메모리 TEST 예배에서 자동 `V1-PC-C-V2-PC-C-C@`, 직접 지정 `V2-C@-C-C`, memo 재열기·원본/타이밍 필드 불변 PASS. 실제 예배/곡 DB 쓰기 0. 해당 기본 판본은 DB 음원이 없어 실제 음원 재생 검증을 뜻하지 않는다. 근거: `backups/20261126-halla-form-review/public-verification.private.json`, `public-files.json`. 설치본 게시 마감은 공유 배포 담당 별도 범위.

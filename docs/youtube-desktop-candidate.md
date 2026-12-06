@@ -267,3 +267,14 @@ exit and stdio close, normal/live replies, missing local EOF, delayed peer EOF, 
 and error/deadline paths.
 Actual slow-TLS verification retained all 90 H.264 and 142 AAC packet hashes;
 packaged acceptance still compares every recording/receiver packet unchanged.
+
+## 2026-11-22 승인된 방송 차단 조작 범위
+
+사용자 조작은 컨트롤러의 엘리멘트별 `유튜브 송출 차단`으로 통일한다.
+해당 엘리멘트의 모든 슬라이드에서 유튜브는 기존 안내 화면과 무음을 유지하고,
+차단하지 않은 엘리멘트로 이동하면 정상 합성 화면과 음성으로 복귀한다.
+CH8 영상·음성은 차단의 영향을 받지 않는다. 별도 전역 수동 제외 및 방송
+창의 슬라이드별 차단 조작은 최종 UI에 두지 않는다. 입력/자막 준비 중의
+안전 차단은 사용자 조작과 별개로 유지한다.
+이 항목은 승인된 후속 계약이며, 현재 시제품의 수동 제외 UI 제거와
+컨트롤러 엘리멘트 저장·전달 구현 및 검증·배포 완료를 뜻하지 않는다.

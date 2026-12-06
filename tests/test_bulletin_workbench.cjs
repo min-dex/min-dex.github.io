@@ -92,7 +92,11 @@ const server=http.createServer((req,res)=>{
  await page.locator('[data-bulletin-mode="layout"]').click();
  await page.locator('[data-bulletin-frame]').selectOption('leader');
  await page.waitForFunction(()=>document.querySelector('[data-bulletin-page="1"]').getAttribute('aria-current')==='page');
+ // Stored reference coordinates need not be on the manual 2.5 mm grid.
+ // Start from a deliberate grid-aligned coordinate to isolate the arrow step.
+ await x.fill('10');await x.press('Tab');
  const leaderX=Number(await x.inputValue());
+ assert.equal(leaderX,10);
  await page.locator('.bulletin-canvas').press('ArrowLeft');
  assert.equal(Number(await x.inputValue()),leaderX-2.5,'Canvas arrow keys still move the selected frame');
  assert.deepEqual(errors,[]);

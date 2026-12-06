@@ -73,15 +73,29 @@ try:
       refs.detailPane.innerHTML='<div data-bulletin-owner="bulletin" style="height:600px"></div>';window.host=refs.detailPane.firstElementChild;
       window.workbench=host.bulletinController=B.mount(host,{documents:docMap,serviceId:'bulletin',scope:'fixture',services:[{id:'bulletin',label:'Bulletin'}],remoteBlocked:()=>departmentRefreshBlocked(),loadDraft:async()=>{if(window.onDraft){const fn=onDraft;onDraft=null;fn()}return structuredClone(row)},loadSource:async()=>structuredClone(source),saveDraft:async()=>{throw Error('Unexpected receiver write')}});
    }''')
-   b.wait_for_function("document.querySelector('[data-bulletin-save]')?.disabled&&docMap.size===1")
+   b.wait_for_function("docMap.size===1&&docMap.values().next().value.dbLoaded&&document.querySelector('[data-bulletin-field=news]')?.disabled===false")
    b.evaluate("row.revision=2;row.content.fields.news='Remote bulletin';document.querySelector('.bulletin-canvas').scrollTop=100;window.beforeScroll=document.querySelector('.bulletin-canvas').scrollTop")
+   # A remote save must not replace a focused editor or navigate the page.
+   bulletin_url=b.url
+   b.evaluate("window.retainedNews=document.querySelector('[data-bulletin-field=news]');retainedNews.focus();retainedNews.setSelectionRange(2,4)")
+   signal('bulletin','bulletin');b.wait_for_timeout(350)
+   assert b.evaluate("docMap.values().next().value.revision===1&&document.activeElement===retainedNews&&retainedNews.selectionStart===2&&retainedNews.selectionEnd===4"), b.evaluate("({revision:docMap.values().next().value.revision,active:document.activeElement.outerHTML.slice(0,200),news:retainedNews.outerHTML.slice(0,150),start:retainedNews.selectionStart,end:retainedNews.selectionEnd,rect:retainedNews.getBoundingClientRect().toJSON()})")
+   b.evaluate("retainedNews.blur()")
    signal('bulletin','bulletin');b.wait_for_function("docMap.values().next().value.revision===2")
+   assert b.url==bulletin_url and b.evaluate("state.module==='bulletin'&&workbench.remoteIdentity().recordId==='bulletin'")
    assert b.evaluate("docMap.values().next().value.fields.news==='Remote bulletin'&&document.querySelector('.bulletin-canvas').scrollTop===beforeScroll")
    b.evaluate("docMap.values().next().value.dirty=true;row.revision=3;row.content.fields.news='Later'")
    signal('bulletin','bulletin');b.wait_for_timeout(350);assert b.evaluate("docMap.values().next().value.revision===2")
    b.evaluate("docMap.values().next().value.dirty=false;void(window.onDraft=()=>document.querySelector('[data-bulletin-field=\"news\"]').dispatchEvent(new Event('input',{bubbles:true})))")
    b.wait_for_timeout(2200);assert b.evaluate("docMap.values().next().value.revision===2")
    b.evaluate("docMap.values().next().value.dirty=false;document.activeElement.blur()");b.wait_for_function("docMap.values().next().value.revision===3")
+   # Deleted rows and failed reads leave the existing page, revision and text intact.
+   b.evaluate("window.savedRemoteRow=row;row=null")
+   assert b.evaluate("async()=>await workbench.refreshRemote('bulletin','bulletin')")
+   assert b.evaluate("docMap.values().next().value.revision===3&&docMap.values().next().value.fields.news==='Later'")
+   b.evaluate("row=savedRemoteRow;window.onDraft=()=>{throw Error('fixture read disconnected')};void 0")
+   assert b.evaluate("async()=>{try{await workbench.refreshRemote('bulletin','bulletin');return false}catch(e){return e.message==='fixture read disconnected'}}")
+   assert b.url==bulletin_url and b.evaluate("docMap.values().next().value.revision===3&&docMap.values().next().value.fields.news==='Later'")
    # Stub only the native print call; exercise the real print preparation and afterprint lock.
    b.evaluate("window.print=()=>{window.printCalled=true};document.addEventListener('load',e=>{if(e.target instanceof HTMLIFrameElement)e.target.contentWindow.print=window.print},{capture:true});void 0")
    b.click('[data-bulletin-print]');b.wait_for_function('window.printCalled===true')
