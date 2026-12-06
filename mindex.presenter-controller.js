@@ -2007,7 +2007,7 @@ function resolvePresenterServiceItemContentState(item = {}, memo = emptyServiceI
   }
   const elementType = serviceMemoElementType(memo);
   const inputMode = serviceMemoInputMode(memo, item);
-  const praiseInputMode = isSongServiceLabel(item?.label) || isSpecialSongServiceItem(item)
+  const praiseInputMode = serviceOfferingMode(item, memo) !== "video" && (isSongServiceLabel(item?.label) || isSpecialSongServiceItem(item))
     ? servicePraiseInputMode(item, memo, service)
     : "";
   const requiresSongSelection = serviceItemRequiresSongSelection(item, service);
@@ -2253,7 +2253,7 @@ function buildPresenterSlidesForServiceItem(item, service, index, options = {}) 
   const withSpecialTitle = (slides) => presenterSlidesWithSpecialSongTitle(item, section, slides, index, service);
   const withIntroAndSpecialTitle = (slides) => withIntro(withSpecialTitle(slides));
   const specialSongItem = isSpecialSongServiceItem(item);
-  const songLikeItem = isSongServiceLabel(label) || specialSongItem;
+  const songLikeItem = serviceOfferingMode(item, memo) !== "video" && (isSongServiceLabel(label) || specialSongItem);
   const explicitSpecialSongAsset = specialSongItem ? normalizeServiceAsset(memo.asset || item.asset) : null;
   if (specialSongItem && hasServiceAsset(explicitSpecialSongAsset)) {
     const assetSlides = presenterScoreSlidesForServiceItem(item, section, index, song, version, displayText, memo, forms, formWarnings);

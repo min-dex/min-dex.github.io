@@ -53,7 +53,7 @@ try:
        if(document.querySelectorAll('[data-service-item-actions]').length!==1)throw Error('actions split across rows');
        if(editor.querySelector('.service-offering-toolbar,.service-offering-tools'))throw Error('separate offering layout remains');
        if(editor.querySelectorAll('[data-service-offering-toggle]').length!==3)throw Error('offering choices lost');
-       if([...editor.querySelectorAll('[data-service-offering-toggle]')].map(b=>b.textContent.trim()).join('/')!=='봉헌찬송/봉헌특송/봉헌영상')throw Error('offering choices must use element names');
+       if([...editor.querySelectorAll('[data-service-offering-toggle]')].map(b=>b.textContent.trim()).join('/')!=='봉헌찬송/봉헌특송/DB: 영상')throw Error('offering choices must distinguish video source');
        if(document.querySelectorAll('[data-service-item-commit]').length!==1)throw Error('duplicate save');
        if(editor.scrollWidth>editor.clientWidth+1)throw Error('editor overflow');
        for(const button of document.querySelectorAll('.svc-board-subgroup-commit, .svc-reference-media-upload, .svc-board-subgroup-audio-upload, .svc-progression-media > summary')) {

@@ -1869,6 +1869,20 @@ function syncServiceVersionFormErrors(field) {
   }
 }
 
+const SERVICE_OFFERING_MODE_LABELS = { hymn: "봉헌찬송", special: "봉헌특송", video: "봉헌찬양" };
+
+function serviceOfferingMode(item, memo) {
+  const label = compactSearchValue(item?.label);
+  if (["봉헌영상", "어린이부봉헌영상"].includes(label)
+    || (label === "봉헌찬양" && serviceMemoElementType(memo || parseServiceItemMemo(item.memo)) === "video")) return "video";
+  return label === "봉헌특송" ? "special" : "hymn";
+}
+
+function serviceItemCanToggleOfferingSpecial(item = {}) {
+  return templateProjectionSectionKey(item) === "offering"
+    && (["봉헌찬송", "봉헌특송"].includes(compactSearchValue(item.label)) || serviceOfferingMode(item) === "video");
+}
+
 const CHILDREN_OFFERING_VIDEO_URL = "https://tdulobbnppmpiqqxbvqy.supabase.co/storage/v1/object/public/mindex-worship-media/services/222e03ec-096e-4530-af33-d952eb23f9b7/35e6f2a3-ec9a-456d-9a28-d648e3f91a03/1792893957703-.mp4";
 const CHILDREN_OFFERING_VIDEO_NAME = "문들아 머리 들어라.mp4";
 const CHILDREN_OFFERING_VIDEO_TITLE = "문들아 머리 들어라";
@@ -1877,7 +1891,7 @@ function isChildrenOfferingVideoItem(item, memo, service) {
   return worshipAppServiceTypeId(service?.type_id) === "children"
     && item?._worshipSectionKey === "offering" && serviceMemoElementType(memo) === "video"
     && (["offering.media", "offering.video"].includes(item._worshipSlotKey)
-      || ["봉헌영상", "어린이부봉헌영상"].includes(compactSearchValue(item.label || "")));
+      || ["봉헌찬양", "봉헌영상", "어린이부봉헌영상"].includes(compactSearchValue(item.label || "")));
 }
 
 function childrenOfferingVideoIntro(item, memo, service) {
@@ -1988,7 +2002,7 @@ async function searchOfferingVideoPicker(picker) {
   list.hidden = true;
   submit.disabled = true;
   status.hidden = false;
-  status.textContent = "봉헌영상을 검색하고 있어요.";
+  status.textContent = "봉헌찬양 영상을 검색하고 있어요.";
   try {
     const catalog = await readChildrenOfferingVideos(state.client);
     if (!picker.isConnected || search !== compactSearchValue(picker.elements.query.value)) {
@@ -2001,9 +2015,9 @@ async function searchOfferingVideoPicker(picker) {
       <strong>${escapeHtml(video.title)}</strong> <span>${escapeHtml(video.date)}</span>
     </button></li>`).join("");
     list.hidden = !matches.length;
-    status.textContent = matches.length ? "" : "저장된 봉헌영상 중 일치하는 곡이 없어요.";
+    status.textContent = matches.length ? "" : "일치하는 봉헌찬양 영상이 없어요.";
   } catch {
-    status.textContent = "저장된 봉헌영상을 불러오지 못했어요. 다시 검색해 주세요.";
+    status.textContent = "봉헌찬양 영상을 불러오지 못했어요. 다시 검색해 주세요.";
   } finally {
     submit.disabled = false;
   }
@@ -2045,8 +2059,9 @@ function childrenOfferingVideoDisplay(sectionKey, elementType, slotKey, label, a
   if (sectionKey !== "offering" || elementType !== "video") return { label, asset };
   const labelKey = compactSearchValue(label);
   const defaultVideo = asset.url === CHILDREN_OFFERING_VIDEO_URL;
-  if (labelKey === "어린이부봉헌영상" || (labelKey === "영상" && (slotKey === "offering.video" || defaultVideo))) {
-    label = "봉헌영상";
+  if (["봉헌영상", "어린이부봉헌영상"].includes(labelKey)
+    || (labelKey === "영상" && (slotKey === "offering.video" || defaultVideo))) {
+    label = "봉헌찬양";
   }
   if (defaultVideo && asset.name === "봉헌찬양 · 문들아 머리 들어라-송출용.mp4") {
     asset = { ...asset, name: CHILDREN_OFFERING_VIDEO_NAME };
@@ -2068,7 +2083,7 @@ function applyChildrenOfferingCreationDefault(service, scaffold) {
   Object.assign(element, {
     element_type: "video", title: "문들아 머리 들어라", song_id: null, song_version_id: null,
     input_mode: "asset", asset, template_modified: true,
-    source_ref: { ...element.source_ref, label: "봉헌영상", slotKey: "offering.video", placeholder: false },
+    source_ref: { ...element.source_ref, label: "봉헌찬양", slotKey: "offering.video", placeholder: false },
     config: { ...element.config, elementType: "video", inputMode: "asset", asset },
   });
 }

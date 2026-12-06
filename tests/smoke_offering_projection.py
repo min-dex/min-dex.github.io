@@ -79,7 +79,7 @@ for (const type of ['sunday-first','sunday-second','sunday-main']) {
   if(!replaceServiceOfferingSpecial(h,'video'))throw Error('video switch failed');
   const videoRows=buildWorshipPersistenceRows(svc,[h,prayer],{},{});
   let videoItems=projectWorshipServiceItemsFromTemplate(svc,groupWorshipElements(videoRows.sections,videoRows.elements)[svc.id]);
-  const v=videoItems.find(i=>i.label==='봉헌영상');
+  const v=videoItems.find(i=>i.label==='봉헌찬양');
   if(!v||videoItems.some(i=>i.label==='봉헌찬송')||v.song_id||v.version_id)throw Error('video projection lost type');
   if(serviceMemoInputMode(parseServiceItemMemo(v.memo),v)!=='asset')throw Error('video input mode lost');
   if(!replaceServiceOfferingSpecial(v,'hymn'))throw Error('return from video failed');

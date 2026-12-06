@@ -26,21 +26,21 @@ try:
     const video=elements.find(e=>e.element_type==='video');
     check(video&&video.song_id===null&&video.asset.url.endsWith('/1792893957703-.mp4'),'Exact original video');
     check(elements.filter(e=>e.element_type==='praise').length===0,'No duplicate praise');
-    check(video.source_ref.label==='봉헌영상'&&video.asset.name==='문들아 머리 들어라.mp4','Standard offering label and file name');
+    check(video.source_ref.label==='봉헌찬양'&&video.asset.name==='문들아 머리 들어라.mp4','Standard offering label and file name');
     const reopened=JSON.parse(JSON.stringify(rows));
     state.worshipSections=reopened.sections;state.worshipElements=reopened.elements;
     state.serviceItems[service.id]=groupWorshipElements(reopened.sections,reopened.elements)[service.id];
     const projected=getServiceItems(service.id);
     const videos=projected.filter(i=>parseServiceItemMemo(i.memo).asset?.url===video.asset.url);
-    check(videos.length===1&&videos[0].label==='봉헌영상','Single named offering video after reopen/projection');
-    for(const label of ['영상','어린이부 봉헌영상']){
+    check(videos.length===1&&videos[0].label==='봉헌찬양','Single named offering video after reopen/projection');
+    for(const label of ['영상','봉헌영상','어린이부 봉헌영상']){
      const oldVideo={...video,source_ref:{...video.source_ref,label}};
      const asset={...video.asset,name:'봉헌찬양 · 문들아 머리 들어라-송출용.mp4'};
      oldVideo.config={...video.config,asset};
      const before=JSON.stringify(oldVideo);
      const item=groupWorshipElements(reopened.sections,[oldVideo])[service.id][0];
      const actual=parseServiceItemMemo(item.memo).asset;
-     check(item.label==='봉헌영상'&&actual.name==='문들아 머리 들어라.mp4'&&actual.url===video.asset.url,'Legacy offering naming');
+     check(item.label==='봉헌찬양'&&actual.name==='문들아 머리 들어라.mp4'&&actual.url===video.asset.url,'Legacy offering naming');
      check(JSON.stringify(oldVideo)===before,'Legacy source not rewritten');
      oldVideo.config.asset={...asset,name:'직접 지정한 파일.mp4'};
      const custom=groupWorshipElements(reopened.sections,[oldVideo])[service.id][0];
@@ -59,7 +59,13 @@ try:
     check(!html.includes('svc-source-panel')&&!html.includes('data-service-source-'),'No old editor entry');
     refs.detailPane.innerHTML=html;refreshIcons(refs.detailPane);
     const field=refs.detailPane.querySelector('[data-service-item-field="asset_name"]');
-    check(field?.value==='문들아 머리 들어라.mp4'&&refs.detailPane.textContent.includes('봉헌영상'),'Clean offering video shown in editor');
+    check(field?.value==='문들아 머리 들어라.mp4'&&refs.detailPane.textContent.includes('봉헌찬양'),'Clean offering video shown in editor');
+    check(refs.detailPane.querySelector('[data-service-offering-toggle="video"]')?.textContent.trim()==='DB: 영상','Video source choice');
+    check(refs.detailPane.querySelector('[data-service-offering-toggle="video"]')?.getAttribute('aria-pressed')==='true','Video source selected');
+    check(!refs.detailPane.textContent.includes('봉헌영상'),'Legacy term hidden from new editor');
+    check(!serviceItemSupportsHeaderAudio(videos[0]),'Video editor has no audio manager');
+    const summary=serviceItemSummaryDisplayParts(videos[0],service);
+    check(summary.meta==='봉헌찬양'&&summary.title==='문들아 머리 들어라','Shared song title in the editor and outline');
     return 'PASS new-service original video, one element, reopen, existing input/projection preservation and retired UI absence';
    }'''),flush=True)
    for theme in ['light','dark']:

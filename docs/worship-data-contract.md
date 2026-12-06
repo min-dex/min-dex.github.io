@@ -1207,9 +1207,10 @@ can suppress BGV in rendering without erasing the authored URL. Cross-element
 replacement is playback state, never a write back into Praise or Worship data.
 
 
-### 어린이부 봉헌영상 찾기
+### 어린이부 봉헌찬양의 영상 소스
 
-어린이부 봉헌의 영상 편집에서 DB: 영상으로 기존에 저장한 어린이부 봉헌영상의 곡명을
+예배 순서에는 `봉헌찬양`, 영상 소스 선택에는 `DB: 영상`을 표시한다. 이전에 저장한
+`봉헌영상`은 읽기 경로에서 같은 순서 이름으로 표시한다. 기존에 저장한 영상의 곡명을
 검색한다. 검색은 예배·섹션·엘리멘트의 기존 조회 권한과 저장 형식을 쓰며 제목, 영상
 이름과 알려진 원본의 검색 별칭을 대조한다. 같은 곡명·파일의 반복 사용은 최근 날짜
 한 건으로 표시한다. 선택한 항목은 기존 영상 엘리멘트의 `config.introSlide.title`과

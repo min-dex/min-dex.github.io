@@ -1528,6 +1528,7 @@ function getServiceItemVersion(song, item, service) {
 }
 
 function presenterSongForServiceItem(item = {}, displayText = serviceItemDisplayText(item), label = item?.label || "", service = null) {
+  if (serviceOfferingMode(item) === "video") return null;
   const frozenSong = globalThis.MindexPresenterFreshness?.song(item.song_id, service?.id);
   if (frozenSong) return frozenSong;
   const linkedSong = item.song_id

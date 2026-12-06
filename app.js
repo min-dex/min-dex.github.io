@@ -11353,18 +11353,6 @@ function normalizeOfferingVariants(value) {
   return result;
 }
 
-const SERVICE_OFFERING_MODE_LABELS = { hymn: "봉헌찬송", special: "봉헌특송", video: "봉헌영상" };
-
-function serviceOfferingMode(item) {
-  return compactSearchValue(item?.label) === "봉헌영상" ? "video"
-    : compactSearchValue(item?.label) === "봉헌특송" ? "special" : "hymn";
-}
-
-function serviceItemCanToggleOfferingSpecial(item = {}) {
-  return templateProjectionSectionKey(item) === "offering"
-    && ["봉헌찬송", "봉헌특송", "봉헌영상"].includes(compactSearchValue(item.label || ""));
-}
-
 function replaceServiceOfferingSpecial(item, enabled) {
   const mode = typeof enabled === "boolean" ? (enabled ? "special" : "hymn") : enabled;
   if (!["hymn", "special", "video"].includes(mode) || !serviceItemCanToggleOfferingSpecial(item)
@@ -11389,10 +11377,11 @@ function replaceServiceOfferingSpecial(item, enabled) {
 
 function renderServiceOfferingSpecialToggle(item, service) {
   if (!serviceItemCanToggleOfferingSpecial(item)) return "";
-  return `<div class="service-offering-modes" role="group" aria-label="봉헌 유형">${Object.entries(SERVICE_OFFERING_MODE_LABELS)
-    .map(([mode, label]) => `<button class="btn ghost" type="button" aria-pressed="${serviceOfferingMode(item) === mode}"
+  const selected = serviceOfferingMode(item);
+  return `<div class="service-offering-modes" role="group" aria-label="봉헌찬양 설정">${Object.entries(SERVICE_OFFERING_MODE_LABELS)
+    .map(([mode, label]) => `<button class="btn ghost" type="button" aria-pressed="${selected === mode}"
       data-service-offering-toggle="${mode}" data-service-id="${escapeAttr(service.id)}"
-      data-service-item-id="${escapeAttr(item.id)}">${label}</button>`).join("")}</div>`;
+      data-service-item-id="${escapeAttr(item.id)}">${mode === "video" ? "DB: 영상" : label}</button>`).join("")}</div>`;
 }
 
 async function setServiceOfferingSpecial(serviceId, itemId, enabled) {
@@ -11847,10 +11836,11 @@ function serviceItemAllowsManualSongText(item = {}, service = selectedServiceFor
 }
 
 function serviceItemRequiresSongSelection(item = {}, service = selectedServiceForEditor()) {
-  if (isPublicFixedDoxologyServiceItem(item, parseServiceItemMemo(item.memo), service)) return false;
-  const praiseInputMode = servicePraiseInputMode(item, parseServiceItemMemo(item.memo), service);
+  const memo = parseServiceItemMemo(item.memo);
+  if (serviceOfferingMode(item, memo) === "video" || isPublicFixedDoxologyServiceItem(item, memo, service)) return false;
+  const praiseInputMode = servicePraiseInputMode(item, memo, service);
   if (servicePraiseUsesDirectLyrics(praiseInputMode)) return false;
-  const songLikeItem = serviceMemoElementType(parseServiceItemMemo(item.memo)) === "praise"
+  const songLikeItem = serviceMemoElementType(memo) === "praise"
     || isSongServiceLabel(item.label) || isSpecialSongServiceItem(item);
   if (songLikeItem && ["score_db", "lyrics_db", "children_audio"].includes(praiseInputMode)) return true;
   return Boolean(songLikeItem && !serviceItemAllowsManualSongText(item, service));
@@ -12070,7 +12060,7 @@ function serviceItemEditorModel(item = {}, options = {}) {
   const titlePerson = elementType === "title_person";
   const compactLabel = compactSearchValue(item.label || "");
   const specialSong = isSpecialSongServiceItem(item);
-  const song = elementType === "praise" || isSongServiceLabel(item.label) || specialSong;
+  const song = serviceOfferingMode(item, parsed) !== "video" && (elementType === "praise" || isSongServiceLabel(item.label) || specialSong);
   const scriptureBody = isScriptureBodyServiceItem(item);
   const scripture = isScriptureBodyServiceItem(item) || isScriptureServiceLabel(item.label);
   const titleInputForbidden = serviceTitlePersonDisallowsTitleInput(item, parsed);
@@ -13415,7 +13405,7 @@ async function addAndUploadPresenterReferenceMedia(input, initialItem = null) {
 }
 
 function serviceItemSupportsHeaderAudio(item = {}) {
-  return isSongServiceLabel(item?.label) || isSpecialSongServiceItem(item);
+  return serviceOfferingMode(item) !== "video" && (isSongServiceLabel(item?.label) || isSpecialSongServiceItem(item));
 }
 
 async function uploadServiceItemAudioAsset(input) {
@@ -22722,8 +22712,12 @@ function serviceItemTemplateProjectionKey(item = {}, options = {}) {
   if (options.includeElementOrder) return `${sectionKey}:${Number(item._worshipElementOrder) || 0}`;
   const rawLabel = item.label || "";
   const rawLabelKey = compactSearchValue(rawLabel);
+  const offeringVideo = sectionKey === "offering" && serviceOfferingMode(item) === "video";
+  const childrenOffering = offeringVideo && (item._worshipSlotKey === "offering.video"
+    || state.services.some(service => service.id === item.service_id && worshipAppServiceTypeId(service.type_id) === "children"));
   const labelKey = sectionKey === "sending" && ["축도", "주기도문"].includes(rawLabelKey) ? "파송기도"
-    : sectionKey === "offering" && ["봉헌특송", "봉헌영상"].includes(rawLabelKey) ? "봉헌찬송"
+    : offeringVideo ? (childrenOffering ? "봉헌찬양" : "봉헌찬송")
+    : sectionKey === "offering" && rawLabelKey === "봉헌특송" ? "봉헌찬송"
     : sectionKey === "sermon" && rawLabelKey === "설교제목" ? "설교" : rawLabelKey;
   return `${sectionKey}:${labelKey}`;
 }
@@ -24741,6 +24735,10 @@ function serviceSidebarChildItemDisplayParts(item, service = null) {
     };
   }
   const label = serviceElementDisplayLabel(serviceItemOrdinalDisplayLabel(item, service));
+  if (label === "봉헌찬양" && serviceOfferingMode(item) === "video") {
+    const title = childrenOfferingVideoIntro(item, parseServiceItemMemo(item.memo), service)?.title;
+    if (title) return { meta: label, title };
+  }
   if (isAnnouncementTextInputItem(item)) return { meta: label, title: serviceSidebarOutlineFirstLine(serviceAnnouncementRegions(item).news) };
   const liturgicalTitle = serviceItemLiturgicalNavigationTitle(item);
   if (liturgicalTitle !== null) return {

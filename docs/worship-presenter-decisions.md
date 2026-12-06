@@ -5180,17 +5180,16 @@ followed by offering prayer. The existing original MP4 attachment from the
 The default is applied only in calendarAssigneeRowsForNewService, before the
 existing atomic create. Projection, reopen, save and existing services are not
 retrofitted; exact-request create retries retain their frozen element payload.
-2026-11-08: Use 봉헌영상 for the default order name and 문들아 머리 들어라.mp4
-for the default file name. Legacy default labels and the old -송출용 filename
-are normalized on read. Keep the original video URL, item identity and custom
-file names.
+2026-12-06: 영상으로 송출하는 항목도 예배 순서 이름은 `봉헌찬양`이다.
+편집기의 소스 선택은 `DB: 영상`으로 표시한다. 기존 `봉헌영상`과
+`어린이부 봉헌영상` 표기는 읽을 때 정규화하고, 영상 URL·항목 ID·사용자가
+지정한 파일 이름을 보존한다. 기본 파일 이름은 `문들아 머리 들어라.mp4`다.
 
-어린이부 봉헌영상의 곡명 입력은 기존 영상 내부 제목을 저장한다. 같은 값으로
+어린이부 봉헌찬양의 영상 곡명 입력은 기존 영상 내부 제목을 저장한다. 같은 값으로
 송출의 제목 장과 주보 봉헌찬양 행을 만든다. 제목 장은 영상 바로 앞, 자동 빈
 화면은 영상 뒤에 유지한다. 기존 히즈쇼 원본 URL에만 '문들아 머리 들어라'를
 기본 제목으로 읽고, 직접 입력한 제목·본문과 영상 파일·재생 설정을 우선 보존한다.
-기존 예배는 재저장 없이 이 규칙을 사용한다. 봉헌 선택 버튼은 봉헌찬송·봉헌특송·
-봉헌영상이라는 엘리멘트 이름 그대로 표시한다.
+기존 예배는 재저장 없이 이 규칙을 사용한다. 봉헌찬송·봉헌특송 선택은 유지한다.
 곡명 입력에는 송출과 주보에 쓰이는 값을 표시하고, 저장된 영상 검색은
 별도의 DB: 영상 칸으로 묶는다. 두 입력은 좁은 화면에서 세로로 배치한다.
 

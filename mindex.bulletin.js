@@ -493,7 +493,7 @@
       let slot=clean(ref.slotKey||config.slotKey);
       let label=clean(ref.label||section.title);
       const offeringVideoTitle=department==="children"&&section.section_key==="offering"&&type==="video"
-        &&(["offering.media","offering.video"].includes(slot)||["봉헌영상","어린이부봉헌영상"].includes(label.replace(/\s+/g,"")))
+        &&(["offering.media","offering.video"].includes(slot)||["봉헌찬양","봉헌영상","어린이부봉헌영상"].includes(label.replace(/\s+/g,"")))
         ?clean(config.introSlide?.title):"";
       if(!slot&&section.section_key==="sermon")slot=({"설교 제목":"sermon.title","설교 본문":"sermon.scripture","인용 구절":"sermon.citation"})[label]||"";
       source.orderSummaryOnly[el.id] = isLiturgyOrderElement(el, section, type, slot, label);

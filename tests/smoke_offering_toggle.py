@@ -81,11 +81,11 @@ def run(browser, url):
       target = getServiceItems(sid).find(x => x.label === '봉헌찬송');
       const praiseMemo = target.memo;
       check(await setServiceOfferingSpecial(sid, target.id, 'video'), 'video save failed');
-      target = getServiceItems(sid).find(x => x.label === '봉헌영상');
+      target = getServiceItems(sid).find(x => x.label === '봉헌찬양');
       check(target && serviceItemSlotKey(target) === 'offering.media', 'video lost in projection');
       check(!getServiceItems(sid).some(x => x.label === '봉헌찬송'), 'duplicate hymn');
       check(!sundaySharedContentKey(target, service), 'video linked to shared hymn');
-      check(writes.at(-1).document.sourceText.includes('[봉헌영상]'), 'video source missing');
+      check(writes.at(-1).document.sourceText.includes('[봉헌찬양]'), 'video source missing');
       target.raw_title = '봉헌 영상 제목';
       target.memo = serializeServiceItemMemo({...parseServiceItemMemo(target.memo), asset:{url:'https://example.test/offering.mp4',type:'video'}});
       Object.assign(state.serviceItems[sid].find(x => x.id === target.id), target);
@@ -94,7 +94,7 @@ def run(browser, url):
       target = getServiceItems(sid).find(x => x.label === '봉헌특송');
       check(parseServiceItemMemo(target.memo).note === parseServiceItemMemo(praiseMemo).note, 'praise memo lost');
       check(await setServiceOfferingSpecial(sid, target.id, 'video'), 'video restore failed');
-      target = getServiceItems(sid).find(x => x.label === '봉헌영상');
+      target = getServiceItems(sid).find(x => x.label === '봉헌찬양');
       check(!target.raw_title, 'prior video title revived');
       check(!parseServiceItemMemo(target.memo).asset.url, 'prior video asset revived');
       check(!parseServiceItemMemo(target.memo).offeringVariants, 'prior-mode snapshot retained');
@@ -120,7 +120,7 @@ def run(browser, url):
     page.evaluate("""() => {
       const id = 'children-video-test';
       const service = {id, type_id:'children', date:'2026-12-06'};
-      const item = {id:'video-slot', service_id:id, label:'봉헌영상', _worshipSectionKey:'offering',
+      const item = {id:'video-slot', service_id:id, label:'봉헌찬양', _worshipSectionKey:'offering',
         _worshipSlotKey:'offering.video', _worshipElementTemplateModified:true,
         memo:serializeServiceItemMemo({elementType:'video',inputMode:'asset',note:'보존할 메모'})};
       state.services=[service];
@@ -204,10 +204,11 @@ def run(browser, url):
         service:{id:service.id,service_type_id:'children',service_date:service.date},
         sections:rows.sections, elements:rows.elements,
       });
-      return {types:slides.map(s=>s.type), title:slides[0].title, url:slides[1].videoSrc,
+      return {label:reloaded.label, mode:serviceMemoInputMode(parseServiceItemMemo(reloaded.memo),reloaded),
+        types:slides.map(s=>s.type), title:slides[0].title, url:slides[1].videoSrc,
         note:memo.note, bulletin:source.order.map(row=>[row.label,row.content])};
     }""")
-    assert summary == {'types':['title-content','video','blank'], 'title':'감사 노래',
+    assert summary == {'label':'봉헌찬양', 'mode':'asset', 'types':['title-content','video','blank'], 'title':'감사 노래',
                        'url':'/fixture-1.mp4', 'note':'보존할 메모', 'bulletin':[['봉헌찬양','감사 노래']]}, summary
     print('PASS DB video search and selection, saved title/video/blank, bulletin title, no implicit write', flush=True)
 
