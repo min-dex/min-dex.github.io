@@ -133,6 +133,28 @@ class PagesGate(unittest.TestCase):
             for name in retained:
                 self.assertEqual((target / name).read_text(), 'committed fixture', name)
 
+    def test_boot_assets_are_versioned_by_published_bytes(self):
+        source = (ROOT / 'index.html').read_text()
+        self.assertEqual(len(stager.ASSET_PLACEHOLDER.findall(source)), 1)
+        self.assertIn('version === fallbackVersion && Object.hasOwn(fallbackAssets, path)', source)
+        with tempfile.TemporaryDirectory() as folder:
+            site = Path(folder)
+            (site / 'index.html').write_text(source)
+            (site / 'app.js').write_text('one')
+            (site / 'styles.css').write_text('two')
+            (site / 'data.json').write_text('{}')
+            assets = stager.embed_asset_hashes(site)
+            self.assertEqual(set(assets), {'app.js', 'styles.css'})
+            self.assertTrue(all(len(value) == 12 for value in assets.values()))
+            html = (site / 'index.html').read_text()
+            self.assertIn('const fallbackAssets = ' + json.dumps(assets, separators=(',', ':'), sort_keys=True) + ';', html)
+            # A second embed or a missing placeholder must fail, never publish stale hashes.
+            with self.assertRaises(ValueError):
+                stager.embed_asset_hashes(site)
+            (site / 'app.js').write_text('changed')
+            self.assertNotEqual(stager.asset_hashes(site)['app.js'], assets['app.js'])
+            self.assertEqual(stager.asset_hashes(site)['styles.css'], assets['styles.css'])
+
 
 if __name__ == '__main__':
     unittest.main()

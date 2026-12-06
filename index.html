@@ -263,6 +263,9 @@
         const fallbackVersion = "20261206-worship-controller-1211";
         globalThis.MINDEX_SINGLE_SONG_BOOTSTRAP_READY = true;
         const compiledAppVersion = "20261206-worship-controller-1211";
+        // Pages staging fills this with content hashes of the published files.
+        // Unchanged files then keep their URL across releases; source stays {}.
+        const fallbackAssets = {};
         const modules = [
           "mindex.presenter-lifetime.js", "mindex.icons.js", "mindex.hymn-structure.js", "vendor/supabase-js.min.js",
           "mindex.catalog-cache.js", "mindex.single-song.js", "mindex.praise-selection.js", "mindex.praise-storage.js", "mindex.constants.js", "mindex.inline-text.js", "mindex.design-tokens.js", "mindex.worship-model.js",
@@ -288,7 +291,10 @@
           // A newer release without a regenerated bundle always uses fresh source.
           // Logical app.js retains dependency order and every public global name.
           if (path === "app.js" && version === compiledAppVersion) path = "app.runtime.js";
-          const url = path.startsWith("vendor/") ? `./${path}` : `./${path}?v=${encodeURIComponent(version)}`;
+          // Hashes describe this HTML's release only; another release keeps its version.
+          const hash = version === fallbackVersion && Object.hasOwn(fallbackAssets, path) ? fallbackAssets[path] : "";
+          const tag = /^[0-9a-f]{12}$/.test(hash) ? hash : version;
+          const url = path.startsWith("vendor/") ? `./${path}` : `./${path}?v=${encodeURIComponent(tag)}`;
           // A manual retry must not reuse a browser-cached failed preload.
           return retryStamp ? `${url}${url.includes("?") ? "&" : "?"}retry=${retryStamp}` : url;
         };

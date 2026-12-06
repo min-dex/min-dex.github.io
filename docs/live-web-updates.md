@@ -32,3 +32,17 @@ Electron 설치본의 바이너리 업데이트는 기존 전용 갱신 경로�
 ## Controller reload during live output
 
 After the output reconnects, restore from its latest stored slide snapshot and navigation record. If the receiver advanced while the controller was loading, the initial startup snapshot cannot rewind the output. Ownership checks and the current element’s content are preserved.
+
+## Content-hash boot asset URLs ·2026-12-06
+
+`cloud/stage_pages.py` fills the staged `index.html` `fallbackAssets` map with a
+12-hex SHA-256 prefix of every published top-level `.js`/`.css` file. The boot
+loader uses that hash as `?v=` only when the resolved release equals the HTML's
+own `fallbackVersion`; any other release (stale cached HTML) keeps the previous
+`?v=<release>` URL. Unchanged files therefore stay in the browser cache across
+releases (measured: about 59% less download per returning user over ten
+releases). The source `index.html`, local preview and Electron keep an empty map
+and the old behavior. `mindex-release.json` stays tiny because live-update polls
+it every 30 seconds. `.mjs` modules and `MINDEX_RELEASE` imports are unchanged.
+Staging fails if the placeholder is missing or ambiguous. Verified by
+`test_pages_gate.py` and Chromium/WebKit `smoke_boot_content_hash.py`.

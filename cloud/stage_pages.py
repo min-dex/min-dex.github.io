@@ -1,5 +1,8 @@
 """Stage only public files committed at the tested HEAD, never the working tree."""
+import hashlib
+import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tarfile
@@ -25,6 +28,36 @@ def is_public_path(path):
     return path not in AUTHORING_FILES and not (path.parts and path.parts[0] in DEVELOPMENT_DIRECTORIES)
 
 
+ASSET_PLACEHOLDER = re.compile(r'^        const fallbackAssets = \{\};$', re.M)
+
+
+def asset_hashes(directory):
+    """Content hash of every top-level script/style the boot loader can request."""
+    return {
+        path.name: hashlib.sha256(path.read_bytes()).hexdigest()[:12]
+        for path in sorted(Path(directory).iterdir())
+        if path.is_file() and path.suffix in ('.js', '.css')
+    }
+
+
+def embed_asset_map(html, assets):
+    if len(ASSET_PLACEHOLDER.findall(html)) != 1:
+        raise ValueError('Boot loader asset map placeholder missing or ambiguous')
+    literal = json.dumps(assets, separators=(',', ':'), sort_keys=True)
+    return ASSET_PLACEHOLDER.sub(lambda _: f'        const fallbackAssets = {literal};', html)
+
+
+def embed_asset_hashes(destination):
+    """Version boot scripts/styles by published bytes, so unchanged files stay cached."""
+    page = Path(destination) / 'index.html'
+    html = page.read_text(encoding='utf-8')
+    if 'const fallbackVersion = "' not in html:
+        return {}
+    assets = asset_hashes(destination)
+    page.write_text(embed_asset_map(html, assets), encoding='utf-8')
+    return assets
+
+
 def stage(root, destination):
     destination = Path(destination)
     destination.mkdir(parents=True, exist_ok=False)
@@ -47,6 +80,7 @@ def stage(root, destination):
                     str(root), str(destination)], check=True)
     if not (destination / 'index.html').is_file():
         raise ValueError('Pages entry point missing')
+    embed_asset_hashes(destination)
 
 
 if __name__ == '__main__':
