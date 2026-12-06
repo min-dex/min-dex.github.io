@@ -1161,6 +1161,9 @@ The 16:9 preview fits the rail's actual height budget so the preview and both
 navigation buttons stay fully visible and stationary while the utility area
 scrolls, including in short windows.
 
+Reference images are listed under the preview. The file name and the move-up,
+move-down and remove actions stay in one row even when the preview is narrow.
+
 ## Source editor residue removal ·2026-10-28
 
 The unmounted source panel/history/recovery renderers, their delegated UI events
