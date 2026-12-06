@@ -71,19 +71,27 @@ class Publication(unittest.TestCase):
    calls,error=self.run_case(**values);self.assertIsNotNone(error)
    self.assertFalse(any(x[:2]==('release','create') for x in calls))
  def test_existing_release_can_only_be_preserved_for_maintenance(self):
+  repo='min-dex/min-dex.github.io'
   source='a'*40
   candidate='b'*40
   release={'tagName':'church-v1.2.10','targetCommitish':source,'isDraft':False,'isPrerelease':False}
+  comparison={'status':'ahead','merge_base_commit':{'sha':source}}
   for path,allowed in [('tests/verify_published_upgrade.py',True),('electron/main.cjs',False),
                        ('package.json',False),('app.js',False)]:
-   with self.subTest(path=path),patch.object(m,'gh',return_value=json.dumps(release)) as gh,patch.object(m.subprocess,'run') as git,patch.object(m.subprocess,'check_output',return_value=path+chr(0)):
+   replies=[json.dumps(release),json.dumps(comparison)]
+   with self.subTest(path=path),patch.object(m,'gh',side_effect=replies) as gh,patch.object(m.subprocess,'run') as git,patch.object(m.subprocess,'check_output',return_value=path+chr(0)):
     if allowed:
-     m.preserve_existing_release('church-v1.2.10',candidate)
+     m.preserve_existing_release(repo,'church-v1.2.10',candidate)
     else:
      with self.assertRaisesRegex(RuntimeError,'require a new version'):
-      m.preserve_existing_release('church-v1.2.10',candidate)
-    self.assertEqual(gh.call_count,1)
-    git.assert_called_with(['git','merge-base','--is-ancestor',source,candidate],check=True)
+      m.preserve_existing_release(repo,'church-v1.2.10',candidate)
+    gh.assert_called_with('api',f'repos/{repo}/compare/{source}...{candidate}?per_page=1')
+    git.assert_called_once_with(['git','fetch','--no-tags','origin',source],check=True)
+  divergent={'status':'diverged','merge_base_commit':{'sha':candidate}}
+  with patch.object(m,'gh',side_effect=[json.dumps(release),json.dumps(divergent)]),patch.object(m.subprocess,'run') as git:
+   with self.assertRaisesRegex(RuntimeError,'outside the candidate history'):
+    m.preserve_existing_release(repo,'church-v1.2.10',candidate)
+   git.assert_not_called()
 
 class PublishedUpgradeIdentity(unittest.TestCase):
  def test_download_timeout_retries_but_invalid_installers_still_fail(self):
