@@ -139,6 +139,26 @@ class PublishedUpgradeIdentity(unittest.TestCase):
   self.assertEqual(public.full_url,request.full_url+'&public=1')
   self.assertEqual(public.get_header('Accept'),'application/octet-stream')
 
+ def test_published_installer_cache_is_reused_only_after_integrity_checks(self):
+  import verify_published_upgrade as upgrade
+  payload=b'published fixture';row={'file':'Mindex-1.0.0-win-x64.exe','id':1,'bytes':len(payload),'sha256':hashlib.sha256(payload).hexdigest()}
+  downloads=[]
+  def download(installer,record,version,token):
+   downloads.append(version);installer.write_bytes(payload)
+  with tempfile.TemporaryDirectory() as folder:
+   root=pathlib.Path(folder);cache=root/'cache';cached=cache/(row['sha256']+'-'+row['file'])
+   with patch.dict(os.environ,{'MINDEX_PUBLISHED_CACHE':str(cache)}),patch.object(upgrade,'download_published_installer',download):
+    upgrade.obtain_published_installer(root/'first.exe',row,'1.0.0','')
+    self.assertEqual(cached.read_bytes(),payload)
+    upgrade.obtain_published_installer(root/'second.exe',row,'1.0.0','')
+    self.assertEqual((root/'second.exe').read_bytes(),payload);self.assertEqual(downloads,['1.0.0'])
+    cached.write_bytes(b'damaged fixture!!')
+    upgrade.obtain_published_installer(root/'third.exe',row,'1.0.0','')
+    self.assertEqual(downloads,['1.0.0','1.0.0']);self.assertEqual(cached.read_bytes(),payload)
+   with patch.dict(os.environ,{'MINDEX_PUBLISHED_CACHE':''}),patch.object(upgrade,'download_published_installer',download):
+    upgrade.obtain_published_installer(root/'fourth.exe',row,'1.0.0','')
+    self.assertEqual(len(downloads),3)
+
  def test_failed_old_install_acceptance_stops_before_candidate_install(self):
   import io, types, verify_published_upgrade as upgrade
   with tempfile.TemporaryDirectory() as folder:

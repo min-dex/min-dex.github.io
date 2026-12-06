@@ -269,6 +269,18 @@ jobs:
             dist/latest*.yml
             dist/test/*.dmg
             dist/test/*.exe
+            !dist/test/*-test-mac-x64.dmg
+      # Intel acceptance needs only the x64 installer; keep it in its own
+      # artifact so that runner does not download the arm64 duplicate.
+      - name: Retain verified Intel TEST installer
+        if: ${{ matrix.platform == 'mac' && !inputs.publish_release }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: mindex-mac-x64-test
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+          path: dist/test/*-test-mac-x64.dmg
 
       - name: Remove completed TEST fixtures and reproducible builds
         if: ${{ !inputs.publish_release }}
@@ -308,11 +320,18 @@ jobs:
           node tests/test_bulletin_desktop_live.cjs "$exe" "$GITHUB_SHA" "$version"
           node tests/test_desktop_keynote_bridge.cjs "$exe" "$GITHUB_SHA" "$version"
           python tests/cleanup_desktop_ci.py internal
+      - name: Restore immutable published installers
+        if: ${{ !inputs.publish_release }}
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/published-installers
+          key: published-installers-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tests/fixtures/published-desktop-upgrades.json') }}
       - name: Verify preservation from published versions
         if: ${{ !inputs.publish_release }}
         shell: bash
         env:
           MINDEX_QA_GITHUB_TOKEN: ${{ github.token }}
+          MINDEX_PUBLISHED_CACHE: ${{ runner.temp }}/published-installers
         run: |
           version="$(node -p 'require("./package.json").version')"
           export NODE_PATH="$(node -p 'require("path").join(process.env.RUNNER_TEMP, "mindex-qa", "node_modules")')"
@@ -344,6 +363,16 @@ jobs:
             dist/internal/*.dmg
             dist/internal/*.exe
             dist/internal/encoder-*.json
+            !dist/internal/*-mac-x64.dmg
+      - name: Retain verified Intel church installer
+        if: ${{ matrix.platform == 'mac' && !inputs.publish_release }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: mindex-mac-x64-internal
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+          path: dist/internal/*-mac-x64.dmg
       - name: Build signed packages (no public release)
         if: ${{ inputs.publish_release }}
         shell: bash
@@ -408,8 +437,8 @@ jobs:
       - run: python tools/broadcast-engine/prepare.py --target mac-x64
       - uses: actions/download-artifact@v4
         with:
-          name: mindex-mac-test
-          path: dist
+          name: mindex-mac-x64-test
+          path: dist/test
       - name: Verify Intel launch, reinstall preservation and local RTMPS
         shell: bash
         run: |
@@ -434,7 +463,7 @@ jobs:
         run: python tests/cleanup_desktop_ci.py intel-test
       - uses: actions/download-artifact@v4
         with:
-          name: mindex-mac-internal
+          name: mindex-mac-x64-internal
           path: dist/internal
       - name: Verify actual Intel church installer and preservation
         timeout-minutes: 25
@@ -457,10 +486,16 @@ jobs:
           node tests/test_bulletin_desktop_live.cjs "$exe" "$GITHUB_SHA" "$version"
           node tests/test_desktop_keynote_bridge.cjs "$exe" "$GITHUB_SHA" "$version"
           python tests/cleanup_desktop_ci.py intel-internal
+      - name: Restore immutable published installers
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/published-installers
+          key: published-installers-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tests/fixtures/published-desktop-upgrades.json') }}
       - name: Verify Intel preservation from published versions
         shell: bash
         env:
           MINDEX_QA_GITHUB_TOKEN: ${{ github.token }}
+          MINDEX_PUBLISHED_CACHE: ${{ runner.temp }}/published-installers
         run: |
           version="$(node -p 'require("./package.json").version')"
           export NODE_PATH="$(node -p 'require("path").join(process.env.RUNNER_TEMP, "mindex-qa", "node_modules")')"

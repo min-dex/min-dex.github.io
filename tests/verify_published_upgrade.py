@@ -124,6 +124,38 @@ def download_published_installer(installer, record, version, token):
             url + '?mindexVerify=' + uuid.uuid4().hex, installer, record))
 
 
+def file_matches(path, record):
+    if not path.is_file() or path.is_symlink() or path.stat().st_size != record['bytes']:
+        return False
+    digest = hashlib.sha256()
+    with path.open('rb') as source:
+        for block in iter(lambda: source.read(1024 * 1024), b''):
+            digest.update(block)
+    return digest.hexdigest() == record['sha256']
+
+
+def obtain_published_installer(installer, record, version, token):
+    """Download once per immutable asset; a runner cache only replaces the transfer.
+
+    Every cached byte is checked against the pinned size and SHA-256 before use,
+    so a stale or damaged cache falls back to the published asset.
+    """
+    folder = os.environ.get('MINDEX_PUBLISHED_CACHE', '')
+    cached = Path(folder) / (record['sha256'] + '-' + record['file']) if folder else None
+    if cached and file_matches(cached, record):
+        shutil.copyfile(cached, installer)
+        if not file_matches(installer, record):
+            raise RuntimeError('Published installer integrity mismatch')
+        print(f'Published installer {version}: verified runner cache', flush=True)
+        return
+    download_published_installer(installer, record, version, token)
+    if cached:
+        cached.parent.mkdir(parents=True, exist_ok=True)
+        partial = cached.with_name(cached.name + '.partial')
+        shutil.copyfile(installer, partial)
+        os.replace(partial, cached)
+
+
 def main():
     if os.environ.get('GITHUB_ACTIONS') != 'true':
         raise RuntimeError('Disposable CI runner required; never install over a real profile')
@@ -150,7 +182,7 @@ def main():
         record = asset_record(published[previous], previous, target)
         with tempfile.TemporaryDirectory(prefix='mindex-published-download-') as folder:
             installer = Path(folder) / record['file']
-            download_published_installer(installer, record, previous, token)
+            obtain_published_installer(installer, record, previous, token)
             state = receipt_dir / (previous + '-install.json')
             proof = receipt_dir / (previous + '-proof.json')
             subprocess.run([sys.executable, 'tests/install_test_fixture.py', str(installer), str(state), 'internal'], check=True)

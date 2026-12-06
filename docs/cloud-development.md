@@ -270,6 +270,17 @@ SHA-256 using the release receipt. Seed a disposable profile, install the
 candidate over it, and check preservation after reopening. The synthetic legacy
 upgrade checks remain part of the desktop gate.
 
+Because a published asset is immutable, each runner OS/architecture restores it
+from an `actions/cache` entry keyed by that fixture file. The verifier uses a
+cached file only after its size and SHA-256 match the receipt; otherwise it
+downloads the asset again and refreshes the cache. The cache only removes the
+variable release-CDN transfer (0.7–17.6 minutes observed on 2026-12-06).
+
+Intel acceptance downloads only `mindex-mac-x64-test` and
+`mindex-mac-x64-internal`. The Mac `mindex-mac-test`/`mindex-mac-internal`
+artifacts exclude those x64 installers, and internal publication still merges
+every `mindex-*-internal` artifact into the same three-installer set.
+
 The retained published baseline is 1.2.10. Update
 `tests/fixtures/published-desktop-upgrades.json` and the required baseline in
 `tests/verify_published_upgrade.py` before retiring a baseline release. Wait

@@ -33,7 +33,7 @@ jobs:
             // the 1-day upload retention most of them already expire under).
             const successCutoff = Date.now() - 10 * 60 * 1000;
             const failureCutoff = Date.now() - 24 * 60 * 60 * 1000;
-            const disposable = /^(?:mindex-(?:mac|win)-(?:test|internal|signed)|github-pages)$/;
+            const disposable = /^(?:mindex-(?:mac|win)(?:-x64)?-(?:test|internal|signed)|github-pages)$/;
             const artifacts = await github.paginate(
               github.rest.actions.listArtifactsForRepo,
               { owner: context.repo.owner, repo: context.repo.repo, per_page: 100 },

@@ -74,18 +74,25 @@ test('Intel acceptance reuses exact-run artifacts and keeps publication disabled
  const intel=workflow.split('  verify-intel:')[1].split('  draft-release:')[0];
  assert.match(intel,/if: \$\{\{ !inputs.publish_release \}\}/);
  assert.match(intel,/needs: build/);assert.match(intel,/runs-on: macos-15-intel/);
- assert.match(intel,/name: mindex-mac-test/);assert.doesNotMatch(intel,/run-id:|continue-on-error:|--publish always/);
+ assert.match(intel,/name: mindex-mac-x64-test/);assert.doesNotMatch(intel,/name: mindex-mac-(?:test|internal)\n/);assert.doesNotMatch(intel,/run-id:|continue-on-error:|--publish always/);
  for(const name of ['verify_candidate_package.cjs','test_desktop_youtube_local.cjs','test_desktop_upgrade.cjs'])assert.ok(intel.includes(name));
 });
 
 
-test('Intel restores the test subdirectory kept by the upload common root',()=>{
+test('Intel restores x64-only artifacts into the paths its installers use',()=>{
  const workflow=fs.readFileSync('.github/workflows/desktop-release.yml','utf8');
+ const build=workflow.split('  build:')[1].split('  verify-intel:')[0];
  const intel=workflow.split('  verify-intel:')[1].split('  draft-release:')[0];
- assert.match(intel,/name: mindex-mac-test\n          path: dist\n/);
- const path=require('node:path');
- // The upload includes dist/* and dist/test/*: ZIP entries retain test/.
- const archiveEntry='test/Mindex-Test-1.0.0-test-mac-x64.dmg';
- assert.equal(path.posix.join('dist',archiveEntry),'dist/test/Mindex-Test-1.0.0-test-mac-x64.dmg');
+ // A single-directory upload stores files at the artifact root, so each
+ // download restores into the directory the upload came from.
+ assert.match(build,/name: mindex-mac-x64-test\n(?:          .*\n)*?          path: dist\/test\/\*-test-mac-x64\.dmg\n/);
+ assert.match(build,/name: mindex-mac-x64-internal\n(?:          .*\n)*?          path: dist\/internal\/\*-mac-x64\.dmg\n/);
+ assert.match(intel,/name: mindex-mac-x64-test\n          path: dist\/test\n/);
+ assert.match(intel,/name: mindex-mac-x64-internal\n          path: dist\/internal\n/);
+ assert.match(intel,/installer="dist\/test\/Mindex-Test-\$\{version\}-test-mac-x64\.dmg"/);
+ assert.match(intel,/installer="dist\/internal\/Mindex-\$\{version\}-mac-x64\.dmg"/);
+ // Shared artifacts exclude the x64 copy; publication merges both names.
+ assert.match(build,/!dist\/test\/\*-test-mac-x64\.dmg/);assert.match(build,/!dist\/internal\/\*-mac-x64\.dmg/);
+ assert.match(workflow,/pattern: mindex-\*-internal\n          path: release-artifacts\n          merge-multiple: true/);
  assert.match(intel,/test -f "\$installer"/);
 });

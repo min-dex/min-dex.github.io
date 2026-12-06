@@ -33,11 +33,12 @@ test('cleanup deletes only old large completed build duplicates; retains active 
   row(7,{updated_at:new Date().toISOString()}),row(8,{expired:true}),
   row(9,{workflow_run:{id:202}}),row(10,{workflow_run:{id:777}}),
   row(11,{workflow_run:null}),row(12,{workflow_run:{id:303}}),
+  row(13,{name:'mindex-mac-x64-test'}),row(14,{name:'mindex-mac-arm64-test'}),
  ],{statuses:{202:'in_progress',303:'queued'}});
  await f.execute();
- assert.deepEqual(f.calls.deletes,[1,2]);
+ assert.deepEqual(f.calls.deletes,[1,2,13]);
  assert.deepEqual(f.calls.reads,[101,202,303]);
- assert.match(f.calls.notices[0],/Deleted 2 completed large artifacts/);
+ assert.match(f.calls.notices[0],/Deleted 3 completed large artifacts/);
 });
 test('unsuccessful runs keep build duplicates for a day so failed jobs can be re-run',async()=>{
  const day=new Date(Date.now()-25*60*60*1000).toISOString();
