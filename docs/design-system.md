@@ -115,6 +115,12 @@ or invalid input uses warning; failed/destructive work uses danger; confirmed
 success uses success. Text and explicit labels remain alongside status colors.
 Focus uses a visible accent outline. Placeholder ink is solid secondary text.
 
+Persistent save labels and in-progress feedback use neutral text. The calendar
+uses the success palette for its brief saved confirmation. Failed saves use
+danger. The bulletin print control uses primary ink over its accent tint in
+both rest and hover states. The tab lane uses a local separator so strengthening
+the tabs does not draw a rule across the presenter output rail.
+
 Incomplete `입력 필요` guidance is warning-colored text, not a filled pill. It
 keeps its semantic warning color without adding a background, border radius or
 horizontal padding inside the outline.

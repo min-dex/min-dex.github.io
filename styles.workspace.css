@@ -2796,11 +2796,6 @@ textarea.svc-presenter-input-control--multiline {
   gap: 8px;
   padding-top: 0;
 }
-.svc-presenter-side-panel .svc-presenter-action-group--music {
-  min-width: 0;
-  flex: 1 1 auto;
-  justify-content: flex-start;
-}
 .svc-presenter-side-panel .svc-presenter-help {
   flex: 0 0 auto;
   height: 34px;
@@ -5349,8 +5344,6 @@ body[data-module="praise"] .praise-forms-panel .form-meta { gap: 5px; }
 .svc-slide-citation-auto-output:hover { color: var(--ink); }
 .svc-slide-citation-auto-output:hover > span { text-decoration: underline; text-underline-offset: 3px; }
 
-.svc-board-subgroup-control-item > .svc-praise-mode-help { grid-column:1 / -1; margin:0; font-size:12px; line-height:1.5; color:var(--ink-3); }
-
 /* Palette switches are instantaneous; normal hover/motion resumes immediately. */
 html.ui-theme-switching:not(.presenter-output-document),
 html.ui-theme-switching:not(.presenter-output-document) *,
@@ -6019,14 +6012,14 @@ body[data-theme="light"] .svc-board-subgroup-audio audio { color-scheme:light; }
 
 /* Narrow presenter: existing controls and drafts stay mounted in a vertical flow. */
 @media screen and (max-width: 980px) {
-  body:has(#servicePresenterControls) { height:auto; overflow-y:auto; }
+  body:has(#servicePresenterControls) { --presenter-stacked-topbar-h:100px; height:auto; overflow-y:auto; }
   body:has(#servicePresenterControls) .app-shell {
     min-width:0; width:100%; height:auto; min-height:100dvh; overflow:visible;
-    grid-template-columns:minmax(0,1fr); grid-template-rows:auto auto auto auto auto;
+    grid-template-columns:minmax(0,1fr); grid-template-rows:var(--presenter-stacked-topbar-h) auto auto auto auto;
   }
   body:has(#servicePresenterControls) .app-shell::after { display:none; }
   body:has(#servicePresenterControls) .topbar {
-    grid-column:1; grid-row:1; height:auto; min-width:0;
+    grid-column:1; grid-row:1; height:var(--presenter-stacked-topbar-h); min-width:0;
     grid-template-columns:minmax(0,1fr) auto; grid-template-rows:50px 50px;
   }
   body:has(#servicePresenterControls) .topbar-module-strip { grid-column:1/-1; grid-row:1; width:100%; }
@@ -6041,11 +6034,16 @@ body[data-theme="light"] .svc-board-subgroup-audio audio { color-scheme:light; }
   body:has(.right-sidebar .svc-presenter-top[data-output-live="true"]):has(#servicePresenterControls[data-focus-view="false"]) :is(.topbar,.right-sidebar) { position:sticky; }
   body:has(.right-sidebar .svc-presenter-top[data-output-live="true"]):has(#servicePresenterControls[data-focus-view="false"]) .topbar { top:0; }
   body:has(#servicePresenterControls[data-focus-view="false"]) .right-sidebar:has(.svc-presenter-top[data-output-live="true"]) {
-    top:100px; z-index:2; max-height:max(180px,55dvh);
+    --presenter-live-rail-h:min(max(180px, 55dvh), calc(100dvh - var(--presenter-stacked-topbar-h)));
+    top:var(--presenter-stacked-topbar-h); z-index:2; max-height:var(--presenter-live-rail-h);
+  }
+  /* Leave room for the caption, transport and rail spacing at maximum scroll. */
+  .right-sidebar .svc-presenter-top[data-output-live="true"] .svc-presenter-live-preview {
+    max-width:clamp(48px, calc((var(--presenter-live-rail-h) - 115px) * 16 / 9), 600px);
   }
   body:has(#servicePresenterControls) .svc-presenter-input-rail { width:100%; }
   body:has(#servicePresenterControls) .svc-presenter-side-panel .svc-presenter-main { width:100%; }
-  body:has(#servicePresenterControls) .svc-presenter-side-panel .svc-presenter-live-preview { max-width: 600px; }
+  body:has(#servicePresenterControls) .svc-presenter-top:not([data-output-live="true"]) .svc-presenter-live-preview { max-width:600px; }
   body:has(#servicePresenterControls) .svc-presenter-live-panel { max-width:100%; }
   .svc-focus-audio { min-width:0; flex-wrap:wrap; }
   .svc-focus-audio [data-focus-music-status] { overflow-wrap:anywhere; }

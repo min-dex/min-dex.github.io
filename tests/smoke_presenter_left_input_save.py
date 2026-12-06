@@ -6,16 +6,17 @@ from smoke_app import start_local_app_server,sync_playwright,launch_chromium,pre
 server,url=start_local_app_server()
 try:
  with sync_playwright() as p:
-  for engine in ('chromium','webkit'):
+  for engine,theme in ((engine,theme) for engine in ('chromium','webkit') for theme in ('light','dark')):
    browser=launch_chromium(p) if engine=='chromium' else p.webkit.launch()
    try:
-    page=browser.new_page()
+    page=browser.new_page(viewport={'width':390,'height':700},color_scheme=theme)
     page.route('**/*',lambda r:r.continue_() if urlsplit(r.request.url).netloc==urlsplit(url).netloc and r.request.method in ('GET','HEAD') else r.abort())
     page.add_init_script('window.open=()=>null')
     page.route('**/mindex-release.json*',lambda r:r.fulfill(json={'version':'inline-source-test'}))
     page.goto(url+'?mindexSmokeRaw=1');page.wait_for_function("typeof saveWorshipServiceInstance==='function' && !!refs.songList && !document.body.classList.contains('ui-booting')")
     prepare_server_state_fixture(page)
-    print(engine,page.evaluate('''async()=>{
+    print(engine,theme,page.evaluate('''async(theme)=>{
+                      document.body.dataset.theme=theme;
                       // This fixture supplies the legacy atomic protocol; native activation has its own smoke.
                       globalThis.MINDEX_SINGLE_SONG_BOOTSTRAP_READY=false;
                       const check=(ok,msg)=>{if(!ok)throw Error(msg)};
@@ -132,9 +133,25 @@ try:
                       check(presenterPreparationFieldValues(service,presenterPreparationDefaultDraftForService(service)).every(row=>row.value),'fixture incomplete');
                       const firstPanel=refs.songList.querySelector('.svc-outline-editor');
                       check(!firstPanel.hidden,'apply without confirmed save collapsed editor');
-                      failure=true;await commitPresenterInlineInput(firstPanel);
-                      check(!firstPanel.hidden,'failed inline save collapsed editor');
-                      failure=false;await commitPresenterInlineInput(firstPanel);
+                      const button=firstPanel.querySelector('[data-presenter-inline-apply]');
+                      const inputs=[...firstPanel.querySelectorAll('[data-presenter-preparation-field]')];
+                      const values=inputs.map(field=>field.value);
+                      const beforeRetry=writes.length;
+                      failure=true;check(!await commitPresenterInlineInput(firstPanel),'failed inline save reported success');
+                      check(firstPanel.isConnected&&!firstPanel.hidden,'failed inline save collapsed or replaced editor');
+                      check(inputs.every((field,i)=>field.isConnected&&field.value===values[i]),'failed inline save lost input');
+                      check(button.isConnected&&!button.disabled&&button.getAttribute('aria-busy')==='false','same save button not ready for retry');
+                      failure=false;
+                      const saved=new Promise((resolve,reject)=>{
+                        const observer=new MutationObserver(()=>{
+                          if(firstPanel.hidden){observer.disconnect();clearTimeout(timeout);resolve();}
+                        });
+                        const timeout=setTimeout(()=>{observer.disconnect();reject(Error('retry button did not save'));},3000);
+                        observer.observe(firstPanel,{attributes:true,attributeFilter:['hidden']});
+                      });
+                      button.click();
+                      await saved;
+                      check(writes.length===beforeRetry+1,'retry button did not commit exactly once');
                       check(refs.songList.querySelector('.svc-outline-editor').hidden,'confirmed inline save did not collapse');
                       refs.songList.querySelector('[data-presenter-inline-toggle]').click();renderServiceList();
                       check(!refs.songList.querySelector('.svc-outline-editor').hidden,'manual reopen lost');
@@ -152,7 +169,7 @@ try:
                       check(returned.value==='아직 반영하지 않은 입력'&&!returned.closest('.svc-outline-editor').hidden,'collapse/reopen lost pending input');
                       check(JSON.stringify(state.presenter)===beforeOutput,'service return changed output');
                       return 'PASS real input/save retry/reopen, service return, inline save confirmation and pending preservation';
-    }'''),flush=True)
+    }''',theme),flush=True)
     page.unroute_all(behavior='wait')
    finally:browser.close()
 finally:server.shutdown()

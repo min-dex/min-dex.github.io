@@ -190,7 +190,8 @@ body[data-theme="dark"] .cal-view {
   opacity: .72;
 }
 .cal-cell.is-saved {
-  background: color-mix(in srgb, var(--accent) 10%, var(--cal-row-bg));
+  background: var(--success-bg);
+  color: var(--success);
 }
 .cal-cell.is-save-error {
   background: color-mix(in srgb, var(--danger) 12%, var(--cal-row-bg));

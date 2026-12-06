@@ -250,7 +250,9 @@ try:
        if width==1440:
         page.screenshot(path=f'output/presenter-focus/{engine}-{view}-{theme}.png')
     page.locator('[data-presenter-focus-toggle=basic]').click()
-    for width,height in ((1440,420),(390,700)):
+    for theme,width,height in ((theme,w,h) for theme in ('light','dark')
+                               for w,h in ((1440,420),(390,700),(320,480),(640,360))):
+     page.evaluate('(theme)=>{document.body.dataset.theme=theme}',theme)
      page.set_viewport_size({'width':width,'height':height})
      result=page.evaluate('''async()=>{
       const raf=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
@@ -265,7 +267,19 @@ try:
       const next=rail.querySelector('[data-presenter-action="next"]');
       const rect=node=>{const {x,y,width,height}=node.getBoundingClientRect();return [x,y,width,height];};
       const positions=()=>[frame,prev,next].map(rect);
+      const checkVisible=()=>{
+        const limit=rail.getBoundingClientRect();
+        for(const node of [frame,prev,next]){
+          const {left,top,right,bottom,width,height}=node.getBoundingClientRect();
+          if(width<=0||height<=0||left<Math.max(0,limit.left)-1||top<Math.max(0,limit.top)-1
+              ||right>Math.min(innerWidth,limit.right)+1||bottom>Math.min(innerHeight,limit.bottom)+1
+              ||!node.contains(document.elementFromPoint(left+width/2,top+height/2)))
+            throw Error('live control clipped: '+JSON.stringify({node:node.className,viewport:[innerWidth,innerHeight],box:rect(node),rail:rect(rail)}));
+        }
+      };
       const initial=positions();
+      const initialRails=[topbar,rail,rail.querySelector('.svc-presenter-monitor')].map(rect);
+      checkVisible();
       if(rail.hidden||Math.abs(rail.getBoundingClientRect().top-topbar.getBoundingClientRect().bottom)>1
           ||getComputedStyle(topbar).boxShadow!=='none')throw Error('output panel separated from topbar');
       state.presenter.index=2;
@@ -279,15 +293,16 @@ try:
       if(innerWidth<980)window.scrollTo(0,300);
       await raf();
       const shifted=positions();
+      checkVisible();
       state.presenter.videoHealth=null;
       syncPresenterVideoHealthControl();
       if(!initial.every((box,i)=>box.every((value,j)=>Math.abs(value-shifted[i][j])<=1)))
-        throw Error('live controls shifted: '+JSON.stringify({initial,shifted,scroll:rail.scrollTop,page:window.scrollY}));
+        throw Error('live controls shifted: '+JSON.stringify({initial,shifted,initialRails,shiftedRails:[topbar,rail,rail.querySelector('.svc-presenter-monitor')].map(rect),scroll:rail.scrollTop,page:window.scrollY}));
       if(!rail.scrollTop)throw Error('fixture did not exercise rail scrolling');
       return shifted;
      }''')
      assert result, (engine,width)
-     page.screenshot(path=f'output/presenter-focus/{engine}-joined-live-{width}.png')
+     page.screenshot(path=f'output/presenter-focus/{engine}-joined-live-{theme}-{width}.png')
     page.evaluate('''()=>{
      const original=state.module;
      for(const module of ['home','praise']){

@@ -214,15 +214,13 @@ summary.svc-editor-action::-webkit-details-marker { display: none; }
   margin: 0;
   padding: 0;
   border: 0;
-  color: var(--ink-4);
+  color: var(--ink-3);
   font-size: var(--ui-label-size);
   font-weight: 600;
   line-height: 1;
   white-space: nowrap;
 }
 .svc-input-status:empty { position: absolute; }
-.svc-board-subgroup-flow[data-input-status="saving"] .svc-input-status { color: var(--warn); }
-.svc-board-subgroup-flow[data-input-status="saved"] .svc-input-status { color: var(--success); }
 .svc-board-subgroup-flow[data-input-status="error"] .svc-input-status { color: var(--danger); }
 .svc-slide-thumb-wrap.active .svc-slide-thumb-meta::before,
 .svc-slide-thumb-wrap.selected:not(.active) .svc-slide-thumb-meta::before {

@@ -253,6 +253,8 @@ Presenter details live in `docs/thread-worship-presenter.md`. Keep shell edits o
 - The header save command must preserve the editor DOM, current draft, focus,
   and text selection while its response is pending and after failure. Failure
   re-enables retry; retry reads the current fields, not the previous snapshot.
+- A failed save in the worship outline keeps the same editor, field values and
+  save button visible. The button becomes available again when the request ends.
 - An older successful response must leave newer typing marked modified. Only
   success for an unchanged input snapshot may display saved.
 - Repeated identical feedback does not rewrite matching DOM text/attributes.
@@ -1153,6 +1155,11 @@ Basic presenter hides the topbar media launcher as soon as the presenter module
 is selected, including before the right rail has mounted. Focus view exposes
 the topbar launcher. Rail mounting must not briefly reveal a duplicate launcher;
 shared media controls and playback stay mounted.
+
+In the stacked basic presenter, the live rail starts directly below the topbar.
+The 16:9 preview fits the rail's actual height budget so the preview and both
+navigation buttons stay fully visible and stationary while the utility area
+scrolls, including in short windows.
 
 ## Source editor residue removal ·2026-10-28
 

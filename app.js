@@ -15724,15 +15724,6 @@ async function prepareLegacyServerValue(entry) {
   return JSON.stringify(registry);
 }
 
-function readFileAsDataUrl(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ""));
-    reader.onerror = () => reject(reader.error || new Error("이미지 파일을 읽지 못했습니다."));
-    reader.readAsDataURL(file);
-  });
-}
-
 function dataUrlByteSize(dataUrl) {
   const base64 = String(dataUrl || "").split(",", 2)[1] || "";
   return Math.max(0, Math.floor((base64.length * 3) / 4));
@@ -21972,16 +21963,6 @@ function publicSundayThirdTemplate(options = {}) {
   ];
 }
 
-function serviceIsDedicationWorship(service = null) {
-  const sourceRef = service?._worshipSourceRef && typeof service._worshipSourceRef === "object" ? service._worshipSourceRef : {};
-  const text = compactSearchValue([
-    service?.alias,
-    service?.title,
-    service?.raw_text,
-  ].filter(Boolean).join(" "));
-  return Boolean(sourceRef.dedication_service || text.includes("헌신예배"));
-}
-
 function publicSundayAfternoonTemplate(options = {}) {
   const typeId = "sunday-afternoon";
   return [
@@ -23212,15 +23193,6 @@ function serviceTypeGroupKey(typeId) {
   if (SERVICE_CATEGORIES.ministry.includes(typeId)) return "ministry";
   if (SERVICE_CATEGORIES.special.includes(typeId)) return "special";
   return "other";
-}
-
-function serviceTypeGroupLabel(key) {
-  return {
-    public: "공예배",
-    ministry: "부서",
-    special: "특별예배",
-    other: "기타",
-  }[key] || key;
 }
 
 function getServicesByType(typeId) {
@@ -26494,18 +26466,6 @@ function openPresenterSectionEditorForSlide(serviceId, slideIndex) {
   });
 }
 
-function requestPresenterSectionEditorForSlide(serviceId, slideIndex) {
-  window.requestAnimationFrame(() => {
-    openPresenterSectionEditorForSlide(serviceId, slideIndex);
-  });
-}
-
-function requestPresenterSectionEditor(serviceId = state.selectedServiceId, options = {}) {
-  window.requestAnimationFrame(() => {
-    openPresenterSectionEditor(serviceId, options);
-  });
-}
-
 function openPresenterSectionEditor(serviceId = state.selectedServiceId, options = {}) {
   // Section and element actions now live inline in the controller. Keep this
   // compatibility entry point inert so stale shortcuts cannot reopen the
@@ -27480,10 +27440,6 @@ function renderServiceItemLinkControl(item, index) {
   return renderServicePraiseLinkControl(item, index) || renderServiceScriptureLinkControl(item);
 }
 
-function isOneOffSpecialPraiseItem(item = {}, service = selectedServiceForEditor()) {
-  return isSpecialSongServiceItem(item) && !item.song_id && serviceItemAllowsManualSongText(item, service);
-}
-
 function renderServiceScriptureLinkControl(item) {
   if (!isScriptureBodyServiceItem(item) && !isScriptureServiceLabel(item?.label)) return "";
   const parsed = parseServiceItemMemo(item?.memo);
@@ -27848,40 +27804,6 @@ function mergeConsecutiveServiceScriptureReferences(references = []) {
     merged.push(referenceText);
     return merged;
   }, []);
-}
-
-function expandServiceScriptureReferenceText(value = "", context = null) {
-  const parts = String(value || "")
-    .split(/[，,]/)
-    .map((part) => part.trim())
-    .filter(Boolean);
-  const references = [];
-  let lastBookName = context?.lastBookName || "";
-  let lastChapter = context?.lastChapter || null;
-
-  for (const part of parts) {
-    const candidates = [part];
-    if (lastBookName) {
-      if (lastChapter && /^\d{1,3}(?:\s*[-–—~]\s*\d{1,3})?$/.test(part)) {
-        candidates.push(`${lastBookName} ${lastChapter}:${part}`);
-      }
-      candidates.push(`${lastBookName} ${part}`);
-    }
-    const reference = candidates.map(parseBibleReference).find(Boolean);
-    if (!reference) continue;
-    references.push(formatServiceBibleReference(reference, part));
-    lastBookName = KOREAN_BIBLE_BOOK_ABBREVIATIONS[reference.book.code]
-      || reference.book.shortName
-      || reference.book.koreanName
-      || reference.book.code;
-    lastChapter = reference.chapter || lastChapter;
-  }
-
-  if (context) {
-    context.lastBookName = lastBookName;
-    context.lastChapter = lastChapter;
-  }
-  return references;
 }
 
 function serviceItemSupportsScriptureReferenceList(item = {}) {
