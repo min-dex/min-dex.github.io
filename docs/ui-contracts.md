@@ -1164,6 +1164,9 @@ scrolls, including in short windows.
 Reference images are listed under the preview. The file name and the move-up,
 move-down and remove actions stay in one row even when the preview is narrow.
 
+An inline praise form leaves at least 120px for editable text in an editor
+800px or wider, with the adjacent 28px help control in the same field slot.
+
 ## Source editor residue removal ·2026-10-28
 
 The unmounted source panel/history/recovery renderers, their delegated UI events

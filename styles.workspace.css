@@ -5313,6 +5313,11 @@ body[data-module="praise"] .praise-forms-panel .form-meta { gap: 5px; }
   min-width: 0;
   max-width: none;
 }
+@container (min-width: 800px) {
+  .svc-board-subgroup-controls .svc-inline-song:has(.svc-praise-input-mode-control) .svc-form-hint-slot.compact {
+    min-width: 148px; /* Keep 120px for text beside the 28px help button. */
+  }
+}
 .svc-board-subgroup-controls .svc-board-subgroup-control-item:has(.svc-praise-input-mode-control) > .svc-board-subgroup-flow {
   flex: 0 1 auto;
   margin-left: auto;
