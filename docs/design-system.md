@@ -51,6 +51,11 @@ shell, navigation, buttons, labels, and shared UI copy.
   neutral field surface, visible `1px` stroke, stronger neutral hover and the
   standard `2px` accent keyboard focus. Disabled boundary arrows become quiet
   without removing their reserved space, so section labels do not shift.
+- On the worship slide board, save, move, and delete share one right-aligned
+  item group. The section's add action and the sidebar editor's save action use the same 30px square target and
+  16px icon. Named tools such as citation translations and file selection use
+  the same height, border, and corners, with room for their labels. Save status
+  sits next to the save control and keeps its live announcement and retry state.
 
 ## Service Navigation Copy
 

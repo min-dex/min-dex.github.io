@@ -4870,7 +4870,7 @@ function renderPresenterProgressionAdd(item, index, serviceId = item?.service_id
   const videoControls = itemIndex >= 0 ? renderPresenterPresentationControls(item, itemIndex, serviceId) : "";
   if (!plan.groups.length && !videoControls) return "";
   return `<details class="svc-progression-media">
-    <summary>배경</summary>
+    <summary class="svc-editor-action">배경</summary>
     ${plan.groups.length ? `<div class="svc-progression-media-controls">
       <select class="svc-presenter-input-control" data-progression-position aria-label="사진을 띄울 송폼">${presenterProgressionOptions(plan)}</select>
       <button class="btn ghost" type="button" data-progression-media-add data-service-id="${escapeAttr(serviceId)}" data-service-item-id="${escapeAttr(item.id)}">사진 추가</button>

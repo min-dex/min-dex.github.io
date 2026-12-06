@@ -139,35 +139,75 @@
 .svc-board-media-rail .svc-input-media-controls { flex:0 0 auto; padding:0; }
 .svc-board-subgroup-controls[hidden], .svc-board-subgroup-control-item[hidden] { display:none; }
 
-/* Compact controls beside the controller input and media rows. */
+/* One action surface for the controls on the board and beside its inputs. */
+.svc-board-item-commands,
 .svc-board-inline-structure-actions {
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
   gap: 5px;
+}
+.svc-board-subgroup-head-row > .svc-board-inline-structure-actions {
   margin-left: auto;
 }
-.svc-board-inline-structure-actions > .icon-btn {
-  width: 30px;
-  min-width: 30px;
-  height: 30px;
-  min-height: 30px;
-  padding: 0;
-  border: 0;
+.svc-editor-action,
+#servicePresenterControls .svc-editor-action {
+  display: inline-flex;
+  box-sizing: border-box;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: var(--ui-control-dense-h);
+  min-height: var(--ui-control-dense-h);
+  margin: 0;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
   background: transparent;
+  color: var(--ink-3);
+  font-size: var(--ui-label-size);
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
 }
-.svc-board-inline-structure-actions > .icon-btn:is(:hover, :focus-visible) {
+.svc-editor-action--icon,
+#servicePresenterControls .svc-editor-action--icon {
+  width: var(--ui-control-dense-h);
+  min-width: var(--ui-control-dense-h);
+  flex: 0 0 var(--ui-control-dense-h);
+  padding: 0;
+}
+.svc-board-subgroup-flow :is(.svc-progression-media, .svc-board-subgroup-audio-actions) > .svc-editor-action:not(button) { min-width: 60px; }
+summary.svc-editor-action { list-style: none; }
+summary.svc-editor-action::-webkit-details-marker { display: none; }
+.svc-presenter-input-field--scripture-parts[open] > .svc-editor-action,
+#servicePresenterControls .svc-presenter-input-field--scripture-parts[open] > .svc-editor-action { margin-bottom: 10px; }
+.svc-editor-action :is(i[data-lucide], svg.lucide) {
+  width: var(--ui-icon-size);
+  height: var(--ui-icon-size);
+  stroke-width: var(--ui-icon-stroke);
+  flex-shrink: 0;
+}
+.svc-editor-action:not(:disabled):is(:hover, :focus-within),
+#servicePresenterControls .svc-editor-action:not(:disabled):is(:hover, :focus-within) {
   background: var(--ui-surface-field);
 }
-.svc-board-inline-structure-actions > .icon-btn.danger:is(:hover, :focus-visible) {
+.svc-editor-action:focus-visible,
+.svc-editor-action:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.svc-editor-action.danger,
+#servicePresenterControls .svc-editor-action.danger { color: var(--danger); }
+.svc-board-subgroup-flow[data-input-status="error"] .svc-board-subgroup-commit,
+#servicePresenterControls .svc-board-subgroup-flow[data-input-status="error"] .svc-board-subgroup-commit {
+  border-color: var(--danger);
   color: var(--danger);
 }
+.svc-editor-action:disabled { cursor: default; }
+.svc-editor-action[aria-busy="true"] { cursor: progress; }
 
 /* Item status and slide state stay explicit without moving their controls. */
 .svc-input-status {
   display: inline-flex;
-  width: 60px;
-  min-width: 60px;
   height: 30px;
   align-items: center;
   justify-content: flex-end;
@@ -180,6 +220,7 @@
   line-height: 1;
   white-space: nowrap;
 }
+.svc-input-status:empty { position: absolute; }
 .svc-board-subgroup-flow[data-input-status="saving"] .svc-input-status { color: var(--warn); }
 .svc-board-subgroup-flow[data-input-status="saved"] .svc-input-status { color: var(--success); }
 .svc-board-subgroup-flow[data-input-status="error"] .svc-input-status { color: var(--danger); }

@@ -41,6 +41,12 @@ try:
    body=page.locator('[data-service-item-field=manual_scripture_text]')
    disclosure=page.locator('details[data-citation-translations]')
    assert not disclosure.evaluate('e=>e.open') and not body.is_visible()
+   assert disclosure.locator('summary').evaluate('''summary=>{
+    const add=document.querySelector('.svc-reference-media-quick-add > summary');
+    const style=getComputedStyle(summary), shared=getComputedStyle(add);
+    return summary.getBoundingClientRect().height===30 && style.borderWidth==='1px'
+      && style.borderColor===shared.borderColor && style.borderRadius===shared.borderRadius;
+   }''')
    disclosure.locator('summary').click()
    assert disclosure.evaluate('e=>e.open')
    assert select.input_value()=='__manual__';assert label.input_value()=='새한글성경';assert body.is_visible()

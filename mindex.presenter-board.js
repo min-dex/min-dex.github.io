@@ -878,7 +878,7 @@ function renderPresenterReferenceMediaQuickAdd(sectionKey, serviceId) {
   const sectionLabel = presenterReferenceMediaSectionLabel(sectionKey);
   return `
     <details class="svc-reference-media-quick-add">
-      <summary class="svc-reference-media-add" aria-label="${escapeAttr(sectionLabel)} 자료 추가" title="자료 추가">
+      <summary class="svc-reference-media-add svc-editor-action svc-editor-action--icon" aria-label="${escapeAttr(sectionLabel)} 자료 추가" title="자료 추가">
         <i data-lucide="plus" aria-hidden="true"></i>
       </summary>
       <div class="svc-reference-media-quick-add-actions">
@@ -957,9 +957,14 @@ function renderPresenterBoardSubgroup(subgroup, activeIndex, serviceId, options 
     && ["praise_db", "lyrics_db", "score_db"].includes(presenterServiceInputItem(inputContexts[0].item, inputContexts[0].service)?.mode);
   const headerContext = options.showHead && inputContexts.length === 1 && !inlineSong ? { ...inputContexts[0], timingEntries: subgroup.slides } : null;
   const headerDbContext = options.showHead && inputContexts.length === 1 ? inputContexts[0] : null;
-  const inputControls = renderPresenterBoardSubgroupInputControls(serviceId, subgroup, { headerActions: Boolean(headerContext), headerDbLink: Boolean(headerDbContext) });
-  const headerActions = headerContext && inputControls ? renderPresenterBoardItemActions(serviceId, headerContext) : "";
   const structureActions = context ? renderPresenterBoardStructureActions(serviceId, context) : "";
+  const structureIndex = inputContexts.some(({ index }) => index === context?.index) ? context.index : null;
+  const inputControls = renderPresenterBoardSubgroupInputControls(serviceId, subgroup, {
+    headerActions: Boolean(headerContext), headerDbLink: Boolean(headerDbContext), structureIndex, structureActions,
+  });
+  const headerActions = headerContext && inputControls
+    ? renderPresenterBoardItemActions(serviceId, headerContext, structureIndex === null ? "" : structureActions) : "";
+  const standaloneStructure = structureIndex === null || !inputControls ? structureActions : "";
   const itemIndexAttr = context ? ` data-service-item-index="${escapeAttr(String(context.index))}"` : "";
   const elementIdAttr = context?.item?.id ? ` data-service-element-id="${escapeAttr(context.item.id)}"` : "";
   const hidden = context?.item
@@ -985,7 +990,7 @@ function renderPresenterBoardSubgroup(subgroup, activeIndex, serviceId, options 
           </button>
           ${headerDbContext ? renderServiceItemLinkControl(headerDbContext.item, headerDbContext.index) : ""}
           ${headerActions}
-          ${structureActions}
+          ${standaloneStructure}
         </header>` : ""}
       ${inputControls}
       ${renderServiceSlotMusic(context)}
@@ -995,7 +1000,7 @@ function renderPresenterBoardSubgroup(subgroup, activeIndex, serviceId, options 
     </div>`;
 }
 
-function renderPresenterBoardItemActions(serviceId, context) {
+function renderPresenterBoardItemActions(serviceId, context, structureActions = "") {
   const photoTiming = servicePraiseInputMode(context.item) === "audio_praise"
     && (context.timingEntries || []).some(({slide}) => slide.serviceTimingPage && slide.songTimingEligible);
   const audioControls = serviceItemSupportsHeaderAudio(context.item)
@@ -1005,17 +1010,20 @@ function renderPresenterBoardItemActions(serviceId, context) {
     ? renderPresenterAssetUpload(context.item, context.index, inputContext.memo, serviceId) : "";
   return `
     <div class="svc-board-subgroup-flow" data-service-item-actions data-service-id="${escapeAttr(serviceId)}" data-service-item-index="${escapeAttr(String(context.index))}">
-      <span class="svc-input-status" data-service-input-status role="status" aria-live="polite"></span>
       ${serviceItemConnectedPraise(context.item)?.groupId ? `<button class="reference-new-btn secondary svc-medley-unlink" type="button" data-service-medley-unlink="${escapeAttr(context.item.id)}" data-service-id="${escapeAttr(serviceId)}" title="곡과 순서를 유지하고 메들리 묶음 해제">메들리 해제</button>` : ""}
       ${fileControls}
-      ${photoTiming ? `<button class="btn secondary" type="button" data-song-timing-open data-song-timing-focus="photos"
+      ${photoTiming ? `<button class="btn secondary svc-editor-action" type="button" data-song-timing-open data-song-timing-focus="photos"
         data-service-id="${escapeAttr(serviceId)}" data-element-id="${escapeAttr(context.item.id)}">사진·타이밍 편집</button>` : ""}
       ${renderPresenterProgressionAdd(context.item, context.index, serviceId)}
       ${audioControls}
-      <button class="reference-new-btn svc-board-subgroup-commit" type="button" data-service-item-commit
-        data-service-id="${escapeAttr(serviceId)}" data-service-item-index="${escapeAttr(String(context.index))}" aria-label="저장" title="저장">
-        <i data-lucide="save" aria-hidden="true"></i>
-      </button>
+      <div class="svc-board-item-commands">
+        <span class="svc-input-status" data-service-input-status role="status" aria-live="polite"></span>
+        <button class="reference-new-btn svc-board-subgroup-commit svc-editor-action svc-editor-action--icon" type="button" data-service-item-commit
+          data-service-id="${escapeAttr(serviceId)}" data-service-item-index="${escapeAttr(String(context.index))}" aria-label="저장" title="저장">
+          <i data-lucide="save" aria-hidden="true"></i>
+        </button>
+        ${structureActions}
+      </div>
     </div>`;
 }
 
@@ -1035,14 +1043,16 @@ function renderPresenterBoardSubgroupInputControls(serviceId, subgroup = {}, opt
     const audioLed = servicePraiseInputMode(context.item) === "audio_praise";
     const audioManager = renderPresenterBoardItemAudioControls(serviceId, context, {manager:true});
     const dbLink = renderServiceItemLinkControl(context.item, context.index);
+    const actions = options.headerActions ? "" : renderPresenterBoardItemActions(serviceId, context,
+      options.structureIndex === context.index ? options.structureActions : "");
     if (dbLink && (options.headerActions || options.headerDbLink || label)) controls = controls.replace(dbLink, "");
     return `
       <div class="svc-board-subgroup-control-item${offering ? " service-offering-editor" : ""}${!options.headerActions && !label && ["lyrics_db", "score_db"].includes(servicePraiseInputMode(context.item)) ? " svc-inline-song" : ""}" data-service-id="${escapeAttr(serviceId)}" data-service-item-id="${escapeAttr(context.item.id || "")}" data-service-item-index="${escapeAttr(String(context.index))}">
-        ${label ? `<div class="svc-board-subgroup-control-head"><span class="svc-board-subgroup-control-label">${escapeHtml(label)}</span>${dbLink}${renderPresenterBoardItemActions(serviceId, context)}</div>` : ""}
+        ${label ? `<div class="svc-board-subgroup-control-head"><span class="svc-board-subgroup-control-label">${escapeHtml(label)}</span>${dbLink}${actions}</div>` : ""}
         ${audioLed ? audioManager : ""}
         ${offering ? renderServiceOfferingSpecialToggle(context.item, context.service) : ""}
         ${controls}
-        ${options.headerActions || label ? "" : renderPresenterBoardItemActions(serviceId, context)}
+        ${label ? "" : actions}
         ${audioLed ? "" : audioManager}
       </div>`;
   }).filter(Boolean);

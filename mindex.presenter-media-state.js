@@ -450,12 +450,12 @@ function renderPresenterBoardItemAudioControls(serviceId, context = {}, options 
         ${renderPresenterInputAudioControls(source, label, serviceId, context.item.id, entries.some(({slide}) => slide.syncTimeline?.localTiming))}` : ""}
       ${childrenAudio && source ? globalThis.MindexSongTiming?.statusMarkup(context, entries) || '<span class="svc-children-audio-hint">송출 중 제목에서 <kbd>P</kbd> 재생</span>' : ""}
       <div class="svc-board-subgroup-audio-actions">
-        ${!source && childrenAudio ? `<button class="btn secondary" type="button" data-song-timing-open data-service-id="${escapeAttr(serviceId)}" data-element-id="${escapeAttr(context.item.id)}" aria-label="등록된 음원이 없습니다. 버전 음원·타이밍 열기">음원 추가</button>` : ""}
+        ${!source && childrenAudio ? `<button class="btn secondary svc-editor-action" type="button" data-song-timing-open data-service-id="${escapeAttr(serviceId)}" data-element-id="${escapeAttr(context.item.id)}" aria-label="등록된 음원이 없습니다. 버전 음원·타이밍 열기">음원 추가</button>` : ""}
         ${source ? globalThis.MindexSongTiming?.controls(serviceId, entries, { audioSource: source }) || "" : ""}
         ${audioAsset.url ? `<button class="icon-btn" type="button" data-service-item-audio-clear
             data-service-id="${escapeAttr(serviceId)}" data-service-item-index="${context.index}"
           aria-label="음원 연결 해제" title="음원 연결 해제"><i data-lucide="x"></i></button>` : ""}
-        ${childrenAudio ? "" : `<label class="svc-board-subgroup-audio-upload" title="${source ? "음원 교체" : "음원 추가"}">
+        ${childrenAudio ? "" : `<label class="svc-board-subgroup-audio-upload svc-editor-action" title="${source ? "음원 교체" : "음원 추가"}">
           <input type="file" accept="${SERVICE_ITEM_AUDIO_ACCEPT}" data-service-item-audio-file
             data-service-id="${escapeAttr(serviceId)}" data-service-item-index="${context.index}" />
           <span>${source ? "교체" : "음원"}</span>

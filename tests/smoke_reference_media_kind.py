@@ -45,7 +45,8 @@ def main():
                   host.innerHTML=renderPresenterBoardItemActions(service.id,context)
                     +presenterServiceInputControls(item,0,service,{headerActions:true});
                   const actions=host.querySelector('[data-service-item-actions]');
-                  check(actions.lastElementChild.matches('[data-service-item-commit]'),'save not last');
+                  check(actions.lastElementChild.matches('.svc-board-item-commands')
+                    && actions.lastElementChild.lastElementChild.matches('[data-service-item-commit]'),'save must end the media actions');
                   check(host.querySelectorAll('input[type=file]').length===1,'duplicate file chooser');
                   check(actions.querySelector('input[type=file]'),'file chooser not in header');
                   for(const node of actions.querySelectorAll('.svc-reference-media-upload,.svc-board-subgroup-commit'))

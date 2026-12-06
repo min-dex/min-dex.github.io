@@ -194,17 +194,6 @@ body:not(.presenter-output-body) :is(.svc-form-help-panel, .svc-presenter-help-p
 .page-tab:has(.page-tab-close) {
   padding-inline-end: 40px;
 }
-#servicePresenterControls :is(.svc-reference-media-quick-add > summary, .svc-board-subgroup-commit) {
-  width: var(--ui-control-dense-h);
-  min-width: var(--ui-control-dense-h);
-  flex-basis: var(--ui-control-dense-h);
-  padding-inline: 0;
-}
-#servicePresenterControls :is(.svc-reference-media-quick-add > summary, .svc-board-subgroup-commit) :is(i[data-lucide], svg.lucide) {
-  width: 16px;
-  height: 16px;
-  stroke-width: var(--ui-icon-stroke);
-}
 .page-tab-close:focus-visible,
 :is(.topbar-actions > .btn, .topbar-actions > .icon-btn, .topbar-actions > #globalPlaybackControls > .icon-btn):focus-visible {
   border-radius: var(--r);

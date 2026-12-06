@@ -221,7 +221,8 @@ try:
          const apply=document.querySelector('[data-presenter-inline-apply]');
          const nav=[...document.querySelectorAll('.svc-presenter-side-panel .svc-presenter-action-group--nav .icon-btn')];
          return music.getBoundingClientRect().height===35 && getComputedStyle(music).padding==='0px 10px'
-          && getComputedStyle(apply).padding==='0px 10px' && getComputedStyle(apply).fontWeight==='600'
+          && apply.querySelector('svg[data-lucide="save"]') && apply.getAttribute('aria-label')==='저장'
+          && getComputedStyle(apply).width==='30px' && getComputedStyle(apply).height==='30px'
           && nav.length===2 && nav.every(e=>e.getBoundingClientRect().width===35 && e.getBoundingClientRect().height===35);
         }""")
         assert page.evaluate('''()=>{
@@ -232,12 +233,18 @@ try:
         assert page.evaluate("""()=>{
          const add=document.querySelector('.svc-reference-media-quick-add > summary');
          const save=document.querySelector('.svc-board-subgroup-commit');
-         // Section add and save share an icon target and retain accessible names.
-         return Math.abs(add.getBoundingClientRect().width-save.getBoundingClientRect().width)<1
-          && Math.abs(save.getBoundingClientRect().width-30)<1
+         const group=save.closest('.svc-board-item-commands');
+         const structure=[...group.querySelectorAll('[data-presenter-inline-item-action]')];
+         const styling=button=>{const s=getComputedStyle(button);return [s.borderWidth,s.borderColor,s.borderRadius,s.backgroundColor].join(' ');};
+         const size=button=>{const rect=button.getBoundingClientRect();return Math.abs(rect.width-30)<1&&Math.abs(rect.height-30)<1;};
+         const row=save.closest('.svc-board-subgroup');
+         return structure.some(button=>button.dataset.presenterInlineItemAction==='down')
+          && structure.some(button=>button.dataset.presenterInlineItemAction==='delete')
+          && structure.length===row.querySelectorAll('[data-presenter-inline-item-action]').length
+          && [add,save,...structure].every(button=>size(button)&&styling(button)===styling(save))
+          && structure.every(button=>Math.abs(button.getBoundingClientRect().top-save.getBoundingClientRect().top)<1)
           && add.querySelector('svg[data-lucide="plus"]') && save.querySelector('svg[data-lucide="save"]')
-          && add.getAttribute('aria-label').includes('추가') && save.getAttribute('aria-label')==='저장'
-          && Math.abs(add.getBoundingClientRect().height-save.getBoundingClientRect().height)<1;
+          && add.getAttribute('aria-label').includes('추가') && save.getAttribute('aria-label')==='저장';
         }""")
         assert page.locator('.svc-source-panel,.svc-source-text').count()==0
        if width==1440:

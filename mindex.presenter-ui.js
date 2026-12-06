@@ -475,11 +475,15 @@ function renderPresenterInlineEditor(service, item, fields = []) {
   const open = presenterInlineInputViews.get(key) === true;
   const id = `inline-order-${service.id}-${item.id}`;
   const saving = presenterInlineInputSaves.has(key);
+  const saveLabel = saving ? '저장 중' : '저장';
   return {
     button: `<button type="button" class="icon-btn service-outline-edit" data-presenter-inline-toggle="${escapeAttr(item.id)}" data-service-id="${escapeAttr(service.id)}" aria-expanded="${open}" aria-controls="${escapeAttr(id)}" aria-label="${escapeAttr(item.label || '예배 순서')} 편집" title="편집"><i data-lucide="pencil" aria-hidden="true"></i></button>`,
     panel: `<div id="${escapeAttr(id)}" class="svc-outline-editor" data-inline-item-id="${escapeAttr(item.id)}" data-service-id="${escapeAttr(service.id)}" ${open ? '' : 'hidden'}>
       ${fields.map(field => renderPresenterPreparationField(service, field)).join('')}
-      <div class="svc-presenter-preparation-actions"><button type="button" class="btn primary svc-outline-editor-save" data-presenter-inline-apply ${saving ? 'disabled' : ''}>${saving ? '저장 중' : '저장'}</button></div>
+      <div class="svc-presenter-preparation-actions svc-outline-editor-actions"><button type="button" class="icon-btn svc-editor-action svc-editor-action--icon"
+        data-presenter-inline-apply aria-label="${saveLabel}" title="${saveLabel}" aria-busy="${saving}" ${saving ? 'disabled' : ''}>
+        <i data-lucide="save" aria-hidden="true"></i>
+      </button></div>
     </div>`,
   };
 }
@@ -497,6 +501,14 @@ function handlePresenterInlineEditorClick(event) {
   if (expanded) panel.querySelector('[data-presenter-preparation-field]')?.focus({preventScroll:true});
   return true;
 }
+function setPresenterInlineSaveBusy(panel, busy) {
+  const button = panel.querySelector('[data-presenter-inline-apply]');
+  const label = busy ? '저장 중' : '저장';
+  button.disabled = busy;
+  button.setAttribute('aria-busy', String(busy));
+  button.setAttribute('aria-label', label);
+  button.title = label;
+}
 async function commitPresenterInlineInput(panel) {
   if (!panel) return false;
   const serviceId = panel.dataset.serviceId, itemId = panel.dataset.inlineItemId;
@@ -508,7 +520,7 @@ async function commitPresenterInlineInput(panel) {
   const draft = {kind:'fields', fields};
   const snapshot = JSON.stringify(fields);
   presenterInlineInputSaves.add(key);
-  panel.querySelector('[data-presenter-inline-apply]').disabled = true;
+  setPresenterInlineSaveBusy(panel, true);
   try {
     const changed = presenterPreparationStructuredEntries(service, draft).length > 0;
     if (changed && !await applyPresenterPreparationInput(serviceId, {draft, notify:false})) return false;
@@ -528,7 +540,7 @@ async function commitPresenterInlineInput(panel) {
   } finally {
     presenterInlineInputSaves.delete(key);
     for (const row of refs.songList?.querySelectorAll('.svc-outline-editor') || []) {
-      if (row.dataset.serviceId === serviceId && row.dataset.inlineItemId === itemId) row.querySelector('[data-presenter-inline-apply]').disabled = false;
+      if (row.dataset.serviceId === serviceId && row.dataset.inlineItemId === itemId) setPresenterInlineSaveBusy(row, false);
     }
   }
 }
@@ -1378,12 +1390,12 @@ function renderPresenterBoardStructureActions(serviceId, context) {
   const position = indexes.indexOf(context.index);
   if (position < 0) return "";
   const moveUp = position > 0
-    ? `<button class="icon-btn" type="button" data-presenter-inline-item-action="up"
+    ? `<button class="icon-btn svc-editor-action svc-editor-action--icon" type="button" data-presenter-inline-item-action="up"
         data-service-id="${escapeAttr(serviceId)}" data-service-item-index="${escapeAttr(String(context.index))}"
         aria-label="엘리멘트 위로 이동" title="위로 이동"><i data-lucide="arrow-up"></i></button>`
     : "";
   const moveDown = position < indexes.length - 1
-    ? `<button class="icon-btn" type="button" data-presenter-inline-item-action="down"
+    ? `<button class="icon-btn svc-editor-action svc-editor-action--icon" type="button" data-presenter-inline-item-action="down"
         data-service-id="${escapeAttr(serviceId)}" data-service-item-index="${escapeAttr(String(context.index))}"
         aria-label="엘리멘트 아래로 이동" title="아래로 이동"><i data-lucide="arrow-down"></i></button>`
     : "";
@@ -1391,7 +1403,7 @@ function renderPresenterBoardStructureActions(serviceId, context) {
     <div class="svc-board-inline-structure-actions" role="group" aria-label="엘리멘트 관리">
       ${moveUp}
       ${moveDown}
-      <button class="icon-btn danger" type="button" data-presenter-inline-item-action="delete"
+      <button class="icon-btn danger svc-editor-action svc-editor-action--icon" type="button" data-presenter-inline-item-action="delete"
         data-service-id="${escapeAttr(serviceId)}" data-service-item-index="${escapeAttr(String(context.index))}"
         aria-label="엘리멘트 삭제" title="엘리멘트 삭제"><i data-lucide="trash-2"></i></button>
     </div>`;

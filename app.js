@@ -29259,7 +29259,7 @@ function renderPresenterServiceScriptureInput(item, index, memo, service = null)
   const translationEditorKey = JSON.stringify([serviceId, item.id || index]);
   const perReferenceControls = citation && references.length ? `
     <details class="svc-presenter-input-field svc-presenter-input-field--scripture-parts" data-citation-translations="${escapeAttr(translationEditorKey)}" ${MindexDisclosure.attrs(["citation-translations",serviceId,item.id||index])}>
-      <summary>인용별 역본</summary>
+      <summary class="svc-editor-action">인용별 역본</summary>
       <div class="svc-presenter-scripture-parts">
         ${references.map((reference, referenceIndex) => {
           const payload = payloadByReference.get(normalizeServiceScriptureReferenceKey(reference)) || {};
@@ -29422,7 +29422,7 @@ function renderPresenterAssetUpload(item, index, memo, serviceId) {
   const asset = normalizeServiceAsset(memo.asset);
   const kind = asset.kind || serviceMemoElementType(memo);
   const acceptsMultiple = reference || kind === "image";
-  return `${asset.original || asset.pptx ? "" : `<label class="svc-reference-media-upload">
+  return `${asset.original || asset.pptx ? "" : `<label class="svc-reference-media-upload svc-editor-action">
     <input type="file" ${acceptsMultiple ? "multiple" : ""} accept="${escapeAttr(memo.mediaPlacement ? "image/*" : reference ? PRESENTER_REFERENCE_MEDIA_ACCEPT : serviceAssetFileAcceptForKind(kind))}"
       ${reference ? "data-presenter-reference-media-file" : "data-service-item-asset-file"}
       data-service-id="${escapeAttr(serviceId)}" data-service-item-index="${index}" />

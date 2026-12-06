@@ -36,17 +36,20 @@ def main():
                   state.serviceItems[service.id]=[song];
                   for(const width of [240,280,320,600]){
                     host.style.width=width+'px';
-                    host.innerHTML=renderPresenterBoardItemActions(service.id,{item:song,service,index:0});
+                    const context={item:song,service,index:0};
+                    host.innerHTML=renderPresenterBoardItemActions(service.id,context)
+                      +renderPresenterBoardItemAudioControls(service.id,context,{manager:true});
                     refreshIcons(host);
                     const audio=host.querySelector('.svc-board-subgroup-audio');
-                    if(!audio?.querySelector('audio'))throw Error('missing connected audio fixture');
+                    if(audio?.querySelector('[data-input-audio-controls]')?.dataset.source!=='https://example.test/song.mp3')throw Error('missing connected audio fixture');
                     const boundary=host.getBoundingClientRect();
                     for(const node of audio.querySelectorAll('audio,strong,button,label')){
                       const rect=node.getBoundingClientRect();
                       if(rect.right>boundary.right+1 || rect.left<boundary.left-1)errors.push('audio overflow at '+width);
                     }
                     if(host.scrollWidth>host.clientWidth+1)errors.push('horizontal overflow at '+width+': '+host.scrollWidth+' '+[...host.querySelectorAll('*')].filter(n=>n.getBoundingClientRect().right>boundary.right+1).map(n=>n.tagName+'.'+n.className));
-                    if(!host.querySelector('[data-service-item-actions]').lastElementChild.matches('[data-service-item-commit]'))errors.push('save order');
+                    const commands=host.querySelector('[data-service-item-actions]').lastElementChild;
+                    if(!commands.matches('.svc-board-item-commands')||!commands.lastElementChild.matches('[data-service-item-commit]'))errors.push('save order');
                   }
                   return errors;
                 }''')
