@@ -164,12 +164,7 @@
         observer.observe(document.body, { attributes: true, attributeFilter: ["class", "data-boot-failed"] });
         try {
           const moduleName = new URLSearchParams(location.search).get("module");
-          if (moduleName) {
-            document.body.dataset.module = moduleName;
-            if (moduleName === "presenter") {
-              document.body.classList.add("right-sidebar-open");
-            }
-          }
+          if (moduleName) document.body.dataset.module = moduleName;
         } catch (_) {}
       })();
     </script>

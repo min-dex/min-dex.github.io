@@ -16902,17 +16902,12 @@ function finishDetailRender() {
   syncPraiseCreateControls();
 }
 
-function presenterRightSidebarIsOpen() {
-  return state.module === "presenter";
-}
-
 function applyRightSidebarVisibility(hasContent = refs.rightSidebar?.dataset.hasContent === "true") {
   if (!refs.rightSidebar) return;
-  const railAvailable = state.module === "presenter";
-  const open = presenterRightSidebarIsOpen();
-  refs.rightSidebar.hidden = !railAvailable;
-  refs.rightSidebar.setAttribute("aria-hidden", String(!(open && hasContent)));
-  if ("inert" in refs.rightSidebar) refs.rightSidebar.inert = !(open && hasContent);
+  const open = state.module === "presenter" && hasContent;
+  refs.rightSidebar.hidden = !open;
+  refs.rightSidebar.setAttribute("aria-hidden", String(!open));
+  refs.rightSidebar.inert = !open;
   document.body.classList.toggle("right-sidebar-available", Boolean(hasContent));
   document.body.classList.toggle("right-sidebar-open", open);
 }
@@ -29668,34 +29663,12 @@ function renderPresenterControlsTop(service, slides, active, index) {
   const statusTone = outputBlocked ? "blocked" : outputPending ? "pending" : outputOpen ? "live" : outputOpenElsewhere ? "other" : "ready";
   const mode = presenterControllerMode(service, { active, count, current, outputOpen, outputOpenElsewhere, safeIndex });
   const warmup = presenterOutputWarmupUiState(service.id, { active, outputOpen });
+  const previewSlide = presenterLiveStatusPreviewSlide(slides, safeIndex, { active, outputOpen });
   return `
-      <div class="svc-presenter-top">
-        <div class="svc-presenter-output-group">
-          <div class="svc-presenter-display-slot">${renderPresenterScreenControl()}</div>
-          <button class="icon-btn" type="button" data-presenter-music-manager popovertarget="globalPlaybackPanel" aria-label="미디어 관리" title="미디어 관리"><i data-lucide="video"></i><span>미디어 관리</span></button>
-        </div>
-        ${renderPresenterScreenManagement(service.id, slides)}
-        <div class="svc-presenter-main" aria-live="polite">
-          <span class="svc-slide-counter" aria-label="${escapeAttr(uiText("presenter.aria.slideCount", { current, count }))}">
-            <span class="svc-presenter-mini-label">${escapeHtml(uiText("presenter.label.slide"))}</span>
-            <input class="svc-slide-jump-input" type="number" inputmode="numeric" min="0" max="${escapeAttr(count || 1)}" value="${escapeAttr(jumpInputValue)}" data-presenter-jump-input data-service-id="${escapeAttr(service.id)}" aria-label="${escapeAttr(uiText("presenter.aria.slideNumber"))}" ${count ? "" : "disabled"} />
-            <span>/ ${escapeHtml(count)}</span>
-          </span>
-
-          <button class="icon-btn" type="button" data-presenter-action="return" data-service-id="${escapeAttr(service.id)}" aria-label="직전 송출 슬라이드로 돌아가기" title="직전 송출 슬라이드로 돌아가기" ${presenterReturnTarget(service.id) ? "" : "disabled"}><i data-lucide="undo-2"></i></button>
-          <span class="svc-presenter-action-group svc-presenter-action-group--nav" aria-label="${escapeAttr(uiText("presenter.aria.slideNav"))}">
-            <button class="icon-btn" type="button" data-presenter-action="prev" data-service-id="${escapeAttr(service.id)}" ${count ? "" : "disabled"} aria-label="${escapeAttr(uiText("presenter.action.prev"))}" title="${escapeAttr(uiText("presenter.action.prev"))}">
-              <i data-lucide="chevron-left"></i>
-            </button>
-            <button class="icon-btn" type="button" data-presenter-action="next" data-service-id="${escapeAttr(service.id)}" ${count ? "" : "disabled"} aria-label="${escapeAttr(uiText("presenter.action.next"))}" title="${escapeAttr(uiText("presenter.action.next"))}">
-              <i data-lucide="chevron-right"></i>
-            </button>
-          </span>
-        </div>
-        <div class="svc-presenter-actions">
-          ${renderPresenterLiveStatusPanel(service, slides, {
-            active,
-            safeIndex,
+      <div class="svc-presenter-top" data-output-live="${outputOpen}">
+        <div class="svc-presenter-monitor">
+          ${renderPresenterLiveStatusPanel(service, {
+            previewSlide,
             statusLabel,
             statusTone,
             mode,
@@ -29703,24 +29676,51 @@ function renderPresenterControlsTop(service, slides, active, index) {
             outputOpen,
             outputOpenElsewhere,
           })}
+          <div class="svc-presenter-main" aria-live="polite">
+            <span class="svc-slide-counter" aria-label="${escapeAttr(uiText("presenter.aria.slideCount", { current, count }))}">
+              <span class="svc-presenter-mini-label">${escapeHtml(uiText("presenter.label.slide"))}</span>
+              <input class="svc-slide-jump-input" type="number" inputmode="numeric" min="0" max="${escapeAttr(count || 1)}" value="${escapeAttr(jumpInputValue)}" data-presenter-jump-input data-service-id="${escapeAttr(service.id)}" aria-label="${escapeAttr(uiText("presenter.aria.slideNumber"))}" ${count ? "" : "disabled"} />
+              <span>/ ${escapeHtml(count)}</span>
+            </span>
+
+            <button class="icon-btn" type="button" data-presenter-action="return" data-service-id="${escapeAttr(service.id)}" aria-label="직전 송출 슬라이드로 돌아가기" title="직전 송출 슬라이드로 돌아가기" ${presenterReturnTarget(service.id) ? "" : "disabled"}><i data-lucide="undo-2"></i></button>
+            <span class="svc-presenter-action-group svc-presenter-action-group--nav" aria-label="${escapeAttr(uiText("presenter.aria.slideNav"))}">
+              <button class="icon-btn" type="button" data-presenter-action="prev" data-service-id="${escapeAttr(service.id)}" ${count ? "" : "disabled"} aria-label="${escapeAttr(uiText("presenter.action.prev"))}" title="${escapeAttr(uiText("presenter.action.prev"))}">
+                <i data-lucide="chevron-left"></i>
+              </button>
+              <button class="icon-btn" type="button" data-presenter-action="next" data-service-id="${escapeAttr(service.id)}" ${count ? "" : "disabled"} aria-label="${escapeAttr(uiText("presenter.action.next"))}" title="${escapeAttr(uiText("presenter.action.next"))}">
+                <i data-lucide="chevron-right"></i>
+              </button>
+            </span>
+          </div>
+        </div>
+        <div class="svc-presenter-actions">
+          <div class="svc-presenter-video-health" data-presenter-video-health data-service-id="${escapeAttr(service.id)}">${outputOpen ? renderPresenterVideoHealthControl(service.id) : ""}</div>
+          <div class="svc-presenter-preview-media" ${previewSlide?.pptx ? "" : "hidden"}>${previewSlide?.pptx ? `
+            <span>PPT 정지 미리보기 · 클릭 ${presenterPptxStep(state.presenter, previewSlide)}/${Number(previewSlide.pptx.clicks) || 0}</span>
+            ${previewSlide.pptx.mediaCount && outputOpen ? `<span class="svc-presenter-action-group" aria-label="PPT 영상·음원 제어">
+              <button type="button" class="icon-btn" data-presenter-action="pptx-play" data-service-id="${escapeAttr(service.id)}" aria-label="PPT 영상·음원 재생" title="PPT 영상·음원 재생"><i data-lucide="play"></i></button>
+              <button type="button" class="icon-btn" data-presenter-action="pptx-pause" data-service-id="${escapeAttr(service.id)}" aria-label="PPT 영상·음원 일시정지" title="PPT 영상·음원 일시정지"><i data-lucide="pause"></i></button>
+            </span>` : ""}` : ""}</div>
           <span class="svc-presenter-action-group svc-presenter-action-group--scripture" ${showLiveScriptureControl ? "" : "hidden"}>
             ${renderLiveScriptureControl(service.id)}
           </span>
         </div>
+        ${renderPresenterScreenManagement(service.id, slides)}
+        <div class="svc-presenter-output-group">
+          <div class="svc-presenter-display-slot">${renderPresenterScreenControl()}</div>
+          <button class="icon-btn" type="button" data-presenter-music-manager popovertarget="globalPlaybackPanel" aria-label="미디어 관리" title="미디어 관리"><i data-lucide="video"></i><span>미디어 관리</span></button>
+        </div>
       </div>`;
 }
 
-function renderPresenterLiveStatusPanel(service, slides = [], options = {}) {
-  const previewSlide = presenterLiveStatusPreviewSlide(slides, options.safeIndex, options);
+function renderPresenterLiveStatusPanel(service, options) {
+  const { previewSlide } = options;
   const previewTitle = presenterLiveStatusPreviewTitle(previewSlide, options);
   return `
     <aside class="svc-presenter-live-panel${options.outputOpen ? " is-live" : ""}" aria-label="송출 미리보기" aria-live="polite">
       <div class="svc-presenter-live-copy">
-        <span class="svc-presenter-live-label">${previewSlide?.pptx ? `PPT 정지 미리보기 · 클릭 ${presenterPptxStep(state.presenter, previewSlide)}/${Number(previewSlide.pptx.clicks) || 0}` : "미리보기"}</span>
-        ${previewSlide?.pptx?.mediaCount && options.outputOpen ? `<span class="svc-presenter-action-group" aria-label="PPT 영상·음원 제어">
-          <button type="button" class="icon-btn" data-presenter-action="pptx-play" data-service-id="${escapeAttr(service.id)}" aria-label="PPT 영상·음원 재생" title="PPT 영상·음원 재생"><i data-lucide="play"></i></button>
-          <button type="button" class="icon-btn" data-presenter-action="pptx-pause" data-service-id="${escapeAttr(service.id)}" aria-label="PPT 영상·음원 일시정지" title="PPT 영상·음원 일시정지"><i data-lucide="pause"></i></button>
-        </span>` : ""}
+        <span class="svc-presenter-live-label">미리보기</span>
         <span class="svc-presenter-state-group">
           <span class="svc-presenter-status svc-presenter-status--${escapeAttr(options.statusTone || "ready")}" aria-label="${escapeAttr(uiText("presenter.aria.status", { status: options.statusLabel || "" }))}">${escapeHtml(options.statusLabel || "")}</span>
           ${options.mode?.label ? `<span class="svc-presenter-mode svc-presenter-mode--${escapeAttr(options.mode.tone)}" aria-label="${escapeAttr(uiText("presenter.aria.mode", { mode: options.mode.label }))}">${escapeHtml(options.mode.label)}</span>` : ""}
@@ -29728,7 +29728,6 @@ function renderPresenterLiveStatusPanel(service, slides = [], options = {}) {
         </span>
         <div class="svc-presenter-preview-caption">
           <strong title="${escapeAttr(previewTitle)}">${escapeHtml(previewTitle)}</strong>
-          <div class="svc-presenter-video-health" data-presenter-video-health data-service-id="${escapeAttr(service.id)}">${options.outputOpen ? renderPresenterVideoHealthControl(service.id) : ""}</div>
         </div>
       </div>
       <div class="svc-presenter-live-preview" aria-hidden="true">

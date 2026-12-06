@@ -249,6 +249,54 @@ try:
         assert page.locator('.svc-source-panel,.svc-source-text').count()==0
        if width==1440:
         page.screenshot(path=f'output/presenter-focus/{engine}-{view}-{theme}.png')
-    print(engine,'PASS view switch, DOM/draft/audio retention, live/blank/end states, responsive geometry',flush=True)
+    page.locator('[data-presenter-focus-toggle=basic]').click()
+    for width,height in ((1440,420),(390,700)):
+     page.set_viewport_size({'width':width,'height':height})
+     result=page.evaluate('''async()=>{
+      const raf=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      const rail=refs.rightSidebar, topbar=document.querySelector('.topbar');
+      const sid=state.selectedServiceId;
+      state.presenter.index=0;
+      renderPresenterControlState(sid);
+      window.scrollTo(0,0); rail.scrollTop=0;
+      await raf();
+      const frame=rail.querySelector('.svc-presenter-live-preview');
+      const prev=rail.querySelector('[data-presenter-action="prev"]');
+      const next=rail.querySelector('[data-presenter-action="next"]');
+      const rect=node=>{const {x,y,width,height}=node.getBoundingClientRect();return [x,y,width,height];};
+      const positions=()=>[frame,prev,next].map(rect);
+      const initial=positions();
+      if(rail.hidden||Math.abs(rail.getBoundingClientRect().top-topbar.getBoundingClientRect().bottom)>1
+          ||getComputedStyle(topbar).boxShadow!=='none')throw Error('output panel separated from topbar');
+      state.presenter.index=2;
+      renderPresenterControlState(sid,true);
+      state.presenter.videoHealth={serviceId:sid,index:2,status:'error',receivedAt:Date.now()};
+      syncPresenterVideoHealthControl();
+      await raf();
+      if(!rail.querySelector('[data-presenter-action="retry-video"]'))throw Error('missing live recovery control');
+      if(rail.querySelector('[data-presenter-action="next"]')!==next)throw Error('navigation control replaced');
+      rail.scrollTop=rail.scrollHeight;
+      if(innerWidth<980)window.scrollTo(0,300);
+      await raf();
+      const shifted=positions();
+      state.presenter.videoHealth=null;
+      syncPresenterVideoHealthControl();
+      if(!initial.every((box,i)=>box.every((value,j)=>Math.abs(value-shifted[i][j])<=1)))
+        throw Error('live controls shifted: '+JSON.stringify({initial,shifted,scroll:rail.scrollTop,page:window.scrollY}));
+      if(!rail.scrollTop)throw Error('fixture did not exercise rail scrolling');
+      return shifted;
+     }''')
+     assert result, (engine,width)
+     page.screenshot(path=f'output/presenter-focus/{engine}-joined-live-{width}.png')
+    page.evaluate('''()=>{
+     const original=state.module;
+     for(const module of ['home','praise']){
+      state.module=module;setRightSidebarContent("");
+      if(!refs.rightSidebar.hidden||document.body.classList.contains('right-sidebar-open'))throw Error(module+' kept the worship panel');
+     }
+     state.module=original;renderPresenterDetail();
+     if(refs.rightSidebar.hidden)throw Error('worship panel did not reopen');
+    }''')
+    print(engine,'PASS view switch, drafts, live output, joined panel and pinned navigation',flush=True)
    finally: browser.close()
 finally:server.shutdown()

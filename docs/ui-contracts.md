@@ -3,9 +3,10 @@
 - User-facing product names, document/window titles, installation messages and
   manual prose use `Mindex`. BI wordmarks remain `MINDEX`; internal identifiers,
   storage keys and user-entered names are unchanged.
-- Expanded right panel and topbar actions share one grid boundary. The separator
-  runs the full 50px header height and joins the panel separator without a gap.
-  Header action slots retain 40px controls and existing icon/spacing tokens.
+- The worship output panel extends the top-right action column downward when
+  a service is open. The vertical boundary continues along the shared column.
+  The horizontal header stroke stops at the panel edge. Header action slots
+  retain 40px controls and existing icon/spacing tokens.
 - BGM embedding review: existing two prayer audio files total 135,975,049 bytes
   (129.7 MiB). No per-BGM hard limit is configured. A 50–100 MB addition is
   a size-budget proposal, not an accepted maximum or new embedded audio. MP3
@@ -230,6 +231,10 @@ Inactive module tabs should stay visually quiet. Active tabs may show a clearer 
   the left start command remains available with a neutral surface. Closing the
   right panel restores the left command's accent. Stop styling and button
   dimensions do not change with this hierarchy.
+- The open worship panel places the preview and slide navigation together at
+  the top, with output commands next and display/media controls last. While
+  output is active, scrolling and changes in slide titles, video recovery, or
+  PPT media controls keep the preview and previous/next positions stable.
 - Bulk worship input remains expanded. Keep drafts, inline per-line examples,
   focus and save/apply behavior intact; do not add automatic collapse.
 

@@ -425,9 +425,7 @@ body {
   color: var(--ink);
   line-height: 1.4;
   text-rendering: geometricPrecision;
-  transition:
-    --shell-left-w var(--rail-motion),
-    --shell-right-w var(--rail-motion);
+  transition: --shell-left-w var(--rail-motion);
 }
 body.ui-booting,
 body.ui-booting .right-sidebar,
@@ -519,8 +517,10 @@ h1, h2, h3, p { margin: 0; }
 .topbar .primary-switcher,
 .topbar .topbar-actions { position: relative; z-index: 1; }
 body.right-sidebar-open { --shell-right-w: var(--shell-open-right-w); --topbar-right-w: var(--shell-open-right-w); }
-body[data-module="presenter"] { --shell-right-w: var(--shell-open-right-w); --topbar-right-w: var(--shell-open-right-w); }
-body[data-module="presenter"].right-sidebar-open { --shell-right-w: var(--shell-open-right-w); --topbar-right-w: var(--shell-open-right-w); }
+body.right-sidebar-open:not(:has(#servicePresenterControls[data-focus-view="true"])) .topbar {
+  box-shadow: none;
+  background: linear-gradient(var(--shell-separator), var(--shell-separator)) left bottom / calc(100% - var(--topbar-right-w)) 1px no-repeat var(--ui-surface-panel);
+}
 .primary-switcher {
   position: relative;
   display: flex;
@@ -919,9 +919,6 @@ body:not(.right-sidebar-open) .right-sidebar .svc-presenter-side-panel {
   opacity: 0;
   pointer-events: none;
   visibility: hidden;
-}
-body[data-module="presenter"] .right-sidebar {
-  padding-top: 10px;
 }
 body[data-module="presenter"] #newSongBtn {
   display: none;
