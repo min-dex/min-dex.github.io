@@ -1,202 +1,27 @@
 {
-  "1.0.9": {
-    "version": "1.0.9",
-    "channel": "internal",
-    "sourceCommit": "d28903793cffa3b65be7c27231091061839ef855",
+  "1.2.10": {
+    "version": "1.2.10",
+    "sourceCommit": "c2e99056d3954ff91cdb3135f1a44a63e6b0191e",
     "assets": [
       {
-        "file": "Mindex-1.0.9-mac-arm64.dmg",
-        "bytes": 1633401586,
-        "sha256": "fedb1cffc68d9e3fbb9f1782b5ddba4ed31f5f9076cc1cdc63fe013875f643f0",
-        "id": 742836387
+        "file": "Mindex-1.2.10-mac-arm64.dmg",
+        "bytes": 1891082508,
+        "sha256": "7160d0008699470c29e12338623c4543be55b3b8dd6f806a7e382d862fba7e04",
+        "id": 839365507
       },
       {
-        "file": "Mindex-1.0.9-mac-x64.dmg",
-        "bytes": 1643355624,
-        "sha256": "62445cd0aa0b2f93577a62c9393d6df116789193729ca9022318fcfaf8b3c598",
-        "id": 742836398
+        "file": "Mindex-1.2.10-mac-x64.dmg",
+        "bytes": 1901038091,
+        "sha256": "704b8c8b9ce57f93606b0795e0af8ea8330cd6d1dbfa3b6150d65c01182c5ede",
+        "id": 839365506
       },
       {
-        "file": "Mindex-1.0.9-win-x64.exe",
-        "bytes": 1612495959,
-        "sha256": "1c53b3fbc52f4ceaefecb582c83d41bc2002b0961409981b9d0915a77cbedbad",
-        "id": 742836383
+        "file": "Mindex-1.2.10-win-x64.exe",
+        "bytes": 1868628252,
+        "sha256": "51cdb5f683f6024cf1f1391d199a3be6dd6d537221087d139f715c27a8352c2c",
+        "id": 839365509
       }
-    ]
-  },
-  "1.0.13": {
-    "version": "1.0.13",
-    "channel": "internal",
-    "sourceCommit": "82f2aa6bbc98323c50c1531d9af044089f3b7a44",
-    "assets": [
-      {
-        "file": "Mindex-1.0.13-mac-arm64.dmg",
-        "bytes": 1794296799,
-        "sha256": "545698ed73ff928297e2ef4c5adc966c7577147e9c30c009c8782cac5c8f9292",
-        "id": 775970829
-      },
-      {
-        "file": "Mindex-1.0.13-mac-x64.dmg",
-        "bytes": 1804303200,
-        "sha256": "3f949221fa82fa6a1a015455b11caf736bfe3d58d40df0e8005cf08b9cd97c06",
-        "id": 775970822
-      },
-      {
-        "file": "Mindex-1.0.13-win-x64.exe",
-        "bytes": 1772664022,
-        "sha256": "a8ddbe09b81d6f6a0c67b04da1f99c91a76cdc9d1c41a632a8c16b964acc2bba",
-        "id": 775970831
-      }
-    ]
-  },
-  "1.0.14": {
-    "version": "1.0.14",
-    "channel": "internal",
-    "sourceCommit": "0eae20b2fb20f22f664fe56c4dee19730ca0aa93",
-    "assets": [
-      {
-        "file": "Mindex-1.0.14-mac-arm64.dmg",
-        "bytes": 1794297005,
-        "sha256": "e01d7f07b7cfe161c8435f664a791525107f5aed99af56c5b6abd1ef4020cb5b",
-        "id": 776302521
-      },
-      {
-        "file": "Mindex-1.0.14-mac-x64.dmg",
-        "bytes": 1804303293,
-        "sha256": "9a91d9cb15d6fa858958402ccd18031dd1f6b23199d8c52ec0a3c5aa6f58aa72",
-        "id": 776302522
-      },
-      {
-        "file": "Mindex-1.0.14-win-x64.exe",
-        "bytes": 1772664032,
-        "sha256": "0494e37dde3783ee9c746568568405b7c176d9bf2d9c9b577116dc09807ef594",
-        "id": 776302524
-      }
-    ]
-  },
-  "1.0.16": {
-    "version": "1.0.16",
-    "channel": "internal",
-    "sourceCommit": "daec157954a2989dfe9832dfb61f43a6482aaef7",
-    "assets": [
-      {
-        "file": "Mindex-1.0.16-mac-arm64.dmg",
-        "id": 777110639,
-        "bytes": 1794352386,
-        "sha256": "811a384f8a2edc159c4399c5bc80229a4959aa5dd536da7f6c5b81833e5181c9"
-      },
-      {
-        "file": "Mindex-1.0.16-mac-x64.dmg",
-        "id": 777110642,
-        "bytes": 1804344572,
-        "sha256": "7d3c0b18eead08e5e2d025feb4ed64428a63c5df816214fe2365c5fd4d6a344c"
-      },
-      {
-        "file": "Mindex-1.0.16-win-x64.exe",
-        "id": 777110638,
-        "bytes": 1772676164,
-        "sha256": "c92e64c9b9783549ba5ece55ddd81c8f6c9785bdabba80eb4888a7535089236f"
-      }
-    ]
-  },
-  "1.0.17": {
-    "version": "1.0.17",
-    "channel": "internal",
-    "sourceCommit": "9b88805a8af6cbe9ce26cbb0d7a63a8db0b8ea8c",
-    "assets": [
-      {
-        "file": "Mindex-1.0.17-mac-arm64.dmg",
-        "bytes": 1794347798,
-        "sha256": "ad75e9dd4eb87574fc72aab1d7da2dff9c4d9508618e3cf3d6b876b98b4e02fa",
-        "id": 777369371
-      },
-      {
-        "file": "Mindex-1.0.17-mac-x64.dmg",
-        "bytes": 1804343011,
-        "sha256": "5b597db5a083ad40521c2460b293eab44b28d7dda004fc2a4a75d677ce60c033",
-        "id": 777369368
-      },
-      {
-        "file": "Mindex-1.0.17-win-x64.exe",
-        "bytes": 1772653233,
-        "sha256": "5f158faf44f614fa61035f9e6df1b59ac48a81438c834d58cafe77a669ec5a91",
-        "id": 777369375
-      }
-    ]
-  },
-  "1.2.4": {
-    "version": "1.2.4",
-    "channel": "internal",
-    "sourceCommit": "7d5b13ed78ea104ab142a20c9ef7ecf4ce0d813c",
-    "assets": [
-      {
-        "file": "Mindex-1.2.4-mac-arm64.dmg",
-        "bytes": 1891497156,
-        "sha256": "879a73d74d323bf15ae77315f6c11174feaaf77353e91fb7c553a0b8b1500bc3",
-        "id": 835939114
-      },
-      {
-        "file": "Mindex-1.2.4-mac-x64.dmg",
-        "bytes": 1901503725,
-        "sha256": "c4ad6ad5a1781b64641ea7b294bc01732d46f26941d67cd7962b32f1d1acd31f",
-        "id": 835939108
-      },
-      {
-        "file": "Mindex-1.2.4-win-x64.exe",
-        "bytes": 1869450826,
-        "sha256": "fd979e637559276e9fd61b45d9cdc647411177286a8bb22b19b7541bdd503f10",
-        "id": 835939107
-      }
-    ]
-  },
-  "1.2.7": {
-    "version": "1.2.7",
-    "channel": "internal",
-    "sourceCommit": "1287996fdb847e9b83281cb86bd4b54cd0cbd376",
-    "assets": [
-      {
-        "file": "Mindex-1.2.7-mac-arm64.dmg",
-        "bytes": 1891527607,
-        "sha256": "692bb43c04dad48c011036afc377de5256348079c724cfad5559bf33dad01373",
-        "id": 837194140
-      },
-      {
-        "file": "Mindex-1.2.7-mac-x64.dmg",
-        "bytes": 1901478991,
-        "sha256": "b6083d7192850498083277245a5b5675bf8065ee2a588f53a7a9097e699fe1ef",
-        "id": 837194131
-      },
-      {
-        "file": "Mindex-1.2.7-win-x64.exe",
-        "bytes": 1869451777,
-        "sha256": "858ee9f2b9378d6ec006a6cf4c8426c99f7b831f221a521aaae0869c66ca8b50",
-        "id": 837194135
-      }
-    ]
-  },
-  "1.2.8": {
-    "version": "1.2.8",
-    "channel": "internal",
-    "sourceCommit": "bc63ce003ae135bfeccc7c2f8f23117fcffd28d7",
-    "assets": [
-      {
-        "file": "Mindex-1.2.8-mac-arm64.dmg",
-        "bytes": 1891461774,
-        "sha256": "d2e557e1027b45fdd40f649498a24d84b2228f96ada13c10d754ba84d1258e56",
-        "id": 838180605
-      },
-      {
-        "file": "Mindex-1.2.8-mac-x64.dmg",
-        "bytes": 1901465815,
-        "sha256": "dae7a8e109dd9bde30623f8694fefcbf94a18e585fbf7e8581c27cbfb0ff1766",
-        "id": 838180600
-      },
-      {
-        "file": "Mindex-1.2.8-win-x64.exe",
-        "bytes": 1869450784,
-        "sha256": "7fa3c530ea03425d4b77a14b179da264a05d6c0035b851dd235020a562d57606",
-        "id": 838180601
-      }
-    ]
+    ],
+    "channel": "internal"
   }
 }

@@ -70,6 +70,21 @@ class Publication(unittest.TestCase):
   for values in [{'gate':'failure'},{'current':'b'*40},{'missing':True}]:
    calls,error=self.run_case(**values);self.assertIsNotNone(error)
    self.assertFalse(any(x[:2]==('release','create') for x in calls))
+ def test_existing_release_can_only_be_preserved_for_maintenance(self):
+  source='a'*40
+  candidate='b'*40
+  release={'tagName':'church-v1.2.10','targetCommitish':source,'isDraft':False,'isPrerelease':False}
+  for path,allowed in [('tests/verify_published_upgrade.py',True),('electron/main.cjs',False),
+                       ('package.json',False),('app.js',False)]:
+   with self.subTest(path=path),patch.object(m,'gh',return_value=json.dumps(release)) as gh,patch.object(m.subprocess,'run') as git,patch.object(m.subprocess,'check_output',return_value=path+chr(0)):
+    if allowed:
+     m.preserve_existing_release('church-v1.2.10',candidate)
+    else:
+     with self.assertRaisesRegex(RuntimeError,'require a new version'):
+      m.preserve_existing_release('church-v1.2.10',candidate)
+    self.assertEqual(gh.call_count,1)
+    git.assert_called_with(['git','merge-base','--is-ancestor',source,candidate],check=True)
+
 class PublishedUpgradeIdentity(unittest.TestCase):
  def test_download_timeout_retries_but_invalid_installers_still_fail(self):
   import io, verify_published_upgrade as upgrade
@@ -119,7 +134,7 @@ class PublishedUpgradeIdentity(unittest.TestCase):
  def test_failed_old_install_acceptance_stops_before_candidate_install(self):
   import io, types, verify_published_upgrade as upgrade
   with tempfile.TemporaryDirectory() as folder:
-   root=pathlib.Path(folder);candidate=root/'Mindex-1.0.10-win-x64.exe';candidate.write_bytes(b'candidate')
+   root=pathlib.Path(folder);candidate=root/'Mindex-1.0.0-win-x64.exe';candidate.write_bytes(b'candidate')
    payload=b'published fixture';row={'file':'Mindex-1.0.0-win-x64.exe','id':1,'bytes':len(payload),'sha256':hashlib.sha256(payload).hexdigest()}
    receipt={'version':'1.0.0','channel':'internal','sourceCommit':upgrade.SOURCES['1.0.0'],'assets':[row]}
    calls=[]
@@ -136,7 +151,7 @@ class PublishedUpgradeIdentity(unittest.TestCase):
     return io.BytesIO(payload)
    manifest=root/'manifest.json'
    manifest.write_text(json.dumps({'1.0.0':receipt}))
-   with patch.dict(os.environ,{'GITHUB_ACTIONS':'true','RUNNER_TEMP':folder,'MINDEX_QA_GITHUB_TOKEN':'fixture'}),patch.object(upgrade,'PUBLISHED_FIXTURES',manifest),patch.object(upgrade,'PUBLISHED_SOURCES',{'1.0.0':upgrade.SOURCES['1.0.0']}),patch.object(upgrade.sys,'platform','win32'),patch.object(upgrade.tempfile,'gettempdir',return_value=folder),patch.object(upgrade.sys,'argv',['verify',str(candidate),'win-x64','b'*40,'1.0.10']),patch.object(upgrade.urllib.request,'urlopen',read),patch.object(upgrade.shutil,'disk_usage',return_value=types.SimpleNamespace(free=100*1024**3)),patch.object(upgrade.subprocess,'run',run):
+   with patch.dict(os.environ,{'GITHUB_ACTIONS':'true','RUNNER_TEMP':folder,'MINDEX_QA_GITHUB_TOKEN':'fixture'}),patch.object(upgrade,'PUBLISHED_FIXTURES',manifest),patch.object(upgrade,'PUBLISHED_SOURCES',{'1.0.0':upgrade.SOURCES['1.0.0']}),patch.object(upgrade.sys,'platform','win32'),patch.object(upgrade.tempfile,'gettempdir',return_value=folder),patch.object(upgrade.sys,'argv',['verify',str(candidate),'win-x64','b'*40,'1.0.0']),patch.object(upgrade.urllib.request,'urlopen',read),patch.object(upgrade.shutil,'disk_usage',return_value=types.SimpleNamespace(free=100*1024**3)),patch.object(upgrade.subprocess,'run',run):
     with self.assertRaisesRegex(RuntimeError,'synthetic seed failure'):upgrade.main()
    self.assertEqual(len(calls),2)
    self.assertFalse(any(str(candidate) in args for args in calls))

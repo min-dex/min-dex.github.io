@@ -3,6 +3,32 @@ import hashlib, json, os, pathlib, subprocess, time
 
 def gh(*args):
     return subprocess.check_output(['gh', *args], text=True)
+# These files are outside the installed app and may change while its public
+# version and immutable installers remain the same.
+RELEASE_MAINTENANCE_FILES = frozenset({
+    'docs/cloud-development.md',
+    'scripts/publish-internal.py',
+    'tests/fixtures/published-desktop-upgrades.json',
+    'tests/test_internal_publication.py',
+    'tests/verify_published_upgrade.py',
+})
+
+def preserve_existing_release(tag, sha):
+    release = json.loads(gh(
+        'release', 'view', tag, '--json', 'tagName,targetCommitish,isDraft,isPrerelease'))
+    source = release['targetCommitish']
+    if (release['tagName'] != tag or release['isDraft'] or release['isPrerelease']
+            or len(source) != 40 or any(char not in '0123456789abcdef' for char in source)):
+        raise RuntimeError('Existing release has an unexpected identity')
+    subprocess.run(['git', 'fetch', '--no-tags', 'origin', source], check=True)
+    subprocess.run(['git', 'merge-base', '--is-ancestor', source, sha], check=True)
+    changed = set(subprocess.check_output(
+        ['git', 'diff', '--name-only', '--no-renames', '-z', source, sha],
+        text=True).split('\0')) - {''}
+    if changed - RELEASE_MAINTENANCE_FILES:
+        raise RuntimeError('Version already exists; application changes require a new version')
+    print('Preserved immutable release', tag, source, flush=True)
+
 def main():
     root=pathlib.Path('.')
     policy=json.loads((root/'internal-release.json').read_text(encoding='utf-8'))
@@ -19,6 +45,11 @@ def main():
         time.sleep(30)
     else: raise RuntimeError('Same-SHA web/Pages gate not complete')
     assert json.loads(gh('api',f'repos/{repo}/git/ref/heads/main'))['object']['sha']==sha
+    tag='church-v'+version
+    existing=subprocess.run(['gh','release','view',tag],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    if existing.returncode==0:
+        preserve_existing_release(tag, sha)
+        return
     files=[root/'release-artifacts'/f'Mindex-{version}-{target}' for target in ['mac-arm64.dmg','mac-x64.dmg','win-x64.exe']]
     records=[]
     for file in files:
@@ -33,10 +64,6 @@ def main():
     sums.write_text(''.join(f"{x['sha256']}  {x['file']}\n" for x in records),encoding='utf-8')
     notes=root/'release-artifacts'/'release-notes.md'
     notes.write_text(f'Mindex {version} 교회 내부용\n\n교회 내부용 설치본입니다. Mac 앱은 로컬 서명으로 무결성을 확인하며 Apple 공증은 받지 않았습니다. 첫 실행 시 macOS에서 이 앱을 허용해야 할 수 있습니다. Windows 설치본은 미서명입니다.\n\nMac과 Windows 모두 오른쪽 상단의 업데이트 버튼에서 설치 파일을 다운로드·검증하고 설치 화면을 열 수 있습니다. 이전 버전에서 이 버전으로 올릴 때는 기존 업데이트 메뉴 또는 버튼에서 설치 파일을 받아 주세요. 설치 전 편집 내용을 저장하고 송출·앱을 종료해 주세요. Mac에서는 앱을 교체하고 Windows에서는 설치 화면의 안내를 따라 주세요.\n\n방송실 장비 검증은 보류되어 있으며 실제 유튜브 방송으로 검증한 배포가 아닙니다.\n\n소스: '+sha+'\n',encoding='utf-8')
-    tag='church-v'+version
-    # Immutable version: an existing tag/release requires human reconciliation.
-    existing=subprocess.run(['gh','release','view',tag],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-    if existing.returncode==0: raise RuntimeError('Version already exists; do not replace installers')
     gh('release','create',tag,'--target',sha,'--title',f'Mindex {version} · 교회 내부용','--notes-file',str(notes),'--draft')
     gh('release','upload',tag,*map(str,files),str(receipt),str(sums))
     # Drafts have no public tag endpoint yet. Resolve their release ID first.

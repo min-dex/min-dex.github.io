@@ -262,6 +262,22 @@ CI policy changes themselves select the full gate. Verify mapping/partitions,
 failure propagation and reuse locally, then every GitHub shard. A subsequent
 CSS-only source-comment change verifies the real scoped path without changing UI.
 
+## Published installer retention
+
+Desktop CI downloads the retained published Mindex installer for each of Mac
+Apple Silicon, Mac Intel, and Windows. Verify its immutable asset ID, size and
+SHA-256 using the release receipt. Seed a disposable profile, install the
+candidate over it, and check preservation after reopening. The synthetic legacy
+upgrade checks remain part of the desktop gate.
+
+The retained published baseline is 1.2.10. Update
+`tests/fixtures/published-desktop-upgrades.json` and the required baseline in
+`tests/verify_published_upgrade.py` before retiring a baseline release. Wait
+for the full desktop gate on main and for earlier runs that use the old
+assets to finish. Keep release tags and source commits as historical evidence.
+A CI-only maintenance commit must leave existing installers unchanged. An
+application change still requires a new version and full release checks.
+
 ## Local release queue ·2026-10-23
 
 Concurrent final branch gates waste work when another task advances main before

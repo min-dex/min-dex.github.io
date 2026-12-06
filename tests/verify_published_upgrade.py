@@ -30,9 +30,10 @@ SOURCES = {'1.0.0': 'c61f6a84e82d0ec81d102ca4e4947536eae853aa',
            '1.0.17': '9b88805a8af6cbe9ce26cbb0d7a63a8db0b8ea8c',
            '1.2.4': '7d5b13ed78ea104ab142a20c9ef7ecf4ce0d813c',
            '1.2.7': '1287996fdb847e9b83281cb86bd4b54cd0cbd376',
-           '1.2.8': 'bc63ce003ae135bfeccc7c2f8f23117fcffd28d7'}
-# Prior public releases were retired by the owner; retain immutable identities.
-PUBLISHED_SOURCES = {v: SOURCES[v] for v in ('1.0.9', '1.0.13', '1.0.14', '1.0.16', '1.0.17', '1.2.4', '1.2.7', '1.2.8')}
+           '1.2.8': 'bc63ce003ae135bfeccc7c2f8f23117fcffd28d7',
+           '1.2.10': 'c2e99056d3954ff91cdb3135f1a44a63e6b0191e'}
+# Retired release identities stay in SOURCES for historical receipts.
+PUBLISHED_SOURCES = {'1.2.10': SOURCES['1.2.10']}
 
 
 def asset_record(receipt, version, target):
@@ -129,7 +130,8 @@ def main():
     token = os.environ.pop('MINDEX_QA_GITHUB_TOKEN', '')
     candidate, target, sha, version = sys.argv[1:]
     candidate = Path(candidate).resolve()
-    assert candidate.is_file() and version not in SOURCES
+    if not candidate.is_file():
+        raise ValueError('Candidate installer missing')
     receipt_dir = Path(os.environ['RUNNER_TEMP']) / ('published-upgrade-' + target)
     receipt_dir.mkdir(exist_ok=True)
     temp_root = upgrade_temp_root()
@@ -138,6 +140,9 @@ def main():
     if published.keys() != PUBLISHED_SOURCES.keys():
         raise ValueError('Published upgrade fixture versions differ from the required matrix')
     for previous in PUBLISHED_SOURCES:
+        # CI-only maintenance can reinstall a different build of the same version.
+        if tuple(map(int, version.split('.'))) < tuple(map(int, previous.split('.'))):
+            raise ValueError('Candidate is older than the published upgrade fixture')
         free = shutil.disk_usage(temp_root).free
         print(f'Published upgrade {previous}: free {free / 1024**3:.2f} GiB; required 26 GiB', flush=True)
         if free < 26 * 1024**3:
