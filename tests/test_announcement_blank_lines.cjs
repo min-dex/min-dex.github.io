@@ -2,14 +2,15 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
-const source = fs.readFileSync(path.join(__dirname, '../mindex.presenter.js'), 'utf8');
+// Announcement rendering moved to its own Presenter module on 2026-12-06.
+const source = ['../mindex.presenter.js','../mindex.presenter-announcement.js'].map(file => fs.readFileSync(path.join(__dirname, file), 'utf8')).join('\n');
 const context = {presenterCircledNumber: n => ['①','②','③'][n],
   presenterLiturgicalBodyLines: () => [], presenterLineCharEstimate: s => s.length,
   escapeAttr: String, escapeHtml: String, escapePresenterSlideLine: String};
 context.window={};
 vm.createContext(context);
 vm.runInContext(fs.readFileSync(path.join(__dirname, '../mindex.inline-text.js'),'utf8'),context);
-for (const name of ['presenterAnnouncementItems','presenterAnnouncementBodyText','presenterAnnouncementRegions','renderPresenterAnnouncementItems','renderPresenterLiturgicalBodySlide']) {
+for (const name of ['presenterAnnouncementItems','presenterAnnouncementBodyText','presenterAnnouncementRegions','renderPresenterAnnouncementItems','renderPresenterLiturgicalBodySlide','serializePresenterAnnouncementItems']) {
   const start = source.indexOf(`function ${name}(`);
   assert.ok(start >= 0);
   vm.runInContext(source.slice(start, source.indexOf('\n}\n', start) + 2), context);

@@ -31,6 +31,8 @@ assert.equal(item.song_id, 'saved-song', 'Manual mode retains the song while cle
 assert.equal(item.version_id, null);
 const presenter = vm.createContext({document: {}});
 vm.runInContext(fs.readFileSync('mindex.presenter.js', 'utf8'), presenter);
+// Order-label display moved to the Presenter UI owner on 2026-11-22.
+for (const name of ['presenterOrderDisplayLabel']) vm.runInContext(require('./helpers/runtime-source.cjs').extractFunction(fs.readFileSync('mindex.presenter-ui.js', 'utf8'), name), presenter);
 for (const [input, expected] of [['찬양 6–7','찬양'],['찬양 3-5','찬양'],['찬양 1 ~ 2','찬양'],['기도 3·4','기도'],['찬양 51–52','찬양'],['요한복음 6:11','요한복음 6:11']]) assert.equal(presenter.presenterOrderDisplayLabel(input), expected);
 console.log('PASS saved praise links survive catalog hydration; medley ranges use circled labels');
 

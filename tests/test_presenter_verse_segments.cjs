@@ -4,8 +4,6 @@ const vm = require('node:vm');
 const source = fs.readFileSync('mindex.presenter.js', 'utf8');
 const c = vm.createContext({
   document: {},
-  PRESENTER_ELEMENT_TYPES: { PRAISE: 'praise' },
-  PRESENTER_SLIDE_LAYOUTS: { LOWER_BAR_TEXT: 'lower-bar-text' },
 });
 vm.runInContext(source, c);
 Object.assign(c, {
@@ -16,7 +14,9 @@ Object.assign(c, {
   escapeAttr: text => text,
   escapePresenterSlideLine: text => text,
 });
-const slide = { elementType: 'praise', layout: 'lower-bar-text', type: 'lyrics', lines: ['가사 첫 줄', '다음 줄'] };
+// Use the module's own layout constant; a script-level const shadows fixture globals.
+const LOWER_BAR_TEXT = vm.runInContext('PRESENTER_SLIDE_LAYOUTS.LOWER_BAR_TEXT', c);
+const slide = { elementType: 'praise', layout: LOWER_BAR_TEXT, type: 'lyrics', lines: ['가사 첫 줄', '다음 줄'] };
 for (const [marker, expected] of [['V1','1'],['V1A','1'],['V1B','1'],['v2a','2'],['Verse 12 B','12'],['2절','2'],['C1A',''],['PC1A',''],['Coda A',''],['V1AB','']]) {
   const current = { ...slide, marker };
   assert.equal(c.presenterLyricVerseNumber(current), expected, marker);

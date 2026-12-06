@@ -418,3 +418,16 @@ source tags remain. Future upgrade verification uses published 1.0.9
 (d2890379) and its pinned asset IDs, bytes and SHA-256. Do not depend on
 retired 1.0.8 download URLs or remove historical acceptance receipts. This
 fixture update prepares the next candidate; it does not republish immutable 1.0.9.
+
+## Drifted unregistered tests ·2026-12-06
+
+Tests outside `cloud/check.py` silently rotted after helper extractions and
+module splits. 50 offline Node tests (14 repaired, 36 already passing) are now
+in `NODE_TESTS`. Repairs only follow moved ownership: real helpers are loaded
+with `extractFunction()` from `tests/helpers/runtime-source.cjs`, fixtures gain
+fields the current code reads, and no behavior assertion was weakened. One
+count grew for a compliant new path (server background uploads, UUID paths).
+Still unregistered: browser fixtures needing Node Playwright/Chrome/pdf-lib
+(`test_bulletin_{children,workbench,weekly}.cjs`), pglite SQL tests that only
+SKIP locally, live/production scripts and ~230 browser smokes. Never glob-run
+those; live scripts can mutate production data.

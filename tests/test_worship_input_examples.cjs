@@ -18,6 +18,8 @@ vm.runInContext(fs.readFileSync(path.join(root,'mindex.worship-input.js'),'utf8'
 const app = fs.readFileSync(path.join(root,'app.js'),'utf8');
 const start = app.indexOf('function presenterPreparationPlaceholderLinesForItem(');
 vm.runInContext(app.slice(start,app.indexOf('\n}\n',start)+2),context);
+// Real app.js helpers this path depends on after later extractions.
+for (const name of ['serviceBenedictionUsesLordsPrayer','servicePraiseUsesDirectLyrics']) vm.runInContext(require('./helpers/runtime-source.cjs').extractFunction(app, name), context);
 const fixtures = [
   ['찬양 1','lyrics_db'], ['찬양 2','lyrics_db'], ['특송','manual_praise'],
   ['봉헌특송','lyrics_db'], ['성경봉독','scripture'], ['봉헌찬송','score_db'],

@@ -4,6 +4,8 @@ const vm = require("node:vm");
 const path = require("node:path");
 const context = vm.createContext({document: {}});
 vm.runInContext(fs.readFileSync(path.join(__dirname, "../mindex.presenter.js"), "utf8"), context);
+// Order-label display moved to the Presenter UI owner on 2026-11-22.
+for (const name of ["presenterOrderDisplayLabel"]) vm.runInContext(require("./helpers/runtime-source.cjs").extractFunction(fs.readFileSync(path.join(__dirname, "../mindex.presenter-ui.js"), "utf8"), name), context);
 const format = context.presenterOrderDisplayLabel;
 for (const [input, output] of [
   ["찬양 1", "찬양"], ["찬양2", "찬양"],

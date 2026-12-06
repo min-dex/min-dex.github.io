@@ -1,4 +1,4 @@
-const { readRuntimeSource } = require('./helpers/runtime-source.cjs');
+const { readRuntimeSource, extractFunction } = require('./helpers/runtime-source.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -13,7 +13,7 @@ const songs = {
 };
 let nextLocalId = 0;
 const context = {
-  state: {services:[service], serviceItems:{fixture:[]}, dirty:{},
+  state: {services:[service], serviceItems:{fixture:[]}, dirty:{}, worshipElements:[],
     presenterPreparationApplyingServiceIds:new Set(), presenterPreparationDrafts:{fixture:'draft'}},
   compactSearchValue: value => String(value || '').replace(/\s+/g, ''),
   presenterPreparationDraftForService: () => draft,
@@ -61,8 +61,13 @@ context.materializeSecondaryConnectedPraiseItem = (_service, items, primaryItem,
 // exercises applyPresenterPreparationInput's segment-splitting logic, not song search.
 context.resolvePresenterPreparationSong = (value) => songs[String(value || '').trim()] || null;
 context.createBlankPraiseSongForServiceInput = async () => null;
+// The real resolver falls back to full-catalog fuzzy search; keep this fixture to its exact map.
+context.findServicePraiseSong = () => null;
+context.findConfidentServicePraiseSong = () => null;
 const app = readRuntimeSource('app.js');
 vm.runInContext(app.match(/^function servicePraiseUsesDirectLyrics.*$/m)[0], context);
+// mindex.worship-input.js calls these app.js title helpers (since 2026-09-03).
+for (const name of ['stripServicePraiseTrailingMusicKey','stripServiceSongInputPrefix','stripHymnNo','splitHymnNo']) vm.runInContext(extractFunction(app, name), context);
 const start = app.indexOf('async function applyPresenterPreparationInput(');
 assert.ok(start >= 0);
 vm.runInContext(app.slice(start,app.indexOf('\n}\n',start)+2),context);

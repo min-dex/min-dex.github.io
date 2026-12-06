@@ -21,6 +21,8 @@ const context = vm.createContext({
 vm.runInContext(fs.readFileSync(path.join(__dirname, '../mindex.worship-input.js'), 'utf8'), context);
 const start = app.indexOf('function presenterPreparationDefaultDraftForService(');
 vm.runInContext(app.slice(start, app.indexOf('\nfunction ', start + 1)), context);
+// Real app.js helpers this path depends on after later extractions.
+for (const name of ['servicePraiseUsesDirectLyrics']) vm.runInContext(require('./helpers/runtime-source.cjs').extractFunction(app, name), context);
 const draft = () => context.presenterPreparationDefaultDraftForService({ id: 'fixture' });
 const before = JSON.stringify(item);
 assert.equal(draft(), '특송: ');

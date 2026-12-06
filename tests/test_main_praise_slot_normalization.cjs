@@ -15,6 +15,8 @@ const context = {
 };
 vm.createContext(context);
 vm.runInContext(source.slice(start, end), context);
+const { extractFunction } = require('./helpers/runtime-source.cjs');
+for (const name of ['templateProjectionSectionKey','PUBLIC_TEMPLATE_SECTION_KEY_ALIASES']) vm.runInContext(extractFunction(fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8'), name), context);
 const group = { groupId: 'medley', role: 'primary', primaryItemId: 'a', itemIds: ['a', 'b'], title: '곡 A + 곡 B' };
 const items = [
   { id: 'a', label: '찬양 4', song_id: 'a', memo: JSON.stringify({ connectedPraise: group }), _worshipSectionKey: 'praise', _worshipSlotKey: 'praise.song.4' },

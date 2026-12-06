@@ -9,7 +9,7 @@ let draft = '';
 let writes = 0;
 const toasts = [];
 const context = {
-  state: {services:[service], serviceItems:{fixture:[]}, dirty:{},
+  state: {services:[service], serviceItems:{fixture:[]}, dirty:{}, worshipElements:[],
     presenterPreparationApplyingServiceIds:new Set(), presenterPreparationDrafts:{fixture:'draft'}},
   compactSearchValue: value => String(value || '').replace(/\s+/g, ''),
   presenterPreparationDraftForService: () => draft,
@@ -49,6 +49,8 @@ vm.runInContext(app.match(/^function servicePraiseUsesDirectLyrics.*$/m)[0], con
 const start = app.indexOf('async function applyPresenterPreparationInput(');
 assert.ok(start >= 0);
 vm.runInContext(app.slice(start,app.indexOf('\n}\n',start)+2),context);
+// Real app.js helpers used by mindex.worship-input.js after later extractions.
+for (const name of []) vm.runInContext(require('./helpers/runtime-source.cjs').extractFunction(app, name), context);
 (async () => {
   for (const invalid of ['찬양1 새 곡\n성경봉독 잘못된 주소', '찬양1 새 곡\n없는항목: 내용', '찬양1 새 곡\n인용구절 오류']) {
     draft = invalid;
