@@ -26,9 +26,13 @@ jobs:
         with:
           script: |
             const minimumBytes = 100 * 1024 * 1024;
-            // A completed workflow has no remaining downstream artifact consumer.
-            // Keep a short grace period for API/eventual-consistency delays only.
-            const cutoff = Date.now() - 10 * 60 * 1000;
+            // A successful workflow has no remaining downstream artifact consumer;
+            // keep a short grace period for API/eventual-consistency delays only.
+            // An unsuccessful run may still be retried with "Re-run failed jobs",
+            // which downloads these artifacts, so keep them for a day (beyond
+            // the 1-day upload retention most of them already expire under).
+            const successCutoff = Date.now() - 10 * 60 * 1000;
+            const failureCutoff = Date.now() - 24 * 60 * 60 * 1000;
             const disposable = /^(?:mindex-(?:mac|win)-(?:test|internal|signed)|github-pages)$/;
             const artifacts = await github.paginate(
               github.rest.actions.listArtifactsForRepo,
@@ -40,7 +44,7 @@ jobs:
             for (const artifact of artifacts) {
               if (!disposable.test(artifact.name)
                   || artifact.size_in_bytes < minimumBytes
-                  || Date.parse(artifact.updated_at) > cutoff
+                  || Date.parse(artifact.updated_at) > successCutoff
                   || artifact.expired) continue;
               const runId = artifact.workflow_run?.id;
               if (!runId || Number(runId) === Number(context.runId)) continue;
@@ -50,9 +54,12 @@ jobs:
                   repo: context.repo.repo,
                   run_id: runId,
                 });
-                runStatus.set(runId, run.status);
+                runStatus.set(runId, run);
               }
-              if (runStatus.get(runId) !== 'completed') continue;
+              const run = runStatus.get(runId);
+              if (run.status !== 'completed') continue;
+              if (run.conclusion !== 'success'
+                  && Date.parse(artifact.updated_at) > failureCutoff) continue;
               await github.rest.actions.deleteArtifact({
                 owner: context.repo.owner,
                 repo: context.repo.repo,

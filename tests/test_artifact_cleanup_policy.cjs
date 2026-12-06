@@ -10,11 +10,11 @@ const policy=new AsyncFunction('github','context','core',script);
 const size=100*1024*1024;
 const old=new Date(Date.now()-60*60*1000).toISOString();
 const row=(id,changes={})=>({id,name:'mindex-mac-internal',size_in_bytes:size,updated_at:old,expired:false,workflow_run:{id:101},...changes});
-function fixture(artifacts,{statuses={},readError=false,deleteError=false}={}){
+function fixture(artifacts,{statuses={},conclusions={},readError=false,deleteError=false}={}){
  const calls={reads:[],deletes:[],notices:[]};
  const actions={listArtifactsForRepo(){},async getWorkflowRun({run_id}){
   calls.reads.push(run_id);if(readError)throw Error('status read failed');
-  return {data:{status:statuses[run_id]||'completed'}};
+  return {data:{status:statuses[run_id]||'completed',conclusion:run_id in conclusions?conclusions[run_id]:'success'}};
  },async deleteArtifact({artifact_id}){
   calls.deletes.push(artifact_id);if(deleteError)throw Error('delete failed');
  }};
@@ -38,6 +38,16 @@ test('cleanup deletes only old large completed build duplicates; retains active 
  assert.deepEqual(f.calls.deletes,[1,2]);
  assert.deepEqual(f.calls.reads,[101,202,303]);
  assert.match(f.calls.notices[0],/Deleted 2 completed large artifacts/);
+});
+test('unsuccessful runs keep build duplicates for a day so failed jobs can be re-run',async()=>{
+ const day=new Date(Date.now()-25*60*60*1000).toISOString();
+ const f=fixture([
+  row(1,{workflow_run:{id:404}}),row(2,{workflow_run:{id:505}}),
+  row(3,{workflow_run:{id:404},updated_at:day}),row(4,{workflow_run:{id:606}}),
+ ],{conclusions:{404:'failure',505:'cancelled',606:null}});
+ await f.execute();
+ assert.deepEqual(f.calls.deletes,[3]);
+ assert.match(f.calls.notices[0],/Deleted 1 completed large artifacts/);
 });
 test('unknown run status and deletion failures stop cleanup rather than reporting success',async()=>{
  const unknown=fixture([row(1)],{readError:true});

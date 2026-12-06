@@ -111,9 +111,11 @@ python3 cloud/release_queue.py report --release "$MINDEX_RELEASE_ID"
 
 큰 설치 시험본·내부 설치본·서명 설치본·Pages CI artifact는 공개 Release의
 설치 파일과 별개인 복제본이다. 이 큰 복제본의 보관 기간은 1일이며, 일일 정리는
-명시된 이름의 100MiB 이상 artifact 중 workflow가 완료되고 갱신 후 10분이 지난
-것만 삭제한다. 실행 중·대기 중인 workflow와 작은 timing/upgrade 영수증은
-보존한다. 상태 조회나 삭제가 실패하면 정리를 실패로 종료한다. GitHub Release
+명시된 이름의 100MiB 이상 artifact 중 workflow가 성공으로 완료되고 갱신 후
+10분이 지난 것만 삭제한다. 실패·취소된 workflow의 artifact는 "Re-run failed
+jobs"가 다시 내려받을 수 있도록 갱신 후 24시간 동안 보존한다(1일 보관 기간을
+넘기면 GitHub이 만료시키므로 그 뒤에는 전체 재실행이 필요하다). 실행 중·대기 중인
+workflow와 작은 timing/upgrade 영수증은 보존한다. 상태 조회나 삭제가 실패하면 정리를 실패로 종료한다. GitHub Release
 파일·소스·실행 기록 자체는 이 정리 대상이 아니다. 해당 정책은 합성 자료로
 실제 workflow 스크립트를 실행하는 `test_artifact_cleanup_policy.cjs`로 검증한다.
 
