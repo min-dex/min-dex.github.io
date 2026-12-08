@@ -1,6 +1,6 @@
 {
   "generator": "terser@5.44.0",
-  "version": "20261206-worship-controller-1211",
+  "version": "20261208-sunday-services-1212",
   "options": {
     "compress": false,
     "mangle": {
@@ -14,10 +14,10 @@
       "comments": "@license|@preserve|^!"
     }
   },
-  "source_sha256": "a6e63426e123cc54c826678ea414cbd79ea56c7a416459d4ceb5f61631fbb644",
-  "runtime_sha256": "7a210b3163760860204b5308df647c3b7de86fd0b881476153c76a8b0d8aac25",
-  "source_bytes": 1356260,
-  "runtime_bytes": 967725,
-  "source_gzip": 311560,
-  "runtime_gzip": 244138
+  "source_sha256": "7671048b531f0794bb5e2e720d8c7c9717e225b55d21308cab313025e1a7ba3b",
+  "runtime_sha256": "7b5e752244a2147135ee995cc570b1ee9a4ca11b66ae5bb23fb269c0cddbe065",
+  "source_bytes": 1356857,
+  "runtime_bytes": 967918,
+  "source_gzip": 311794,
+  "runtime_gzip": 244190
 }
