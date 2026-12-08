@@ -3,6 +3,11 @@ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/st
 const c={console,document:{addEventListener(){}},localStorage:{getItem(){return null}},setTimeout,clearTimeout,URL,URLSearchParams,crypto:require('node:crypto').webcrypto};c.window=c;c.__mindexRuntimeStarted=true;c.location={search:'',hash:'',pathname:'/'};vm.createContext(c);
 for(const f of ['mindex.constants.js','mindex.inline-text.js','mindex.worship-model.js','mindex.worship-persistence.js','mindex.presenter.js','mindex.worship-input.js','mindex.worship-source.js','mindex.setlist-links.js','mindex.bulletin.js','app.js'])vm.runInContext(readRuntimeSource(f),c,{filename:f});
 c.assert=assert;
+// The fixture DB enforces the production element_type check from the schema.
+const schema=fs.readFileSync(require('node:path').join(__dirname,'../scripts/worship-schema.sql'),'utf8');
+const typeCheck=schema.split('create table if not exists public.mindex_worship_elements')[1].match(/element_type in \(([^)]*)\)/)[1];
+c.DB_ELEMENT_TYPES=new Set(Array.from(typeCheck.matchAll(/'([a-z_]+)'/g),m=>m[1]));
+assert.ok(c.DB_ELEMENT_TYPES.has('plain_text')&&!c.DB_ELEMENT_TYPES.has('title'));
 (async()=>{try{await vm.runInContext(`(async()=>{
  state.calendarLoaded=true;state.calendarData=[{date:'2026-09-13',nursery_prayer:'유치부 담당',children_prayer:'어린이 담당',youth_prayer:'청소년 담당',young_adult_prayer:'청년 담당',youth_offering_prayer:'봉헌 담당'}];
  const stored={mindex_worship_services:[],mindex_worship_sections:[],mindex_worship_elements:[]};let fail=false;let writes=0;
@@ -12,6 +17,7 @@ c.assert=assert;
    async create({service,rows}) {
      writes++;
      for(const element of rows.elements)assert.notEqual(element.input_mode,null,'Required DB column rejects explicit null');
+     for(const element of rows.elements)if(!DB_ELEMENT_TYPES.has(element.element_type))throw new Error('violates check constraint mindex_worship_elements_element_type_check: '+element.element_type);
      if(fail)throw new Error('fixture write failure');
      const aggregate=JSON.parse(JSON.stringify({service,sections:rows.sections,elements:rows.elements}));
      stored.mindex_worship_services.push(aggregate.service);
@@ -84,6 +90,28 @@ c.assert=assert;
  ensureWorshipServiceRowsLoadedForPersistence=oldEnsure;state.services=savedServices;
  const oldLoad=loadCalendarData;loadCalendarData=async()=>{};state.calendarLoaded=false;const beforeWrites=writes;await assert.rejects(insertWorshipServicesWithCalendarAssignees([autoWorshipServicePayload({typeId:'youth',date:'2026-09-13'})]),/교회력/);assert.equal(writes,beforeWrites,'Calendar failure must precede writes');loadCalendarData=oldLoad;
  fail=false;state.calendarLoaded=true;
+ // 2026-12-13: children placeholders (결단기도, 반별 모임) are template "title"
+ // steps. Creation must store the DB type the save path writes, so a normal
+ // Sunday creates every department and the afternoon service.
+ const sundayRows=await calendarAssigneeRowsForNewService({id:'child-1213',type_id:'children',date:'2026-12-13'});
+ assert.ok(sundayRows.elements.some(e=>e.element_type==='title'),'Fixture covers template title placeholders');
+ assert.ok(worshipCreationRowsForDb(sundayRows).elements.every(e=>DB_ELEMENT_TYPES.has(e.element_type)));
+ const sunday=['children','youth','young-adult','sunday-afternoon'].map(type=>autoWorshipServicePayload({typeId:type,date:'2026-12-13'}));
+ const sundayCreated=await insertWorshipServicesWithCalendarAssignees(sunday);
+ assert.deepEqual(Array.from(sundayCreated,s=>s.service_type_id||s.type_id).map(worshipAppServiceTypeId),['children','youth','young-adult','sunday-afternoon']);
+ // A retry reuses frozen rows from an earlier failed attempt; they are mapped too.
+ const frozen={id:'frozen-row',sectionId:'frozen-section',patch:{sort_order:1,element_type:'title',input_mode:'text',config:{},source_ref:{label:'반별 모임'}}};
+ const realAtomic=worshipAtomicClient;let retryRows=null;
+ worshipAtomicClient=async()=>{const base=await realAtomic();return {...base,pending:()=>({operation:'create',request:{sections:[{id:'frozen-section',patch:{sort_order:1,section_key:'fellowship'}}],elements:[frozen],document:{sourceText:'fixture'}}}),async create(input){retryRows=input.rows;return base.create(input);}};};
+ await insertWorshipServicesWithCalendarAssignees([autoWorshipServicePayload({typeId:'children',date:'2026-12-20'})]);
+ assert.equal(retryRows.elements[0].element_type,'plain_text');
+ // One failing service must not stop the independent services after it.
+ let rejectType='children';
+ worshipAtomicClient=async()=>{const base=await realAtomic();return {...base,async create(input){if(worshipAppServiceTypeId(input.service.service_type_id)===rejectType)throw new Error('fixture children failure');return base.create(input);}};};
+ const beforeIsolated=stored.mindex_worship_services.length;
+ await assert.rejects(insertWorshipServicesWithCalendarAssignees(['sunday-main','children','youth','sunday-afternoon'].map(type=>autoWorshipServicePayload({typeId:type,date:'2026-12-27'}))),/fixture children failure/);
+ assert.deepEqual(stored.mindex_worship_services.slice(beforeIsolated).map(s=>worshipAppServiceTypeId(s.service_type_id)),['sunday-main','youth','sunday-afternoon']);
+ worshipAtomicClient=realAtomic;
  const wed=await insertWorshipServicesWithCalendarAssignees([{id:'wed-leader',service_type_id:'wed',service_date:'2026-08-12',worship_leader:'unused',praise_leader:''}]);
  assert.equal(wed[0].worship_leader,'');assert.equal(wed[0].praise_leader,'');
  assert.equal(serviceWorshipLeaderLabel({worshipLeader:'unused'}),'');

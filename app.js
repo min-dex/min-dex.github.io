@@ -13880,6 +13880,14 @@ async function calendarAssigneeRowsForNewService(service) {
   return { sections: scaffold.sections.filter((section) => sectionIds.has(section.id)), elements };
 }
 
+// Template steps keep app element types such as "title"; the DB stores the same
+// types the normal save path writes. Frozen retry rows from an earlier failed
+// attempt pass through the same mapping so they cannot fail forever.
+function worshipCreationRowsForDb(rows) {
+  return { ...rows, elements: rows.elements.map(element => ({ ...element,
+    element_type: worshipDbElementTypeForSave(element.element_type) })) };
+}
+
 async function insertWorshipServicesWithCalendarAssignees(payloads = []) {
   if (!payloads.length) return [];
   await loadCalendarData({ silent: true });
@@ -13890,8 +13898,9 @@ async function insertWorshipServicesWithCalendarAssignees(payloads = []) {
   }));
   const atomic = await worshipAtomicClient();
   const created = [];
-  try {
-    for (const payload of payloads) {
+  let firstError = null;
+  for (const payload of payloads) {
+    try {
       const identity = [payload.service_type_id, payload.service_date, payload.service_date_end || null,
         payload.title || "", payload.service_alias || "", payload.source_ref?.created_from || ""];
       const row = { ...payload, id: await atomic.creationId(identity) };
@@ -13899,10 +13908,10 @@ async function insertWorshipServicesWithCalendarAssignees(payloads = []) {
       const pending = atomic.pending(row.id);
       // A scaffold allocates child UUIDs. Reuse the frozen children on retry,
       // not a newly generated scaffold or newly changed calendar assignments.
-      const rows = pending?.operation === "create" ? {
+      const rows = worshipCreationRowsForDb(pending?.operation === "create" ? {
         sections: pending.request.sections.map(section => ({ id: section.id, service_id: row.id, ...section.patch })),
         elements: pending.request.elements.map(element => ({ id: element.id, section_id: element.sectionId, ...element.patch })),
-      } : await calendarAssigneeRowsForNewService(service);
+      } : await calendarAssigneeRowsForNewService(service));
       const items = groupWorshipElements(rows.sections, rows.elements)[row.id] || [];
       const aggregate = await atomic.create({ service: row, rows,
         document: pending?.operation === "create" ? pending.request.document : buildServiceDocumentSnapshot(service, items) });
@@ -13913,16 +13922,18 @@ async function insertWorshipServicesWithCalendarAssignees(payloads = []) {
       state.loadedWorshipServiceIds.add(row.id);
       created.push(aggregate.service);
       await atomic.finishCreation(identity, row.id);
+    } catch (error) {
+      // Each service is its own transaction: one failed service must not stop
+      // the other independent services of the same automatic batch.
+      firstError ||= error;
     }
-    return created;
-  } catch (error) {
-    // Each service is its own transaction. Never delete an already-confirmed
-    // service because a later member of an automatic batch failed.
-    const ids = new Set(created.map(row => row.id));
-    state.services = sortServicesByDate([...state.services.filter(service => !ids.has(service.id)),
-      ...created.map(normalizeWorshipService)]);
-    throw error;
   }
+  if (!firstError) return created;
+  // Never delete an already-confirmed service because another member failed.
+  const ids = new Set(created.map(row => row.id));
+  state.services = sortServicesByDate([...state.services.filter(service => !ids.has(service.id)),
+    ...created.map(normalizeWorshipService)]);
+  throw firstError;
 }
 
 function defaultServicePrayerLeader(service = null) {

@@ -64,6 +64,15 @@ Deletion requires an explicit user action through the atomic delete path. The
 unused automatic-cleanup helper was retired; lifecycle fixtures now call the
 actual scheduler and verify existing services remain unchanged.
 
+Creation stores the same DB element types as the normal save path
+(`worshipDbElementTypeForSave`, e.g. template `title` → `plain_text`), including
+frozen retry rows. Each service is its own transaction: one failed service no
+longer stops the independent services after it in the same automatic batch,
+and the first error is still reported. (2026-12-08: the children placeholders
+`결단기도`/`반별 모임` violated `mindex_worship_elements_element_type_check`, so
+the 2026-12-13 run stopped after 3부 and skipped every department and the
+afternoon service.) The creation fixture enforces the schema's type check.
+
 ## Worship-owned audio bundle (2026-10-17)
 
 `audio_praise` is stored through the compatible DB input mode with its exact mode
