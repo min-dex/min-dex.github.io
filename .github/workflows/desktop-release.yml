@@ -372,7 +372,9 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
-          path: dist/internal/*-mac-x64.dmg
+          path: |
+            dist/internal/*-mac-x64.dmg
+            dist/internal/encoder-mac-x64.json
       - name: Build signed packages (no public release)
         if: ${{ inputs.publish_release }}
         shell: bash

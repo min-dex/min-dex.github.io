@@ -86,7 +86,9 @@ test('Intel restores x64-only artifacts into the paths its installers use',()=>{
  // A single-directory upload stores files at the artifact root, so each
  // download restores into the directory the upload came from.
  assert.match(build,/name: mindex-mac-x64-test\n(?:          .*\n)*?          path: dist\/test\/\*-test-mac-x64\.dmg\n/);
- assert.match(build,/name: mindex-mac-x64-internal\n(?:          .*\n)*?          path: dist\/internal\/\*-mac-x64\.dmg\n/);
+ assert.match(build,/name: mindex-mac-x64-internal\n(?:          .*\n)*?          path: \|\n            dist\/internal\/\*-mac-x64\.dmg\n            dist\/internal\/encoder-mac-x64\.json\n/);
+// Intel internal acceptance verifies the packaged encoder identity recorded at build time.
+assert.match(intel,/verify_candidate_package\.cjs "\$resources" mac-x64 internal/);
  assert.match(intel,/name: mindex-mac-x64-test\n          path: dist\/test\n/);
  assert.match(intel,/name: mindex-mac-x64-internal\n          path: dist\/internal\n/);
  assert.match(intel,/installer="dist\/test\/Mindex-Test-\$\{version\}-test-mac-x64\.dmg"/);
