@@ -43,12 +43,14 @@ try {
       (9,2,'{"name":"감사 미디어 아님","url":"javascript:error.mp4"}','{}'),
       (10,2,'{"name":"감사 일반순서.mp4","url":"/other-slot.mp4"}','{}'),
       (11,2,'{}','{"asset":{"title":"Ｆａｉｔｈ! Legacy.mp4","href":"./legacy.mp4"}}'),
-      (12,2,'{"name":"감사 이미지.mp4","url":"/image.mp4"}','{}');
+      (12,2,'{"name":"감사 이미지.mp4","url":"/image.mp4"}','{}'),
+      (14,2,'{"name":"감사 참고 화면.mp4","url":"/reference.mp4"}','{}');
     update mindex_worship_elements set content_state='{"state":"suppressed"}' where id=7;
     update mindex_worship_elements set hidden=true where id=8;
     update mindex_worship_elements set source_ref='{"label":"기타 자료"}' where id=10;
     update mindex_worship_elements set source_ref='{"label":"어린이부 봉헌영상"}' where id=11;
     update mindex_worship_elements set element_type='image' where id=12;
+    update mindex_worship_elements set source_ref='{"slotKey":"offering.media","label":"참고 화면"}' where id=14;
     insert into mindex_worship_elements (id, section_id, asset)
     select 100+n, 2, jsonb_build_object('name','합창 '||n||'.mp4','url','/choir-'||n||'.mp4')
     from generate_series(1, 1200) n;

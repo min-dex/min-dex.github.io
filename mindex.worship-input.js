@@ -102,7 +102,8 @@ function handleServiceManagementDetailClick(event) {
   if (offeringToggle) {
     void setServiceOfferingSpecial(offeringToggle.dataset.serviceId,
       offeringToggle.dataset.serviceItemId, offeringToggle.dataset.serviceOfferingToggle,
-      { draft: offeringToggle.dataset.serviceOfferingToggle === "video" });
+      { draft: offeringToggle.dataset.serviceOfferingToggle === "video",
+        preserveVideo: offeringToggle.dataset.serviceOfferingToggle !== "video" });
     return true;
   }
   const benedictionToggle = event.target.closest("[data-service-benediction-toggle]");
@@ -1876,7 +1877,11 @@ function serviceOfferingMode(item, memo) {
   const label = compactSearchValue(item?.label);
   if (["봉헌영상", "어린이부봉헌영상"].includes(label)
     || isOfferingVideoItem(item, memo || parseServiceItemMemo(item?.memo))) return "video";
-  return label === "봉헌특송" ? "special" : "hymn";
+  return offeringPraiseKind(item);
+}
+
+function offeringPraiseKind(item) {
+  return compactSearchValue(item?.label) === "봉헌특송" ? "special" : "hymn";
 }
 
 function serviceItemCanToggleOfferingSpecial(item = {}) {
@@ -1889,9 +1894,11 @@ const CHILDREN_OFFERING_VIDEO_NAME = "문들아 머리 들어라.mp4";
 const CHILDREN_OFFERING_VIDEO_TITLE = "문들아 머리 들어라";
 
 function isOfferingVideoItem(item, memo) {
+  const label = compactSearchValue(item?.label);
   return item?._worshipSectionKey === "offering" && serviceMemoElementType(memo) === "video"
+    && label !== "참고화면"
     && (["offering.media", "offering.video"].includes(item._worshipSlotKey)
-      || ["봉헌찬양", "봉헌영상", "어린이부봉헌영상"].includes(compactSearchValue(item.label || "")));
+      || ["봉헌찬양", "봉헌찬송", "봉헌특송", "봉헌영상", "어린이부봉헌영상"].includes(label));
 }
 
 function offeringVideoIntro(item, memo) {
@@ -1917,8 +1924,9 @@ function applyOfferingVideoBulletinTitles(rows, items) {
 
 function renderOfferingVideoTitle(item, index, memo, serviceId) {
   if (!isOfferingVideoItem(item, memo)) return "";
+  const label = ["봉헌찬양", "봉헌찬송", "봉헌특송"].includes(item.label) ? item.label : "봉헌찬양";
   return `<label class="svc-presenter-input-field svc-offering-video-title">
-      <span>봉헌찬양 곡명</span>
+      <span>${label} 곡명</span>
       <input class="svc-presenter-input-control" type="text" data-service-item-field="offering_video_title"
         data-service-item-index="${index}" data-service-id="${escapeAttr(serviceId)}"
         value="${escapeAttr(offeringVideoIntro(item, memo)?.title || "")}"
@@ -1926,23 +1934,64 @@ function renderOfferingVideoTitle(item, index, memo, serviceId) {
     </label>`;
 }
 
-function renderOfferingVideoPicker(item, service, selected) {
-  const serviceId = escapeAttr(service.id), itemId = escapeAttr(item.id);
-  const searchId = `offering-video-search-${itemId}`;
-  return `<details class="svc-offering-video-picker" ${MindexDisclosure.attrs(["offering-db-video", service.id, item.id])}>
-    <summary class="btn ghost" aria-controls="${searchId}"${selected ? ' data-selected="true"' : ""}>DB: 영상</summary>
-  </details>
-    <form id="${searchId}" class="svc-offering-video-search" data-offering-video-search data-service-id="${serviceId}" data-item-id="${itemId}">
+function renderOfferingVideoInput(item, index, model, linked) {
+  const serviceId = escapeAttr(model.service?.id || item.service_id), itemId = escapeAttr(item.id);
+  return `<div class="svc-presenter-input-field svc-presenter-input-field--song" role="group" aria-label="찬양 입력">
+    <span>찬양</span><div class="svc-edit-title-wrap svc-offering-video-input">
+    ${renderServicePraiseInputModeControl(item, index, model, "offering_video")}
+    <form class="svc-offering-video-search" data-offering-video-search data-service-id="${serviceId}" data-item-id="${itemId}">
       <input class="svc-presenter-input-control" type="search" name="query" aria-label="봉헌 영상 곡명 검색" placeholder="곡명 검색" />
       <p role="status" hidden></p>
       <div class="svc-song-picker" role="listbox" aria-label="봉헌 영상 검색 결과" hidden></div>
-      ${selected ? "" : `<button class="btn subtle" type="button" data-service-offering-toggle="video"
+      ${linked ? "" : `<button class="btn subtle" type="button" data-service-offering-toggle="video"
         data-service-id="${serviceId}" data-service-item-id="${itemId}">직접 영상 연결</button>`}
-    </form>`;
+    </form></div></div>`;
 }
 
+const offeringVideoDrafts = new WeakMap();
 const offeringVideoSearches = new WeakMap();
 let offeringVideoLookup;
+
+function handleOfferingVideoInputMode(field) {
+  if (!field.matches("select[data-offering-video-mode]")) return false;
+  const {serviceId, offeringVideoMode: itemId} = field.dataset;
+  const service = state.services.find(candidate => candidate.id === serviceId);
+  if (!service) return false;
+  const items = getServiceItems(serviceId);
+  const index = items.findIndex(item => item.id === itemId);
+  const item = items[index];
+  if (!item || !serviceItemCanToggleOfferingSpecial(item)) return false;
+  const memo = parseServiceItemMemo(item.memo);
+  const video = isOfferingVideoItem(item, memo);
+  const pending = offeringVideoDrafts.get(service);
+  const selected = field.value;
+  if (state.saving || serviceSourceTextHasPendingChanges(serviceSourceTextareaForService(serviceId))) {
+    field.value = video || pending?.has(itemId) ? "offering_video" : servicePraiseInputMode(item, memo, service);
+    return true;
+  }
+  if (selected === "offering_video") {
+    if (!video) {
+      const drafts = pending || new Set();
+      drafts.add(itemId);
+      offeringVideoDrafts.set(service, drafts);
+      renderCurrentServiceModuleDetail();
+    }
+    return true;
+  }
+  if (pending?.delete(itemId) && !video && selected === servicePraiseInputMode(item, memo, service)) {
+    renderCurrentServiceModuleDetail();
+    return true;
+  }
+  if (!video) return false;
+  const before = serviceEditSnapshot([item], serviceVideoPickFields);
+  if (replaceServiceOfferingSpecial(item, offeringPraiseKind(item))) {
+    updateServiceItemField(field, { deferPresenterRefresh: true });
+    const updated = getServiceItems(serviceId).find(row => row.id === itemId);
+    if (updated) saveUndoableServiceItemPick(service, updated, index, before, serviceVideoPickFields);
+    renderCurrentServiceModuleDetail();
+  }
+  return true;
+}
 
 async function readOfferingVideoResults(client, search) {
   const { data, error } = await client.rpc("search_offering_videos_v1", { p_query: search });
@@ -2054,16 +2103,13 @@ function handleOfferingVideoChoice(event) {
   memo.introSlide = normalizeServiceIntroSlide({ ...memo.introSlide, title: match.title });
   memo.inputMode = "asset";
   const next = serializeServiceItemMemo(memo);
-  if (!modeChanged && next === previousMemo) {
-    picker.previousElementSibling?.removeAttribute("open");
-    return true;
-  }
+  if (!modeChanged && next === previousMemo) return true;
   item.memo = next;
   item.raw_title = memo.asset.name;
   item._worshipTemplatePlaceholder = false;
   state.dirty.service = true;
   markServiceElementDirty(serviceId, item);
-  picker.previousElementSibling?.removeAttribute("open");
+  offeringVideoDrafts.get(service)?.delete(itemId);
   refreshPresenterForService(serviceId, { publish: false, renderControls: false });
   renderCurrentServiceModuleDetail();
   updateSaveState();

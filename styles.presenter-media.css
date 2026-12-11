@@ -241,10 +241,8 @@ summary.svc-editor-action::-webkit-details-marker { display: none; }
 @container (width < 630px) {
   html[data-thumb-level="2"] .svc-board-grid .svc-slide-thumb-wrap { max-width: 400px; }
 }
-.svc-offering-video-picker > summary { width: max-content; list-style: none; }
-.svc-offering-video-picker > summary::-webkit-details-marker { display: none; }
-.svc-offering-video-picker:not([open]) + .svc-offering-video-search { display: none; }
-.svc-offering-video-search { display: grid; flex: 1 0 100%; gap: 5px; min-width: 0; }
+.svc-offering-video-input { align-items: start; }
+.svc-offering-video-search { display: grid; flex: 1 1 12rem; gap: 5px; min-width: 0; }
 .svc-offering-video-search input { width: 100%; }
 .svc-offering-video-search p { margin: 0; color: var(--ink-3); }
 .svc-offering-video-search > .svc-song-picker[role="listbox"] { position: static; width: auto; box-shadow: none; }

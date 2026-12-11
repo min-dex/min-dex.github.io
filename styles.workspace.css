@@ -5401,8 +5401,7 @@ html.ui-theme-switching:not(.presenter-output-document) *::after {
 .svc-presenter-side-panel .svc-presenter-window-controls { grid-column: 2; grid-template-columns: minmax(0, 1fr); gap: 0; }
 .svc-presenter-side-panel .svc-presenter-fullscreen { height: 35px; padding: 0 10px; gap: 5px; white-space: nowrap; }
 /* Offering choices retain their selected-state treatment. */
-.service-offering-modes > .btn,
-.service-offering-modes .svc-offering-video-picker > summary {
+.service-offering-modes > .btn {
   box-sizing: border-box;
   min-height: 30px;
   padding: 5px 10px;
@@ -5414,10 +5413,8 @@ html.ui-theme-switching:not(.presenter-output-document) *::after {
   font-weight: 600;
   line-height: 18px;
 }
-.service-offering-modes > .btn:hover,
-.service-offering-modes .svc-offering-video-picker > summary:hover { border-color: var(--ink-3); background: var(--ui-surface-panel); }
-.service-offering-modes > .btn:focus-visible,
-.service-offering-modes .svc-offering-video-picker > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.service-offering-modes > .btn:hover { border-color: var(--ink-3); background: var(--ui-surface-panel); }
+.service-offering-modes > .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .global-playback-fade-stop { display:flex; align-items:center; gap:8px; margin:10px 0; color:var(--ink-2); font-size:12px; cursor:pointer; }
 .global-playback-fade-stop input { margin:0; }
 
@@ -5459,8 +5456,7 @@ body[data-module="praise"] .praise-forms-panel .version-compare-column {
 
 /* Offering choices retain their meaning; input and actions use the common layout. */
 .service-offering-modes { display: flex; flex: 1 0 100%; grid-column: 1 / -1; gap: 5px; flex-wrap: wrap; }
-.service-offering-modes .btn[aria-pressed="true"],
-.service-offering-modes .svc-offering-video-picker > summary[data-selected="true"] { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+.service-offering-modes .btn[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
 
 /* Backgrounds follow the original grid; they never participate in layout. */
 .svc-board-grid { position: relative; isolation: isolate; }

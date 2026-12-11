@@ -2215,13 +2215,14 @@ function presenterReferenceMediaPendingSlide(item = {}, section = {}, index = 0)
 function buildPresenterSlidesForServiceItem(item, service, index, options = {}) {
   item = serviceItemWithSharedSundayContent(item, service);
   const initialMemo = parseServiceItemMemo(item?.memo);
+  const offeringVideo = isOfferingVideoItem(item, initialMemo);
   initialMemo.introSlide = offeringVideoIntro(item, initialMemo);
   if (isPublicFixedDoxologyServiceItem(item, initialMemo, service) && !item?._worshipElementTemplateModified) {
     item = { ...item, raw_title: publicFixedDoxologyDisplayText(service) };
   }
   const label = item.label || "";
   const displayText = serviceItemDisplayText(item);
-  const song = presenterSongForServiceItem(item, displayText, label, service);
+  const song = offeringVideo ? null : presenterSongForServiceItem(item, displayText, label, service);
   const version = song ? getPresenterServiceItemVersion(song, item, service) : null;
   const formPlan = version ? presenterFormPlanForServiceItem(version, item, song) : { forms: [], warnings: [] };
   const forms = globalThis.MindexSongTiming?.outputForms(item, song, version, formPlan) || formPlan.forms;
@@ -2247,10 +2248,10 @@ function buildPresenterSlidesForServiceItem(item, service, index, options = {}) 
     memoElementType === "praise"
       ? presenterSlidesWithSongContentHeading(item, section, song, version, displayText, index, slides)
       : slides);
-  const withSpecialTitle = (slides) => presenterSlidesWithSpecialSongTitle(item, section, slides, index, service);
+  const withSpecialTitle = (slides) => offeringVideo ? slides : presenterSlidesWithSpecialSongTitle(item, section, slides, index, service);
   const withIntroAndSpecialTitle = (slides) => withIntro(withSpecialTitle(slides));
-  const specialSongItem = isSpecialSongServiceItem(item);
-  const songLikeItem = serviceOfferingMode(item, memo) !== "video" && (isSongServiceLabel(label) || specialSongItem);
+  const specialSongItem = !offeringVideo && isSpecialSongServiceItem(item);
+  const songLikeItem = !offeringVideo && (isSongServiceLabel(label) || specialSongItem);
   const explicitSpecialSongAsset = specialSongItem ? normalizeServiceAsset(memo.asset || item.asset) : null;
   if (specialSongItem && hasServiceAsset(explicitSpecialSongAsset)) {
     const assetSlides = presenterScoreSlidesForServiceItem(item, section, index, song, version, displayText, memo, forms, formWarnings);

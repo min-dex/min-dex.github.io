@@ -82,11 +82,11 @@ def run(browser, url):
       target = getServiceItems(sid).find(x => x.label === '봉헌찬송');
       const praiseMemo = target.memo;
       check(await setServiceOfferingSpecial(sid, target.id, 'video'), 'video save failed');
-      target = getServiceItems(sid).find(x => x.label === '봉헌찬양');
+      target = getServiceItems(sid).find(x => x.label === '봉헌찬송');
       check(target && serviceItemSlotKey(target) === 'offering.media', 'video lost in projection');
-      check(!getServiceItems(sid).some(x => x.label === '봉헌찬송'), 'duplicate hymn');
+      check(getServiceItems(sid).filter(serviceItemCanToggleOfferingSpecial).length===1, 'duplicate offering');
       check(!sundaySharedContentKey(target, service), 'video linked to shared hymn');
-      check(writes.at(-1).document.sourceText.includes('[봉헌찬양]'), 'video source missing');
+      check(writes.at(-1).document.sourceText.includes('[봉헌찬송]'), 'video source changed the offering label');
       target.raw_title = '봉헌 영상 제목';
       target.memo = serializeServiceItemMemo({...parseServiceItemMemo(target.memo), asset:{url:'https://example.test/offering.mp4',type:'video'}});
       Object.assign(state.serviceItems[sid].find(x => x.id === target.id), target);
@@ -95,7 +95,7 @@ def run(browser, url):
       target = getServiceItems(sid).find(x => x.label === '봉헌특송');
       check(parseServiceItemMemo(target.memo).note === parseServiceItemMemo(praiseMemo).note, 'praise memo lost');
       check(await setServiceOfferingSpecial(sid, target.id, 'video'), 'video restore failed');
-      target = getServiceItems(sid).find(x => x.label === '봉헌찬양');
+      target = getServiceItems(sid).find(x => x.label === '봉헌특송');
       check(!target.raw_title, 'prior video title revived');
       check(!parseServiceItemMemo(target.memo).asset.url, 'prior video asset revived');
       check(!parseServiceItemMemo(target.memo).offeringVariants, 'prior-mode snapshot retained');
@@ -126,7 +126,7 @@ def run(browser, url):
       const scaffold=buildWorshipServiceScaffold(id,service.type_id,{service});
       const items=groupWorshipElements(scaffold.sections,scaffold.elements)[id];
       const target=items.find(item=>serviceItemCanToggleOfferingSpecial(item));
-      target.raw_title='기존 곡';
+      target.label='봉헌특송';target.raw_title='기존 곡';
       target.memo=serializeServiceItemMemo({...parseServiceItemMemo(target.memo),note:'보존할 메모'});
       target._worshipElementTemplateModified=true;
       const rows=buildWorshipPersistenceRows(service,items,{},{},{elementTypedStateColumns:{inputMode:true,contentState:true}});
@@ -161,7 +161,16 @@ def run(browser, url):
     }""")
     errors=[]
     page.on('pageerror',lambda error:errors.append(str(error)))
-    page.get_by_text('DB: 영상',exact=True).click()
+    mode=page.get_by_role('combobox',name='찬양 출력 유형')
+    assert mode.locator('option').all_text_contents().count('DB: 영상')==1
+    assert mode.locator('option').all_text_contents().count('DB: 음원')==1
+    assert page.get_by_role('button',name='DB: 영상',exact=True).count()==0
+    previous_mode=mode.input_value()
+    mode.select_option('offering_video')
+    mode.select_option(previous_mode)
+    assert page.get_by_role('searchbox',name='봉헌 영상 곡명 검색').count()==0
+    assert page.evaluate('JSON.stringify(offeringState())===beforeOffering && videoSaveCount===0')
+    mode.select_option('offering_video')
     search=page.get_by_role('searchbox',name='봉헌 영상 곡명 검색')
     assert page.evaluate('JSON.stringify(offeringState())===beforeOffering && videoSaveCount===0 && videoRequests===0')
     search.fill('히즈쇼')
@@ -170,8 +179,11 @@ def run(browser, url):
     assert page.evaluate("JSON.stringify(videoQueries)==='[\"히즈쇼\"]'")
     search.fill('느린')
     page.wait_for_function('finishSlowVideoSearch!==null')
-    search.fill('실패')
-    search.press('Enter')
+    search.evaluate("""field=>{
+      field.value='실패';
+      field.dispatchEvent(new InputEvent('input',{bubbles:true}));
+      field.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+    }""")
     page.get_by_text('봉헌찬양 영상을 불러오지 못했어요. 다시 검색해 주세요.').wait_for()
     search.fill('감사')
     search.press('Enter')
@@ -181,10 +193,10 @@ def run(browser, url):
     search.press('Enter')
     result.wait_for()
     assert page.locator('[data-offering-video-choice]:visible').count()==1
-    assert page.evaluate("videoQueries.join(',')==='히즈쇼,느린,실패,감사' && videoSaveCount===0 && JSON.stringify(offeringState())===beforeOffering")
+    assert page.evaluate("videoQueries.join(',')==='히즈쇼,느린,실패,감사' && videoSaveCount===0 && JSON.stringify(offeringState())===beforeOffering"), page.evaluate("({videoQueries,videoSaveCount,before:JSON.stringify(offeringState())===beforeOffering})")
     result.click()
     page.wait_for_function('videoSaveCount===1 && !state.saving',timeout=5000)
-    assert page.get_by_role('textbox',name='봉헌찬양 곡명').input_value()=='감사 노래'
+    assert page.get_by_role('textbox',name='봉헌특송 곡명').input_value()=='감사 노래'
     assert page.locator('[data-service-item-field="asset_name"]').count()==0
     summary=page.evaluate("""() => {
       const service=state.services[0];
@@ -203,8 +215,8 @@ def run(browser, url):
     }""")
     assert summary['id']==summary.pop('originalId')
     summary.pop('id')
-    assert summary=={'label':'봉헌찬양','choices':1,'types':['title-content','video','blank'],'title':'감사 노래',
-                     'url':'/fixture-1.mp4','note':'보존할 메모','bulletin':[['봉헌찬양','감사 노래']]},summary
+    assert summary=={'label':'봉헌특송','choices':1,'types':['title-content','video','blank'],'title':'감사 노래',
+                     'url':'/fixture-1.mp4','note':'보존할 메모','bulletin':[['봉헌특송','감사 노래']]},summary
     undo=page.evaluate("""() => {
       const serviceId=state.selectedServiceId;
       const entry=serviceEditHistory.get(serviceId).at(-1);
@@ -215,7 +227,15 @@ def run(browser, url):
         pending:entry.pending, mismatches:entry.changes.filter(change=>serviceEditField(offeringState(),change.field)!==change.after).map(change=>[change.field,change.after,serviceEditField(offeringState(),change.field)])};
     }""")
     assert undo["ok"],undo
-    assert not errors,errors
+    assert mode.input_value()=='offering_video'
+    page.get_by_role('button',name='봉헌찬송',exact=True).click()
+    page.wait_for_function('videoSaveCount===2 && !state.saving')
+    assert page.evaluate("offeringState().label==='봉헌찬송' && parseServiceItemMemo(offeringState().memo).asset.url==='/fixture-1.mp4'")
+    assert mode.input_value()=='offering_video'
+    mode.select_option('lyrics_db')
+    page.wait_for_function('videoSaveCount===3 && !state.saving')
+    assert page.evaluate("offeringState().label==='봉헌찬송' && servicePraiseInputMode(offeringState())==='lyrics_db'")
+    assert page.get_by_role('searchbox',name='봉헌 영상 곡명 검색').count()==0
     assert not errors,errors
     print('PASS non-children video picker, one RPC per term, stale and failed lookups, no preselection write, one atomic save, same slot/title/output/bulletin',flush=True)
 

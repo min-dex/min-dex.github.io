@@ -17,9 +17,10 @@ as $$
     join public.mindex_worship_sections sec on sec.id = e.section_id
     join public.mindex_worship_services s on s.id = sec.service_id
     where input.term <> '' and e.element_type = 'video' and sec.section_key = 'offering'
+      and regexp_replace(coalesce(e.source_ref->>'label', ''), '[[:space:]]', '', 'g') <> '참고화면'
       and (e.source_ref->>'slotKey' in ('offering.video', 'offering.media')
         or regexp_replace(coalesce(e.source_ref->>'label', ''), '[[:space:]]', '', 'g')
-          in ('봉헌영상', '어린이부봉헌영상', '봉헌찬양'))
+          in ('봉헌영상', '어린이부봉헌영상', '봉헌찬양', '봉헌찬송', '봉헌특송'))
       and not (e.config @> '{"templateSuppressed":true}' or e.config @> '{"template_suppressed":true}'
         or e.config @> '{"hiddenInPresentation":true}' or e.config @> '{"hidden_in_presentation":true}')
       and coalesce(e.content_state->>'state', '') <> 'suppressed'

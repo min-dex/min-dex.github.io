@@ -9762,6 +9762,7 @@ function handleDetailChange(event) {
       commitDeferredServiceTextInput(serviceField, { save: true });
       return;
     }
+    if (handleOfferingVideoInputMode(serviceField)) return;
     const selectSaveOptions = serviceField.matches("select") ? serviceItemSelectSaveOptions(serviceField) : {};
     updateServiceItemField(serviceField);
     syncServiceVersionFormErrors(serviceField);
@@ -11346,7 +11347,10 @@ function replaceServiceOfferingSpecial(item, enabled) {
     });
   }
   item.memo = serializeServiceItemMemo(serviceMemoWithoutPriorModes(parseServiceItemMemo(item.memo)));
-  item.label = SERVICE_OFFERING_MODE_LABELS[mode];
+  const offeringLabel = compactSearchValue(item.label);
+  if (mode !== "video" || !["봉헌찬송", "봉헌찬양", "봉헌특송"].includes(offeringLabel)) {
+    item.label = mode === "hymn" && offeringLabel === "봉헌찬양" ? "봉헌찬양" : SERVICE_OFFERING_MODE_LABELS[mode];
+  }
   item._worshipSlotKey = { hymn: "offering.praise", special: "offering.special", video: "offering.media" }[mode];
   item._worshipElementTemplateModified = true;
   item._worshipTemplatePlaceholder = false;
@@ -11355,12 +11359,12 @@ function replaceServiceOfferingSpecial(item, enabled) {
 
 function renderServiceOfferingSpecialToggle(item, service) {
   if (!serviceItemCanToggleOfferingSpecial(item)) return "";
-  const selected = serviceOfferingMode(item);
+  const selected = offeringPraiseKind(item);
   return `<div class="service-offering-modes" role="group" aria-label="봉헌찬양 설정">${Object.entries(SERVICE_OFFERING_MODE_LABELS)
     .filter(([mode]) => mode !== "video")
     .map(([mode, label]) => `<button class="btn ghost" type="button" aria-pressed="${selected === mode}"
       data-service-offering-toggle="${mode}" data-service-id="${escapeAttr(service.id)}"
-      data-service-item-id="${escapeAttr(item.id)}">${label}</button>`).join("")}${renderOfferingVideoPicker(item, service, selected === "video")}</div>`;
+      data-service-item-id="${escapeAttr(item.id)}">${mode === "hymn" && item.label === "봉헌찬양" ? item.label : label}</button>`).join("")}</div>`;
 }
 
 async function setServiceOfferingSpecial(serviceId, itemId, enabled, options = {}) {
@@ -11371,6 +11375,8 @@ async function setServiceOfferingSpecial(serviceId, itemId, enabled, options = {
   const index = items.findIndex((candidate) => candidate.id === itemId);
   const item = items[index];
   if (!service || !item || !serviceItemCanToggleOfferingSpecial(item)) return false;
+  const videoKindOnly = options.preserveVideo && isOfferingVideoItem(item, parseServiceItemMemo(item.memo));
+  if (videoKindOnly && offeringPraiseKind(item) === enabled) return true;
   if (serviceSourceTextHasPendingChanges(serviceSourceTextareaForService(serviceId))) {
     showToast("편집 중인 예배 원문을 먼저 반영한 뒤 변경해 주세요.", "info");
     return false;
@@ -11386,7 +11392,9 @@ async function setServiceOfferingSpecial(serviceId, itemId, enabled, options = {
   }
   const current = getServiceItems(serviceId).find((candidate) => candidate.id === itemId);
   const before = options.draft && serviceEditSnapshot([current], serviceVideoPickFields);
-  if (!replaceServiceOfferingSpecial(current, enabled)) return false;
+  if (videoKindOnly) current.label = SERVICE_OFFERING_MODE_LABELS[enabled];
+  else if (!replaceServiceOfferingSpecial(current, enabled)) return false;
+  current._worshipElementTemplateModified = true;
   delete service._worshipSourceTextDraft;
   state.dirty.service = true;
   markServiceElementDirty(serviceId, current);
@@ -26953,6 +26961,13 @@ function renderServiceEditorAssigneeControl(item, origIndex, attrs = {}, model =
 function renderServiceEditorTitleControl(item, origIndex, attrs = {}, model = serviceItemEditorModel(item, attrs)) {
   const fieldAttr = attrs.fieldAttr || "data-service-item-field";
   const indexAttr = attrs.indexAttr || "data-service-item-index";
+  if (!attrs.isDefault && serviceItemCanToggleOfferingSpecial(item)) {
+    const video = isOfferingVideoItem(item, model.parsed);
+    if (video || offeringVideoDrafts.get(model.service)?.has(item.id)) {
+      return renderOfferingVideoInput(item, origIndex, model, video)
+        + (video ? renderOfferingVideoTitle(item, origIndex, model.parsed, model.service?.id || item.service_id) : "");
+    }
+  }
   if(fieldAttr==="data-service-item-field" && !attrs.isDefault && isAnnouncementTextInputItem(item))return renderServiceAnnouncementEditor(item,origIndex,attrs.service?.id||state.selectedServiceId,parseServiceItemMemo(item.memo));
   const listAttr = model.scripture
       ? `list="serviceScriptureOptions"`
@@ -26987,18 +27002,22 @@ function renderServiceEditorTitleControl(item, origIndex, attrs = {}, model = se
     </div>`;
 }
 
-function renderServicePraiseInputModeControl(item, index, model = serviceItemEditorModel(item)) {
-  if (!model.song) return "";
-  const selected = model.praiseInputMode || servicePraiseInputMode(item, model.parsed, model.service);
+function renderServicePraiseInputModeControl(item, index, model = serviceItemEditorModel(item), selectedMode = "") {
+  const offering = !model.showLabelInput && serviceItemCanToggleOfferingSpecial(item);
+  if (!model.song && !offering) return "";
+  const selected = selectedMode || model.praiseInputMode || servicePraiseInputMode(item, model.parsed, model.service);
+  const modes = offering ? SERVICE_PRAISE_INPUT_MODES.flatMap(mode =>
+    mode[0] === "children_audio" ? [mode, ["offering_video", "DB: 영상"]] : [mode]) : SERVICE_PRAISE_INPUT_MODES;
   return `
     <span class="svc-song-version-control svc-praise-input-mode-control"><select
       class="svc-song-version-select svc-praise-input-mode-select"
       data-service-item-field="praise_input_mode"
       data-service-item-index="${index}"
+      ${offering ? `data-offering-video-mode="${escapeAttr(item.id)}" data-service-id="${escapeAttr(model.service?.id || item.service_id)}"` : ""}
       aria-label="찬양 출력 유형"
-      title="${escapeAttr(Object.fromEntries(SERVICE_PRAISE_INPUT_MODES)[selected] || "찬양 출력 유형")}"
+      title="${escapeAttr(modes.find(([mode]) => mode === selected)?.[1] || "찬양 출력 유형")}"
     >
-      ${SERVICE_PRAISE_INPUT_MODES.map(([value, label]) => `
+      ${modes.map(([value, label]) => `
         <option value="${escapeAttr(value)}"${value === selected ? " selected" : ""}>${escapeHtml(label)}</option>
       `).join("")}
     </select></span>`;
@@ -29054,6 +29073,11 @@ function presenterServiceInputControls(item, index, service, options = {}) {
   if (!context) return "";
   const { mode, model, memo } = context;
   const offeringToggle = options.offeringToolbar ? "" : renderServiceOfferingSpecialToggle(item, service);
+  const offeringVideo = isOfferingVideoItem(item, memo);
+  if (offeringVideo || offeringVideoDrafts.get(service)?.has(item.id)) {
+    return `${offeringToggle}${renderOfferingVideoInput(item, index, model, offeringVideo)}
+      ${offeringVideo ? renderPresenterServiceAssetInput(item, index, memo, options) : ""}`;
+  }
   if (mode === "benediction") return `
     <div class="service-offering-modes" role="group" aria-label="파송 기도">${[[false,"축도"],[true,"주기도문"]].map(([prayer,label]) => `
       <button class="btn ghost" type="button" aria-pressed="${serviceBenedictionUsesLordsPrayer(item) === prayer}"
