@@ -336,22 +336,11 @@ The shell uses an inset keyboard focus outline on topbar actions and tab close
 controls. Tab close uses the compact 28px target and reserves label space
 before hover or keyboard focus.
 
-## Christmas shell · 2026-11-29
+## 셸 로고, 탭바와 미리보기
 
-탭이 없는 영역은 밝은/어두운 테마 모두 작업 캔버스보다 한 단계 어둡게 둔다.
-열린 탭의 선택·포커스와 양쪽 도구 영역의 기존 표시는 보존한다.
-
-2026-11-29부터 2027-01-05까지 한국 날짜로 시작 화면과 홈 버튼의 십자가
-로고에 성탄 색을 적용한다. 컨트롤러 배경에만 CSS 레이어 하나를 36초 주기로
-이동시킨다. 입력이나 클릭을 가로채지 않고 움직임 줄이기 환경에서는 표시하지
-않는다. 별도 송출 문서·썸네일·주보 출력에는 시즌 장식을 적용하지 않는다.
-
-
-### 1.2.1 성탄 로고와 탭바·미리보기
-
-시작 화면, 홈 버튼, 원격 화면은 같은 `assets/mindex-christmas.svg`를 사용한다.
-웹 탭·홈 화면 및 macOS·Windows 설치 아이콘은 같은 원본을 크기별로 변환한다.
-1.2.1의 제품 아이콘으로 사용하며 컨트롤러 눈 효과의 적용 기간은 기존대로 둔다.
+시작 화면, 홈 버튼, 원격 화면은 같은 Dawn 그라데이션과 십자가 모양을 사용한다.
+웹과 macOS·Windows 설치 아이콘도 Dawn 계열을 사용한다. 날짜에 따라 앱 로고를
+바꾸거나 컨트롤러 배경에 눈 효과를 그리지 않는다.
 
 탭이 없는 면은 밝은 테마와 어두운 테마 모두 작업 캔버스보다 확실히 어둡게
 구분한다. 빈 영역과 비활성 탭 밑의 1px 경계를 이어 주고 활성 탭은 작업

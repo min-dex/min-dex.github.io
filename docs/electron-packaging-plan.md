@@ -387,16 +387,6 @@ The installer audit checks the retired files are absent and verifies the
 remaining runtime files against committed bytes.
 
 
-## macOS Christmas icon
-
-Use `build/mindex-christmas.icns` for Mac app bundles. The 1024 px master
-uses the existing Christmas cross on an opaque 824 px rounded square
-(`#161716`, 100 px inset, 185 px corner radius). Keep the surrounding canvas
-transparent and omit a baked shadow so macOS can apply its own icon treatment.
-Preserve the cross's proportions relative to the square. Export the standard
-16/32/128/256/512 px sizes and their 2× variants with `iconutil`.
-The Mac installer verification compares the packaged icon to the source ICNS.
-
 ## Dawn and output-start continuity · 2026-11-08 candidate
 
 The approved Dawn blue–lavender–pink cross replaces the flat brand mark on the

@@ -1,6 +1,6 @@
 {
   "name": "mindex",
-  "version": "1.2.13",
+  "version": "1.2.14",
   "private": true,
   "description": "Mindex desktop shell",
   "author": "Mindex",
@@ -166,13 +166,13 @@
       ],
       "hardenedRuntime": true,
       "notarize": true,
-      "icon": "build/mindex-christmas.icns"
+      "icon": "build/dawn.icns"
     },
     "win": {
       "target": [
         "nsis"
       ],
-      "icon": "assets/mindex-christmas.ico"
+      "icon": "build/dawn.ico"
     },
     "nsis": {
       "oneClick": false,

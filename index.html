@@ -4,10 +4,10 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Mindex</title>
-    <link rel="icon" type="image/png" sizes="32x32" href="./assets/mindex-christmas-32.png" />
-    <link rel="shortcut icon" href="./assets/mindex-christmas.ico" />
-    <link rel="apple-touch-icon" sizes="180x180" href="./assets/mindex-christmas-180.png" />
-    <link rel="manifest" href="./manifest.webmanifest?v=dawn1" />
+    <link rel="icon" type="image/png" sizes="32x32" href="./assets/favicon-dawn.png" />
+    <link rel="shortcut icon" href="./assets/favicon-dawn.ico" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./assets/apple-touch-icon-dawn.png" />
+    <link rel="manifest" href="./manifest.webmanifest?v=dawn2" />
     <meta name="theme-color" content="#191b17" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Mindex" />
@@ -49,7 +49,13 @@
         visibility: visible;
         transition: none;
       }
-      .mindex-boot-cross { width: 55px; height: 55px; }
+      .mindex-boot-cross {
+        width: 45px;
+        height: 55px;
+        background: linear-gradient(45deg, #0068aa, #a27fc9 50%, #ff8bc2);
+        -webkit-mask: url("./assets/mindex-cross.svg") center / contain no-repeat;
+        mask: url("./assets/mindex-cross.svg") center / contain no-repeat;
+      }
       .mindex-boot-wordmark {
         padding-left: 5px;
         font: 700 22px/1 system-ui, sans-serif;
@@ -109,9 +115,6 @@
         const params = new URLSearchParams(window.location.search);
         if (params.get("output") === "presenter" || params.get("mindex-output") === "presenter") {
           document.documentElement.classList.add("presenter-output-document", "presenter-output-pending");
-        } else {
-          const seoulDate = new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
-          if (seoulDate >= "2026-11-29" && seoulDate <= "2027-01-05") document.documentElement.dataset.christmas = "";
         }
         window.MINDEX_PRELOAD_PRESENTER_FONTS = ({ controller = true } = {}) => {
           const weights = controller ? ["5Medium", "6SemiBold", "7Bold", "8ExtraBold"] : ["6SemiBold", "7Bold", "8ExtraBold"];
@@ -134,7 +137,7 @@
   </head>
   <body class="ui-booting">
     <div id="bootStatus" class="mindex-boot" role="status" aria-label="Mindex 시작 중">
-      <img class="mindex-boot-cross" src="./assets/mindex-christmas.svg" alt="" aria-hidden="true" />
+      <span class="mindex-boot-cross" aria-hidden="true"></span>
       <span class="mindex-boot-wordmark" aria-hidden="true">MINDEX</span>
       <div class="mindex-boot-feedback">
         <div class="mindex-boot-loading mindex-loading-row"><span class="mindex-boot-spinner mindex-loading-spinner" aria-hidden="true"></span><span id="bootStage">시작 준비 중…</span></div>
@@ -260,9 +263,9 @@
     </script>
     <script>
       (() => {
-        const fallbackVersion = "20261211-stability-1213";
+        const fallbackVersion = "20261211-ui-1214";
         globalThis.MINDEX_SINGLE_SONG_BOOTSTRAP_READY = true;
-        const compiledAppVersion = "20261211-stability-1213";
+        const compiledAppVersion = "20261211-ui-1214";
         // Pages staging fills this with content hashes of the published files.
         // Unchanged files then keep their URL across releases; source stays {}.
         const fallbackAssets = {};

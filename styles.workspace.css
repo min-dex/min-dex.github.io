@@ -4853,7 +4853,9 @@ body.is-chromium .svc-slide-thumb.active:hover .svc-slide-thumb-frame {
   display: block;
   width: 24px;
   height: 24px;
-  background: url("./assets/mindex-christmas.svg") center / contain no-repeat;
+  background: linear-gradient(45deg, #0068aa, #a27fc9 50%, #ff8bc2);
+  -webkit-mask: url("./assets/mindex-cross.svg") center / contain no-repeat;
+  mask: url("./assets/mindex-cross.svg") center / contain no-repeat;
 }
 .module-switcher {
   display: flex;
