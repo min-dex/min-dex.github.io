@@ -4853,7 +4853,9 @@ body.is-chromium .svc-slide-thumb.active:hover .svc-slide-thumb-frame {
   display: block;
   width: 24px;
   height: 24px;
-  background: url("./assets/mindex-christmas.svg") center / contain no-repeat;
+  background: linear-gradient(45deg, #0068aa, #a27fc9 50%, #ff8bc2);
+  -webkit-mask: url("./assets/mindex-cross.svg") center / contain no-repeat;
+  mask: url("./assets/mindex-cross.svg") center / contain no-repeat;
 }
 .module-switcher {
   display: flex;
@@ -6047,7 +6049,8 @@ body[data-theme="light"] .svc-board-subgroup-audio audio { color-scheme:light; }
   body:has(#servicePresenterControls) .topbar-module-strip { grid-column:1/-1; grid-row:1; width:100%; }
   body:has(#servicePresenterControls) .primary-switcher { grid-column:1; grid-row:2; min-width:0; }
   body:has(#servicePresenterControls) .topbar-actions { grid-column:2; grid-row:2; }
-  body:has(#servicePresenterControls) .workspace { grid-column:1; grid-row:3; overflow:visible; }
+  /* Keep editor toolbars in their own stacking context below the live rail. */
+  body:has(#servicePresenterControls) .workspace { grid-column:1; grid-row:3; overflow:visible; isolation:isolate; }
   body:has(#servicePresenterControls) .detail-pane { height:auto; overflow:visible; padding:var(--presenter-toolbar-inset, 15px) 15px 15px; }
   body:has(#servicePresenterControls) .nav-sidebar { grid-column:1; grid-row:5; height:300px; min-width:0; }
   body:has(#servicePresenterControls) .right-sidebar { grid-column:1; grid-row:2; box-shadow:none; }

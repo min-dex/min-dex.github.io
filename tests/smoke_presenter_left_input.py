@@ -109,10 +109,7 @@ try:
         if(getComputedStyle(bar).position!=='sticky'||Math.abs(r.top-expected)>1)throw Error('toolbar not pinned '+JSON.stringify({top:r.top,pane:p.top,scroll:pane.scrollTop}));
         if(r.right>p.right+1)throw Error('toolbar overflow');
         const mask=getComputedStyle(bar,'::before');
-        const paneColor=getComputedStyle(pane).backgroundColor;
-        const workspace=pane.closest('.workspace');
-        const snow=getComputedStyle(workspace,'::before').animationName==='christmas-controller-snow';
-        const backdrop=snow && paneColor==='rgba(0, 0, 0, 0)' ? getComputedStyle(workspace).backgroundColor : paneColor;
+        const backdrop=getComputedStyle(pane).backgroundColor;
         const gap=getComputedStyle(pane).overflowY==='visible'?0:Math.max(0,r.top-p.top);
         if(mask.content==='none'||parseFloat(mask.height)<gap||mask.backgroundColor!==backdrop||!/^rgb\(/.test(backdrop))throw Error('sticky tools lost their opaque backdrop '+JSON.stringify({gap,background:mask.backgroundColor,backdrop}));
         if(gap>2)return {x:Math.floor((r.left+r.right)/2),y:Math.floor(r.top-gap/2),color:backdrop.match(/\d+/g).map(Number)};

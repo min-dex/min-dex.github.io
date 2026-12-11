@@ -28,40 +28,6 @@ body[data-theme="dark"] .topbar .primary-switcher {
   background-color: var(--ui-surface-panel);
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  html[data-christmas] body[data-module="presenter"]:not(.presenter-output-body) .workspace {
-    --christmas-flake: #647f96;
-    position: relative;
-    isolation: isolate;
-    background: var(--ui-surface-canvas);
-  }
-  html[data-christmas] body[data-module="presenter"][data-theme="dark"] .workspace {
-    --christmas-flake: #ebf4ff;
-  }
-  html[data-christmas] body[data-module="presenter"]:not(.presenter-output-body) .workspace > .detail-pane {
-    background: transparent;
-  }
-  html[data-christmas] body[data-module="presenter"]:not(.presenter-output-body) .workspace::before {
-    content: "";
-    position: absolute;
-    inset: -240px 0 0;
-    z-index: -1;
-    pointer-events: none;
-    opacity: .23;
-    background:
-      radial-gradient(circle at 36px 25px, var(--christmas-flake) 1px, transparent 1.7px),
-      radial-gradient(circle at 159px 59px, var(--christmas-flake) 1.35px, transparent 2.1px),
-      radial-gradient(circle at 109px 110px, var(--christmas-flake) .9px, transparent 1.6px),
-      radial-gradient(circle at 225px 165px, var(--christmas-flake) 1px, transparent 1.7px),
-      radial-gradient(circle at 70px 208px, var(--christmas-flake) 1.2px, transparent 1.9px);
-    background-size: 246px 240px;
-    animation: christmas-controller-snow 36s linear infinite;
-  }
-  @keyframes christmas-controller-snow {
-    to { transform: translateY(240px); }
-  }
-}
-
 /* Statuses and toasts occupy one rail, so concurrent feedback never overlaps. */
 .feedback-rail {
   position: fixed;

@@ -19,11 +19,13 @@ def main():
                 prepare_server_state_fixture(page)
                 page.locator('#bootStatus').wait_for(state='hidden')
                 page.evaluate("""()=>{
-                  if(!document.documentElement.hasAttribute('data-christmas'))throw Error('Seoul season boundary');
-                  const brand=document.querySelector('.topbar-brand-icon');
-                  const mark=getComputedStyle(brand).backgroundImage;
-                  if(!mark.includes('mindex-christmas.svg') || !document.querySelector('.mindex-boot-cross').src.includes('mindex-christmas.svg')
-                    || !document.querySelector('link[rel="icon"]').href.includes('mindex-christmas-32.png'))throw Error('Christmas mark mismatch');
+                  const standardMark = el => {
+                    const style=getComputedStyle(el);
+                    return style.maskImage.includes('mindex-cross.svg') && style.backgroundImage.includes('linear-gradient');
+                  };
+                  if(!standardMark(document.querySelector('.topbar-brand-icon'))
+                    || !standardMark(document.querySelector('.mindex-boot-cross'))
+                    || !document.querySelector('link[rel="icon"]').href.endsWith('/favicon-dawn.png'))throw Error('Dawn mark mismatch');
                   const body=document.body, priorModule=body.dataset.module, priorTheme=body.dataset.theme;
                   const track=document.querySelector('.primary-switcher'), pane=document.querySelector('.detail-pane');
                   const luminance=color=>{
@@ -40,28 +42,38 @@ def main():
                     if(!getComputedStyle(track).boxShadow.includes('inset'))throw Error('Empty tab lane stroke missing');
                   }
                   const workspace=document.querySelector('.workspace');
-                  if(getComputedStyle(workspace,'::before').animationName!=='none')throw Error('Snow appeared outside controller');
                   body.dataset.module='presenter';
-                  const snow=getComputedStyle(workspace,'::before');
-                  if(snow.animationName!=='christmas-controller-snow'||snow.animationDuration!=='36s'||snow.pointerEvents!=='none')throw Error('Controller snow contract');
-                  window.restoreChristmasFixture=()=>{body.dataset.module=priorModule;body.dataset.theme=priorTheme;};
+                  for(const theme of ['light','dark']){
+                    body.dataset.theme=theme;
+                    const style=getComputedStyle(workspace,'::before');
+                    if(style.animationName!=='none'||style.content!=='none')throw Error('Unexpected controller background layer');
+                  }
+                  body.dataset.module=priorModule;
+                  body.dataset.theme=priorTheme;
                 }""")
-                page.emulate_media(reduced_motion='reduce')
-                assert page.locator('.workspace').evaluate("e=>getComputedStyle(e,'::before').animationName") == 'none'
-                page.emulate_media(reduced_motion='no-preference')
-                page.evaluate("restoreChristmasFixture()")
-                for spec in (
-                    (datetime(2026,11,28,14,59,59,tzinfo=timezone.utc),'',False),
-                    (datetime(2027,1,5,14,59,59,tzinfo=timezone.utc),'',True),
-                    (datetime(2027,1,5,15,tzinfo=timezone.utc),'',False),
-                    (datetime(2026,12,1,tzinfo=timezone.utc),'&output=presenter',False),
+                for date, params in (
+                    (datetime(2026,12,25,tzinfo=timezone.utc), ''),
+                    (datetime(2026,12,25,tzinfo=timezone.utc), '&output=presenter'),
+                    (datetime(2027,1,6,tzinfo=timezone.utc), ''),
                 ):
                     boundary = browser.new_page()
                     boundary.route('**/*supabase*/**', lambda route: route.abort())
-                    boundary.clock.set_fixed_time(spec[0])
-                    boundary.goto(url+'?mindexSmokeRaw=1'+spec[1],wait_until='domcontentloaded')
-                    assert boundary.locator('html').evaluate("e=>e.hasAttribute('data-christmas')") == spec[2]
+                    boundary.clock.set_fixed_time(date)
+                    boundary.goto(url+'?mindexSmokeRaw=1'+params,wait_until='domcontentloaded')
+                    assert boundary.locator('html').evaluate("e=>!e.hasAttribute('data-christmas')")
+                    assert boundary.locator('html').evaluate(
+                        "e=>e.classList.contains('presenter-output-document')"
+                    ) == bool(params)
+                    assert boundary.locator('link[rel=icon]').get_attribute('href') == './assets/favicon-dawn.png'
                     boundary.close()
+                remote = browser.new_page()
+                remote.route('**/*supabase*/**', lambda route: route.abort())
+                remote.goto(url.replace('index.html', 'remote.html'), wait_until='load')
+                assert remote.locator('.brand-mark').evaluate(
+                    "el=>getComputedStyle(el).maskImage.includes('mindex-cross.svg')"
+                )
+                assert remote.locator('link[rel=icon]').get_attribute('href') == 'assets/favicon-dawn.png'
+                remote.close()
                 page.evaluate('''() => {
                   confirmSaveBeforeLeaving=async()=>true;
                   state.pageTabs=Array.from({length:5},()=>newPageTab({module:'home'}));
