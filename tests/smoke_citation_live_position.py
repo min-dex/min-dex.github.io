@@ -35,9 +35,15 @@ SCRIPT = '''async ({autoOutput, startVerse, added}) => {
   check(verseOf()===48 && reuse.at(-1),'next verse must reuse the same citation outline');
   step('prev');
   check(verseOf()===47 && reuse.at(-1),'previous verse must reuse the same citation outline');
-  runPresenterAction('jump',serviceId,{index:state.presenter.index,scroll:false,scrollOutline:false});
-  check(!reuse.at(-1),'jump must check the outline');
-  state.presenter.index=state.presenter.slides.findIndex(s=>s.liveScriptureControl)-1;
+  const jump=(index)=>runPresenterAction('jump',serviceId,{index,scroll:false,scrollOutline:false});
+  const beforeJump=reuse.length;
+  jump(state.presenter.index+1);
+  check(verseOf()===48 && reuse.length===beforeJump+1 && reuse.at(-1),
+    'jump within the live citation must update the verse and reuse its outline');
+  const control=state.presenter.slides.findIndex(s=>s.liveScriptureControl);
+  jump(control);
+  check(state.presenter.index===control && !reuse.at(-1),'jump out of the citation must check the outline');
+  state.presenter.index=control-1;
   const lastVerse=verseOf();
   step('next');
   check(verseOf()!==lastVerse && !reuse.at(-1),'crossing out of the citation reused the outline');
