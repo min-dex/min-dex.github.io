@@ -1,8 +1,14 @@
 """Synthetic publisher checks; never contacts GitHub or creates real releases."""
 import hashlib, importlib.util, json, os, pathlib, plistlib, runpy, subprocess, sys, tempfile, unittest
 from unittest.mock import patch
-spec=importlib.util.spec_from_file_location('publish_internal',pathlib.Path(__file__).parents[1]/'scripts/publish-internal.py')
-m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+script_dir = pathlib.Path(__file__).resolve().parents[1] / 'scripts'
+sys.path.insert(0, str(script_dir))
+try:
+ import desktop_candidate as candidate
+ spec=importlib.util.spec_from_file_location('publish_internal',script_dir/'publish-internal.py')
+ m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+finally:
+ sys.path.pop(0)
 class MacInstallerFixture(unittest.TestCase):
  def test_busy_eject_retries_using_attach_receipt_until_disk_is_gone(self):
   script=pathlib.Path(__file__).with_name('install_test_fixture.py')
@@ -37,14 +43,27 @@ class MacInstallerFixture(unittest.TestCase):
    self.assertTrue(pathlib.Path(json.loads(state.read_text())['exe']).is_file())
 
 class Publication(unittest.TestCase):
- def run_case(self, gate='success', current='a'*40, missing=False):
+ def run_case(self, gate='success', current='a'*40, missing=False, reused='', tamper=None, policy_version='1.0.0'):
   calls=[];sha='a'*40
   with tempfile.TemporaryDirectory() as d:
    root=pathlib.Path(d);(root/'release-artifacts').mkdir()
    (root/'package.json').write_text('{"version":"1.0.0"}')
-   (root/'internal-release.json').write_text('{"version":"1.0.0","delivery":"church-internal","publish":true}')
+   (root/'internal-release.json').write_text(json.dumps({'version':policy_version,'delivery':'church-internal','publish':True}))
    for target in ['mac-arm64.dmg','mac-x64.dmg','win-x64.exe']:
     if not missing:(root/'release-artifacts'/('Mindex-1.0.0-'+target)).write_bytes(b'x'*1000001)
+   folder = root/'release-artifacts'
+   if not missing:
+    for target in candidate.TARGETS:
+     receipt = candidate.installer_receipt(folder,'1.0.0',target,sha,reused or '3')
+     if tamper == 'wrong run' and target == 'mac-x64':
+      receipt['runId'] = '2'
+     if tamper == 'wrong SHA' and target == 'mac-arm64':
+      receipt['sourceCommit'] = 'b'*40
+     candidate.receipt_path(folder,target).write_text(json.dumps(receipt))
+    if tamper == 'same size':
+     (folder/'Mindex-1.0.0-win-x64.exe').write_bytes(b'y'*1000001)
+    if tamper == 'no Intel proof':
+     candidate.receipt_path(folder,'mac-x64').unlink()
    def gh(*args):
     calls.append(args)
     if args[0]=='api':
@@ -57,7 +76,8 @@ class Publication(unittest.TestCase):
    old=pathlib.Path.cwd()
    try:
     os.chdir(root)
-    with patch.dict(os.environ,{'GITHUB_SHA':sha,'GITHUB_REPOSITORY':'min-dex/min-dex.github.io','GITHUB_REF':'refs/heads/main'}),patch.object(m,'gh',gh),patch.object(m.subprocess,'run',return_value=type('R',(),{'returncode':1})()):
+    with patch.dict(os.environ,{'GITHUB_SHA':sha,'GITHUB_REPOSITORY':'min-dex/min-dex.github.io','GITHUB_REF':'refs/heads/main',
+                               'GITHUB_RUN_ID':'3','MINDEX_VERIFIED_NATIVE_RUN':reused}),patch.object(m,'gh',gh),patch.object(m.subprocess,'run',return_value=type('R',(),{'returncode':1})()):
      try:m.main();error=None
      except Exception as e:error=e
    finally:os.chdir(old)
@@ -70,13 +90,26 @@ class Publication(unittest.TestCase):
   for values in [{'gate':'failure'},{'current':'b'*40},{'missing':True}]:
    calls,error=self.run_case(**values);self.assertIsNotNone(error)
    self.assertFalse(any(x[:2]==('release','create') for x in calls))
+ def test_reused_candidate_must_match_tested_hashes_and_receipts(self):
+  calls,error=self.run_case(reused='9');self.assertIsNone(error)
+  self.assertTrue(any(x[:2]==('release','edit') for x in calls))
+  for tamper in ('same size','wrong run','wrong SHA','no Intel proof'):
+   with self.subTest(tamper=tamper):
+    calls,error=self.run_case(reused='9',tamper=tamper)
+    self.assertIsNotNone(error)
+    self.assertFalse(any(x[:2]==('release','create') for x in calls))
+ def test_mismatched_release_policy_fails_before_contacting_github(self):
+  calls,error=self.run_case(policy_version='0.9.0')
+  self.assertRegex(str(error), "package.json='1.0.0', internal-release.json='0.9.0'")
+  self.assertEqual(calls,[])
  def test_existing_release_can_only_be_preserved_for_maintenance(self):
   repo='min-dex/min-dex.github.io'
   source='a'*40
   candidate='b'*40
   release={'tagName':'church-v1.2.10','targetCommitish':source,'isDraft':False,'isPrerelease':False}
   comparison={'status':'ahead','merge_base_commit':{'sha':source}}
-  for path,allowed in [('tests/verify_published_upgrade.py',True),('electron/main.cjs',False),
+  for path,allowed in [('tests/verify_published_upgrade.py',True),('scripts/desktop_candidate.py',True),
+                       ('.github/workflows/desktop-release.yml',True),('electron/main.cjs',False),
                        ('package.json',False),('app.js',False)]:
    replies=[json.dumps(release),json.dumps(comparison)]
    with self.subTest(path=path),patch.object(m,'gh',side_effect=replies) as gh,patch.object(m.subprocess,'run') as git,patch.object(m.subprocess,'check_output',return_value=path+chr(0)):

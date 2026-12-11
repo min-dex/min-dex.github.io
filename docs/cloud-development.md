@@ -264,6 +264,23 @@ CSS-only source-comment change verifies the real scoped path without changing UI
 
 ## Published installer retention
 
+Desktop CI checks that `package.json` and `internal-release.json` agree before
+starting a Windows or Mac internal build. A signed draft uses its existing flow.
+
+On a main push, the desktop workflow can reuse the tested installers from a
+successful branch push of the same commit and workflow in the same repository.
+It verifies the successful attempt's Windows, Mac Apple Silicon and Intel
+jobs, including the local RTMPS, internal install and published upgrade checks.
+The three installer artifacts and Intel receipt must have unique, unexpired
+artifact IDs. Missing or ambiguous evidence starts the full desktop gate.
+
+Publication downloads those exact artifact IDs and checks each file against the
+receipt written by the platform that tested it, including its source SHA, run
+ID, version, byte count and SHA-256. The same-SHA Pages gate, current-main guard
+and uploaded release digest checks still apply. A changed or unavailable
+artifact during publication fails the job. Re-run all jobs if the selected
+artifacts expire after planning so the workflow can plan again.
+
 Desktop CI downloads the retained published Mindex installer for each of Mac
 Apple Silicon, Mac Intel, and Windows. Verify its immutable asset ID, size and
 SHA-256 using the release receipt. Seed a disposable profile, install the

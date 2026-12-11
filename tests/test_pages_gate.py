@@ -1,16 +1,133 @@
 """Offline deployment contract + committed-only artifact regression."""
 import importlib.util
+from datetime import datetime, timedelta, timezone
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('stage_pages', ROOT / 'cloud/stage_pages.py')
 stager = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(stager)
+native_spec = importlib.util.spec_from_file_location('desktop_candidate', ROOT / 'scripts/desktop_candidate.py')
+native = importlib.util.module_from_spec(native_spec)
+native_spec.loader.exec_module(native)
+
+
+class DesktopGate(unittest.TestCase):
+    def setUp(self):
+        self.repo = 'min-dex/min-dex.github.io'
+        self.sha = 'a' * 40
+        self.now = datetime(2026, 12, 11, tzinfo=timezone.utc)
+        self.run = {'id': 11, 'run_attempt': 2, 'event': 'push', 'head_sha': self.sha,
+                    'head_repository': {'full_name': self.repo},
+                    'path': '.github/workflows/desktop-release.yml',
+                    'head_branch': 'codex/native-fixture', 'status': 'completed', 'conclusion': 'success'}
+        self.jobs = [self.passed(name, steps=[self.passed(step) for step in steps])
+                     for name, steps in native.REQUIRED_CHECKS.items()]
+        self.artifacts = [
+            {'id': index, 'name': name, 'expired': False,
+             'expires_at': (self.now + timedelta(hours=2)).isoformat()}
+            for index, name in enumerate(native.ARTIFACTS, 20)
+        ]
+
+    @staticmethod
+    def passed(name, **extra):
+        return dict(name=name, status='completed', conclusion='success', **extra)
+
+    def guarded_lookup(self, path):
+        if '/workflows/desktop-release.yml/runs?' in path:
+            self.assertIn('head_sha=' + self.sha, path)
+            return {'workflow_runs': [self.run]}
+        if '/runs/11/attempts/2/jobs?' in path:
+            return {'total_count': len(self.jobs), 'jobs': self.jobs}
+        if '/runs/11/artifacts?' in path:
+            return {'total_count': len(self.artifacts), 'artifacts': self.artifacts}
+        self.fail('Unexpected lookup: ' + path)
+
+    def find(self):
+        return native.find_candidate(self.guarded_lookup, self.repo, self.sha, '12', self.now)
+
+    def test_reuse_only_the_exact_successful_attempt_and_pinned_artifact_ids(self):
+        self.assertEqual(self.find(), ('11', '20,21,22,23'))
+        for change in ({'head_sha': 'b' * 40}, {'head_repository': {'full_name': 'fork/example'}},
+                       {'head_branch': 'main'}, {'path': '.github/workflows/cloud-check.yml'},
+                       {'id': 12}, {'event': 'workflow_dispatch'}, {'event': 'pull_request'},
+                       {'status': 'in_progress'}, {'conclusion': 'failure'}):
+            original = self.run.copy()
+            self.run.update(change)
+            self.assertEqual(self.find(), ('', ''), change)
+            self.run = original
+
+    def test_missing_failed_or_ambiguous_evidence_requires_the_full_gate(self):
+        intel = self.jobs[-1]
+        self.jobs.pop()
+        self.assertEqual(self.find(), ('', ''))
+        self.jobs.append(intel)
+        step = intel['steps'][-1]
+        step['conclusion'] = 'skipped'
+        self.assertEqual(self.find(), ('', ''))
+        step['conclusion'] = 'success'
+        self.jobs.append(intel)
+        self.assertEqual(self.find(), ('', ''))
+        self.jobs.pop()
+        asset = self.artifacts.pop()
+        self.assertEqual(self.find(), ('', ''))
+        self.artifacts.append(asset)
+        asset['expired'] = True
+        self.assertEqual(self.find(), ('', ''))
+        asset['expired'] = False
+        asset['expires_at'] = (self.now + timedelta(minutes=20)).isoformat()
+        self.assertEqual(self.find(), ('', ''))
+        asset['expires_at'] = (self.now + timedelta(hours=2)).isoformat()
+        self.artifacts.append({**asset, 'id': 99})
+        self.assertEqual(self.find(), ('', ''))
+
+    def test_workflow_preflight_preserves_checks_and_gates_both_publication_paths(self):
+        jobs = yaml.safe_load((ROOT / '.github/workflows/desktop-release.yml').read_text())['jobs']
+        plan, build, intel, publish = (jobs[name] for name in ('native-plan', 'build', 'verify-intel', 'internal-release'))
+        self.assertEqual(plan['permissions'], {'contents': 'read', 'actions': 'read'})
+        self.assertEqual(plan['steps'][1]['run'], 'python3 scripts/desktop_candidate.py check')
+        self.assertEqual(build['needs'], 'native-plan')
+        self.assertEqual(build['if'], "${{ needs.native-plan.outputs.verified_run == '' }}")
+        self.assertEqual(intel['needs'], 'build')
+        self.assertEqual(jobs['draft-release']['needs'], 'build')
+        self.assertEqual(publish['needs'], ['native-plan', 'build', 'verify-intel'])
+        for part in ("github.ref == 'refs/heads/main'", "github.event_name == 'push'", "!cancelled()",
+                     "needs.native-plan.result == 'success'", "needs.build.result == 'success'",
+                     "needs.verify-intel.result == 'success'", "needs.build.result == 'skipped'",
+                     "needs.verify-intel.result == 'skipped'"):
+            self.assertIn(part, publish['if'])
+        for job, names in ((build, native.BUILD_CHECKS), (intel, native.REQUIRED_CHECKS[intel['name']])):
+            for name in names:
+                step = next(step for step in job['steps'] if step.get('name') == name)
+                self.assertNotIn('continue-on-error', step)
+        download = next(step for step in publish['steps'] if step.get('name') == 'Download the exact verified candidate artifacts')
+        self.assertEqual(download['with']['run-id'], '${{ needs.native-plan.outputs.verified_run }}')
+        self.assertEqual(download['with']['artifact-ids'], '${{ needs.native-plan.outputs.artifact_ids }}')
+
+    def test_unavailable_api_and_non_main_runs_emit_the_full_build_plan(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            output = root / 'outputs'
+            env = {'GITHUB_OUTPUT': str(output), 'GITHUB_EVENT_NAME': 'push', 'GITHUB_REF': 'refs/heads/main',
+                   'GITHUB_SHA': self.sha, 'GITHUB_RUN_ID': '12', 'GITHUB_REPOSITORY': self.repo}
+            for event, branch, calls in (('push', 'refs/heads/main', 1),
+                                         ('push', 'refs/heads/codex/native-fixture', 0),
+                                         ('workflow_dispatch', 'refs/heads/main', 0)):
+                output.write_text('')
+                with patch.dict(os.environ, {**env, 'GITHUB_EVENT_NAME': event, 'GITHUB_REF': branch}), \
+                     patch('sys.argv', ['desktop_candidate.py', 'plan']), \
+                     patch.object(native.subprocess, 'check_output',
+                                  side_effect=subprocess.CalledProcessError(1, 'gh')) as api:
+                    native.main()
+                self.assertEqual(api.call_count, calls)
+                self.assertEqual(output.read_text(), 'verified_run=\nartifact_ids=\n')
 
 
 class PagesGate(unittest.TestCase):

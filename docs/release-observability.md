@@ -44,6 +44,13 @@ SHA의 전체 소스**를 받은 다음 기존 전체/scope 검사를 실행한�
 후속 실행의 timing artifact로 확인하며 로컬 sparse 시험을 속도 개선 실측으로
 보고하지 않는다.
 
+## 동일 SHA 설치본 재사용
+
+후보 브랜치의 Windows·Mac Apple Silicon·Intel 필수 검사를 통과한 설치 파일은
+main의 Plan desktop verification에 원본 실행 링크가 기록된다. 공개 작업은
+설치 파일과 바이트 검증 기록을 받아 크기·SHA-256을 대조하고 Pages 확인 후 게시한다.
+재사용의 시간 절감은 후보 실행과 main 게시 실행을 각각 확인해 비교한다.
+
 ## 로컬 배포 시간은 세션 시작부터 닫을 때까지 기록한다
 
 작업 시작 시 다음 명령으로 release ID를 만들고 인계에도 그대로 남긴다.

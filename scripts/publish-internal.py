@@ -1,15 +1,22 @@
 """Publish only same-SHA, fully verified church installers. No signing credentials."""
-import hashlib, json, os, pathlib, subprocess, time
+import json, os, pathlib, subprocess, time
+
+from desktop_candidate import internal_version, verified_installers
 
 def gh(*args):
     return subprocess.check_output(['gh', *args], text=True)
 # These files are outside the installed app and may change while its public
 # version and immutable installers remain the same.
 RELEASE_MAINTENANCE_FILES = frozenset({
+    '.github/workflows/desktop-release.yml',
+    'cloud/check.py',
     'docs/cloud-development.md',
+    'docs/release-observability.md',
+    'scripts/desktop_candidate.py',
     'scripts/publish-internal.py',
     'tests/fixtures/published-desktop-upgrades.json',
     'tests/test_internal_publication.py',
+    'tests/test_pages_gate.py',
     'tests/verify_published_upgrade.py',
 })
 
@@ -36,9 +43,7 @@ def preserve_existing_release(repo, tag, sha):
 
 def main():
     root=pathlib.Path('.')
-    policy=json.loads((root/'internal-release.json').read_text(encoding='utf-8'))
-    version=json.loads((root/'package.json').read_text(encoding='utf-8'))['version']
-    assert policy == {'version':version,'delivery':'church-internal','publish':True}
+    version=internal_version(root)
     sha=os.environ['GITHUB_SHA']; repo=os.environ['GITHUB_REPOSITORY']
     assert repo=='min-dex/min-dex.github.io' and os.environ['GITHUB_REF']=='refs/heads/main'
     # Main's successful web run includes Pages. Never reuse checks from another SHA.
@@ -55,14 +60,10 @@ def main():
     if existing.returncode==0:
         preserve_existing_release(repo, tag, sha)
         return
-    files=[root/'release-artifacts'/f'Mindex-{version}-{target}' for target in ['mac-arm64.dmg','mac-x64.dmg','win-x64.exe']]
-    records=[]
-    for file in files:
-        assert file.is_file() and file.stat().st_size>1000000
-        digest=hashlib.sha256()
-        with file.open('rb') as stream:
-            for chunk in iter(lambda:stream.read(1024*1024),b''): digest.update(chunk)
-        records.append({'file':file.name,'bytes':file.stat().st_size,'sha256':digest.hexdigest()})
+    source_run=os.environ.get('MINDEX_VERIFIED_NATIVE_RUN') or os.environ['GITHUB_RUN_ID']
+    directory=root/'release-artifacts'
+    records=verified_installers(directory,version,sha,source_run)
+    files=[directory/item['file'] for item in records]
     receipt=root/'release-artifacts'/'internal-build.json'
     receipt.write_text(json.dumps({'version':version,'channel':'internal','sourceCommit':sha,'assets':records},indent=2)+'\n',encoding='utf-8')
     sums=root/'release-artifacts'/'SHA256SUMS.txt'

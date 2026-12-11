@@ -16,6 +16,7 @@ on:
       - electron-builder.media-pack.cjs
       - electron-builder.scripture-pack.cjs
       - internal-release.json
+      - scripts/desktop_candidate.py
       - scripts/publish-internal.py
       - tests/test_internal_updater.cjs
       - tests/test_internal_publication.py
@@ -65,8 +66,33 @@ permissions:
   contents: read
 
 jobs:
+  native-plan:
+    name: Plan desktop verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      verified_run: ${{ steps.candidate.outputs.verified_run }}
+      artifact_ids: ${{ steps.candidate.outputs.artifact_ids }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+      - name: Check installer publication policy
+        if: ${{ !inputs.publish_release }}
+        run: python3 scripts/desktop_candidate.py check
+      - name: Find verified installers for this exact commit
+        id: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/desktop_candidate.py plan
+
   build:
     name: Build ${{ matrix.platform }}
+    needs: native-plan
+    if: ${{ needs.native-plan.outputs.verified_run == '' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     strategy:
@@ -352,6 +378,12 @@ jobs:
           path: ${{ runner.temp }}/published-upgrade-*/*proof.json
           if-no-files-found: warn
           retention-days: 14
+      - name: Record the tested church installer bytes
+        if: ${{ !inputs.publish_release }}
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then target=win-x64; else target="mac-$(node -p process.arch)"; fi
+          python scripts/desktop_candidate.py record --target "$target"
       - name: Retain verified church installers
         if: ${{ !inputs.publish_release }}
         uses: actions/upload-artifact@v4
@@ -364,7 +396,9 @@ jobs:
             dist/internal/*.dmg
             dist/internal/*.exe
             dist/internal/encoder-*.json
+            dist/internal/verified-*.json
             !dist/internal/*-mac-x64.dmg
+            !dist/internal/encoder-mac-x64.json
       - name: Retain verified Intel church installer
         if: ${{ matrix.platform == 'mac' && !inputs.publish_release }}
         uses: actions/upload-artifact@v4
@@ -504,6 +538,16 @@ jobs:
           export NODE_PATH="$(node -p 'require("path").join(process.env.RUNNER_TEMP, "mindex-qa", "node_modules")')"
           python tests/verify_published_upgrade.py "dist/internal/Mindex-${version}-mac-x64.dmg" mac-x64 "$GITHUB_SHA" "$version"
 
+      - name: Record the tested Intel church installer bytes
+        run: python3 scripts/desktop_candidate.py record --target mac-x64
+      - name: Retain verified Intel installer receipt
+        uses: actions/upload-artifact@v4
+        with:
+          name: verified-intel-installer
+          path: dist/internal/verified-mac-x64.json
+          if-no-files-found: error
+          retention-days: 1
+
       - name: Retain Intel published-version upgrade receipts
         if: always()
         uses: actions/upload-artifact@v4
@@ -548,8 +592,14 @@ jobs:
 
   internal-release:
     name: Publish verified church internal installers
-    if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' && !inputs.publish_release }}
-    needs: [build, verify-intel]
+    if: >-
+      ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name == 'push'
+          && !inputs.publish_release && needs.native-plan.result == 'success'
+          && ((needs.native-plan.outputs.verified_run != '' && needs.native-plan.outputs.artifact_ids != ''
+               && needs.build.result == 'skipped' && needs.verify-intel.result == 'skipped')
+              || (needs.native-plan.outputs.verified_run == ''
+                  && needs.build.result == 'success' && needs.verify-intel.result == 'success')) }}
+    needs: [native-plan, build, verify-intel]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
@@ -557,12 +607,30 @@ jobs:
       actions: read
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - name: Download artifacts verified by this run
+        if: ${{ needs.native-plan.outputs.verified_run == '' }}
+        uses: actions/download-artifact@v4
         with:
           pattern: mindex-*-internal
+          path: release-artifacts
+          merge-multiple: true
+      - name: Download Intel verification receipt from this run
+        if: ${{ needs.native-plan.outputs.verified_run == '' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: verified-intel-installer
+          path: release-artifacts
+      - name: Download the exact verified candidate artifacts
+        if: ${{ needs.native-plan.outputs.verified_run != '' }}
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.native-plan.outputs.verified_run }}
+          artifact-ids: ${{ needs.native-plan.outputs.artifact_ids }}
           path: release-artifacts
           merge-multiple: true
       - name: Publish immutable internal version after same-SHA web and native gates
         env:
           GH_TOKEN: ${{ github.token }}
+          MINDEX_VERIFIED_NATIVE_RUN: ${{ needs.native-plan.outputs.verified_run }}
         run: python3 scripts/publish-internal.py
