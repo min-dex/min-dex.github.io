@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import { keynoteHtmlFrameBridge } from '../mindex.keynote-html-engine.mjs';
 
 function fixture(originalSource) {
- const messages=[], handlers=new Map(), tracks=[];let tick;
+ const messages=[], handlers=new Map(), tracks=[];let tick, start;
  class Track extends EventTarget {
   constructor(src){super();Object.assign(this,{src,currentSrc:src,currentTime:0,duration:6,paused:true,ended:false,isConnected:true,readyState:4,seeking:false,plays:0});tracks.push(this)}
   play(){this.paused=false;this.plays++;return Promise.resolve()}
@@ -18,10 +18,10 @@ function fixture(originalSource) {
   jumpToScene(n){this.currentSceneIndex=n;this.currentSlideIndex=n>1?1:0;this.nextSceneIndex=n===2?-1:n+1;this.state='IdleAtInitialState';this.onJump?.()},
   changeState(state){this.state=state},playCurrentScene(){this.state='Playing'}};
  const parent={postMessage:message=>messages.push(message)}, token='00000000-0000-4000-8000-000000000000';
- const context=vm.createContext({HTMLMediaElement:Track,window:{__mindexKeynoteController:e,__mindexKeynoteOriginalMediaSource:originalSource},parent,document:{querySelectorAll:()=>tracks.filter(x=>x.isConnected)},addEventListener:(name,fn)=>handlers.set(name,fn),setInterval:fn=>{tick=fn;return 1},clearInterval(){},setTimeout,clearTimeout,Promise,Map,Set,Date,Error,JSON,Number});
+ const context=vm.createContext({HTMLMediaElement:Track,window:{__mindexKeynoteController:e,__mindexKeynoteOriginalMediaSource:originalSource},parent,document:{querySelectorAll:()=>tracks.filter(x=>x.isConnected)},addEventListener:(name,fn)=>handlers.set(name,fn),queueMicrotask:fn=>{start=fn},setInterval:fn=>{tick=fn;return 1},clearInterval(){},setTimeout,clearTimeout,Promise,Map,Set,Date,Error,JSON,Number});
  vm.runInContext(`(${keynoteHtmlFrameBridge.toString()})(${JSON.stringify(token)})`,context);
  const send=async(request,source=parent,overrideToken=token)=>{handlers.get('message')({source,data:{type:'mindex-keynote-html-command',token:overrideToken,request}});await new Promise(setImmediate)};
- return {e,Track,tracks,messages,send,tick:()=>tick(),ready:()=>tick(),close:()=>handlers.get('pagehide')()};
+ return {e,Track,tracks,messages,send,tick:()=>tick(),ready:()=>{const run=start;start=null;run?.();tick?.()},close:()=>handlers.get('pagehide')()};
 }
 test('opaque frame commands require parent/token and immutable receipts prevent replay',async()=>{
  const f=fixture();f.ready();
