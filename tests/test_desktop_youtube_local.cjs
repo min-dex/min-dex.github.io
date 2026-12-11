@@ -18,10 +18,9 @@ async function main() {
     const reserve = net.createServer().listen(0,'127.0.0.1'); await once(reserve,'listening');
     const port = reserve.address().port; await new Promise(ok=>reserve.close(ok));
     const key = 'isolated-demo-key';
-    sink = spawn(ffmpeg,['-loglevel','error','-listen','1','-timeout','45','-i','rtmp://127.0.0.1:'+port+'/live2/'+key,'-c','copy','-f','flv',file('received.flv')],{stdio:'ignore'});
-    const received = once(sink,'close');
     let publishes = 0, matchingKey = false;
     const connectReceiver = async socket => {
+      if (!sink) throw new Error('No RTMP receiver should be needed before recording is confirmed');
       // The FFmpeg listener starts asynchronously, especially on a cold Intel runner.
       // Keep this TLS session open until the loopback receiver can accept it.
       for (let attempt = 0; attempt < 40 && !socket.destroyed; attempt++) {
@@ -185,6 +184,10 @@ async function main() {
     assert.equal(publishes,0);
     assert.equal(await app.evaluate(()=>globalThis.__recordDialogFixture.calls),1);
     await app.evaluate((_electron,destination)=>{ globalThis.__recordDialogFixture.destination=destination; },file('recording.mp4'));
+    // Start the receiver's accept timeout only after app startup and the
+    // cancelled-dialog check. On a slow runner those checks can exceed it.
+    sink = spawn(ffmpeg,['-loglevel','error','-listen','1','-timeout','45','-i','rtmp://127.0.0.1:'+port+'/live2/'+key,'-c','copy','-f','flv',file('received.flv')],{stdio:'ignore'});
+    const received = once(sink,'close');
     // Classify received.flv at 4 fps; partial files decode the packets already written.
     const receivedPhases = () => {
       const decode = args => execFileSync(ffmpeg,['-loglevel','error','-i',file('received.flv'),...args,'pipe:1'],{maxBuffer:40*1024*1024,stdio:['ignore','pipe','ignore']});
@@ -206,7 +209,12 @@ async function main() {
       return {phases,runs};
     };
     await panel.locator('#ytStart').click();
-    await panel.waitForFunction(()=>document.querySelector('#ytStatus').textContent==='송출·녹화 중',null,{timeout:30000});
+    try {
+      await panel.waitForFunction(()=>document.querySelector('#ytStatus').textContent==='송출·녹화 중',null,{timeout:30000});
+    } catch (error) {
+      const status = await panel.locator('#ytStatus').textContent();
+      throw new Error('First recording status: '+status+'; TLS connections: '+publishes+'; receiver exit: '+sink.exitCode,{cause:error});
+    }
     assert.equal(await panel.locator('#ytKey').inputValue(),'');
     await sleep(2200);
     await panel.getByText('유튜브 송출 차단',{exact:true}).click();
