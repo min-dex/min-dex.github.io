@@ -78,9 +78,11 @@ for (const type of ['sunday-first','sunday-second','sunday-main']) {
   if(h.song_id!==hymn.song_id||h.version_id!==hymn.version_id||parseServiceItemMemo(h.memo).formHint!=='V2-C-V1-C')throw Error('round-trip content lost');
   if(!replaceServiceOfferingSpecial(h,'video'))throw Error('video switch failed');
   const videoRows=buildWorshipPersistenceRows(svc,[h,prayer],{},{});
-  let videoItems=projectWorshipServiceItemsFromTemplate(svc,groupWorshipElements(videoRows.sections,videoRows.elements)[svc.id]);
-  const v=videoItems.find(i=>i.label==='봉헌찬양');
-  if(!v||videoItems.some(i=>i.label==='봉헌찬송')||v.song_id||v.version_id)throw Error('video projection lost type');
+  const videoItems=projectWorshipServiceItemsFromTemplate(svc,groupWorshipElements(videoRows.sections,videoRows.elements)[svc.id]);
+  const offeringItems=videoItems.filter(serviceItemCanToggleOfferingSpecial);
+  const v=offeringItems[0];
+  if(offeringItems.length!==1||v.id!==h.id||v.label!=='봉헌찬송'||v.song_id||v.version_id
+    ||!isOfferingVideoItem(v,parseServiceItemMemo(v.memo))||sundayEditSyncEligible(v,svc))throw Error('video projection changed the offering row or its source');
   if(serviceMemoInputMode(parseServiceItemMemo(v.memo),v)!=='asset')throw Error('video input mode lost');
   if(!replaceServiceOfferingSpecial(v,'hymn'))throw Error('return from video failed');
   if(v.song_id||v.version_id||v.raw_title||parseServiceItemMemo(v.memo).formHint||parseServiceItemMemo(v.memo).offeringVariants)throw Error('video return revived prior song/version/form');
