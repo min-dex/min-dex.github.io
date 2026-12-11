@@ -74,17 +74,30 @@ async function connectPresenterKeynoteBridge() {
   finally { presenterKeynoteBridgePairing = null; }
 }
 
-async function preparePresenterKeynoteBrowserFile(file, unchanged = () => true) {
+const verifiedPresenterKeynoteFolders = new WeakMap();
+
+function verifiedPresenterKeynoteFolder(files, sourceSha256) {
+  const entry = verifiedPresenterKeynoteFolders.get(files);
+  if (!entry || entry.manifest.sourceSha256 !== sourceSha256 || entry.snapshot.length !== files.length
+    || !entry.snapshot.every((file, index) => file === files[index])) return null;
+  return entry;
+}
+
+async function preparePresenterKeynoteBrowserFile(file, unchanged = () => true, sourceSha256 = '') {
   await connectPresenterKeynoteBridge();
   if (!unchanged()) throw Error('예배나 입력이 변경됐습니다. 기존 작업을 보존했습니다.');
   showToast('Keynote 슬라이드를 준비하고 있습니다.', 'info');
-  const originalHash = await presenterPptxDigest(await file.arrayBuffer());
+  const originalHash = sourceSha256 || await presenterPptxDigest(await file.arrayBuffer());
   const converted = await presenterKeynoteBridgeRequest('/convert', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file }, 320000);
   const manifest = converted.manifest;
-  if (!/^[a-f0-9-]{36}$/.test(converted.id) || manifest?.sourceSha256 !== originalHash) throw Error('변환된 자료가 선택한 원본과 일치하지 않습니다.');
+  if (!/^[a-f0-9-]{36}$/.test(converted.id) || manifest?.sourceSha256 !== originalHash
+    || manifest.format !== 'apple-keynote-html-v1' || !/\.(jpeg|jpg|png)$/.test(manifest.slides?.[0]?.thumbnail || '')) {
+    throw Error('변환된 자료가 선택한 원본과 일치하지 않습니다.');
+  }
   const module = await keynoteHtmlRuntime();
   module.validateKeynoteHtmlManifest(manifest, manifest);module.assertKnownKeynoteHtmlRuntime(manifest);
-  const manifestFile = new File([JSON.stringify(manifest)], 'manifest.json');
+  const manifestBytes = new TextEncoder().encode(JSON.stringify(manifest));
+  const manifestFile = new File([manifestBytes], 'manifest.json');
   if (manifestFile.size > 2 * 1024 * 1024) throw Error('Keynote 재생 정보가 너무 큽니다.');
   const files = [], entries = Object.entries(manifest.files);let cursor = 0;
   const preparedFile = (bytes, name) => {
@@ -112,6 +125,8 @@ async function preparePresenterKeynoteBrowserFile(file, unchanged = () => true) 
   }));
   if (!unchanged()) throw Error('예배나 입력이 변경됐습니다. 기존 작업을 보존했습니다.');
   Object.defineProperty(manifestFile, 'webkitRelativePath', { value: 'playback/manifest.json' });files.push(manifestFile);
+  const byName = new Map(files.map(file => [file.webkitRelativePath.slice('playback/'.length), file]));
+  verifiedPresenterKeynoteFolders.set(files, { snapshot: files.slice(), module, byName, manifestBytes, manifest });
   return files;
 }
 
@@ -136,15 +151,17 @@ function choosePresenterKeynoteRecovery(message) {
   });
 }
 
-async function preparePresenterKeynoteWithRecovery(file, unchanged) {
+async function preparePresenterKeynoteWithRecovery(file, unchanged, sourceSha256 = '') {
+  const originalHash = sourceSha256 || await presenterPptxDigest(await file.arrayBuffer());
   while (unchanged()) {
-    try { return await preparePresenterKeynoteBrowserFile(file, unchanged); }
+    try { return await preparePresenterKeynoteBrowserFile(file, unchanged, originalHash); }
     catch (error) {
       if (error.name === 'AbortError' || !unchanged()) throw error;
       let choice = await choosePresenterKeynoteRecovery(error.message || 'Mac의 Keynote 도우미를 확인해 주세요.');
       while (Array.isArray(choice) && unchanged()) {
         try {
-          await validatePresenterKeynoteFolder(choice, await presenterPptxDigest(await file.arrayBuffer()));
+          const verified = await validatePresenterKeynoteFolder(choice, originalHash);
+          verifiedPresenterKeynoteFolders.set(choice, { ...verified, snapshot: choice.slice() });
           return choice;
         } catch (failure) {
           if (!unchanged()) throw failure;
@@ -172,7 +189,7 @@ async function connectPresenterKeynoteItemAutomatically(button) {
     if (!unchanged()) throw Error('예배나 입력이 변경돼 기존 작업을 보존했습니다.');
     const bytes = await readPresenterPptxSource(new URL(original.url));
     if (await presenterPptxDigest(bytes) !== original.sha256) throw Error('Keynote 원본을 다시 확인해 주세요.');
-    files = await preparePresenterKeynoteBrowserFile(new File([bytes], original.name, { type: 'application/vnd.apple.keynote' }), unchanged);
+    files = await preparePresenterKeynoteBrowserFile(new File([bytes], original.name, { type: 'application/vnd.apple.keynote' }), unchanged, original.sha256);
   } catch (error) { showToast(error.message || 'Keynote를 준비하지 못했습니다.', 'error');return false; }
   finally { presenterPptxImports.delete(serviceId);button.disabled = false; }
   if (!unchanged()) { showToast('예배나 입력이 변경돼 기존 작업을 보존했습니다.', 'info');return false; }

@@ -102,7 +102,7 @@ export function keynoteFrameDocument({ baseUrl, player, token, bridge, mediaFile
   const safeScript = x => x.replace(/<\/script/gi, '<\\/script');
   const policy = `default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob: ${base.href}; style-src 'unsafe-inline' ${base.href}; img-src data: blob: ${base.href}; media-src blob: ${base.href}; connect-src ${base.href}; worker-src blob: ${base.href}; font-src data: ${base.href}; base-uri ${base.href}; form-action 'none'`;
   const media = mediaFiles.length ? `window.__mindexKeynoteMediaReady=(${keynoteMediaPartsBootstrap.toString()})(${JSON.stringify(mediaFiles)},${JSON.stringify(base.href)},${JSON.stringify(token)});` : '';
-  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${escape(policy)}"><base href="${escape(base.href)}"><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0;width:100%;height:100%;background:black;overflow:hidden}</style></head><body id="body" bgcolor="black"><div id="stageArea"><div id="stage" class="stage"></div><div id="hyperlinkPlane" class="stage"></div></div><div id="slideshowNavigator"></div><div id="slideNumberControl"></div><div id="slideNumberDisplay"></div><div id="helpPlacard"></div><div id="waitingIndicator"><div id="waitingSpinner"></div></div><script>${safeScript(`(${bridge.toString()})(${JSON.stringify(token)});${media}`)}</script><script>${safeScript(player)}</script></body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${escape(policy)}"><base href="${escape(base.href)}"><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0;width:100%;height:100%;background:black;overflow:hidden}#helpPlacard,#slideshowNavigator,#slideNumberControl,#slideNumberDisplay,#waitingIndicator{opacity:0!important;visibility:hidden!important;pointer-events:none!important}</style></head><body id="body" bgcolor="black"><div id="stageArea"><div id="stage" class="stage"></div><div id="hyperlinkPlane" class="stage"></div></div><div id="slideshowNavigator"></div><div id="slideNumberControl"></div><div id="slideNumberDisplay"></div><div id="helpPlacard"></div><div id="waitingIndicator"><div id="waitingSpinner"></div></div><script>${safeScript(`(${bridge.toString()})(${JSON.stringify(token)});${media}`)}</script><script>${safeScript(player)}</script></body></html>`;
 }
 
 // Runs in the opaque playback frame. Only verified bounded parts become media URLs.
@@ -118,26 +118,38 @@ export async function keynoteMediaPartsBootstrap(files, baseUrl, token) {
     for (const file of files) {
       if (!Number.isSafeInteger(file.size) || file.size < 1 || file.size > 300 * 1024 * 1024 || !Array.isArray(file.parts) || file.parts.length > 32) throw Error('Invalid media');
       total += file.size;if (total > 500 * 1024 * 1024) throw Error('Invalid media total');
-      const buffer = new Uint8Array(file.size);let size = 0;
-      for (const part of file.parts) {
+      let size = 0;
+      const parts = file.parts.map(part => {
         if (!/^assets\/mindex-parts\/\d+\/part-\d+\.bin$/.test(part.path || '') || !Number.isSafeInteger(part.size) || part.size < 1 || part.size > 16 * 1024 * 1024) throw Error('Invalid part');
+        const offset = size;
+        size += part.size;
+        return { ...part, offset };
+      });
+      if (size !== file.size) throw Error('Missing media');
+      const buffer = new Uint8Array(size);
+      const readPart = async part => {
         const url = new URL(part.path, base);
         if (url.origin !== base.origin || !url.pathname.startsWith(base.pathname)) throw Error('Invalid part URL');
         const pending = setTimeout(() => controller.abort(), 30000);
-        let bytes;
+        const bytes = buffer.subarray(part.offset, part.offset + part.size);
         try {
           const response = await fetch(url.href, { credentials: 'omit', redirect: 'error', signal: controller.signal });
           if (!response.ok || Number(response.headers.get('content-length')) > part.size || !response.body) throw Error('Missing part');
-          const reader = response.body.getReader(), pieces = [];let length = 0;
-          for (;;) { const { done, value } = await reader.read();if (done) break;length += value.byteLength;if (length > part.size) { await reader.cancel();throw Error('Oversize part'); }pieces.push(value); }
+          const reader = response.body.getReader();let length = 0;
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (length + value.byteLength > part.size) { await reader.cancel();throw Error('Oversize part'); }
+            bytes.set(value, length);
+            length += value.byteLength;
+          }
           if (length !== part.size) throw Error('Truncated part');
-          bytes = new Uint8Array(length);let offset = 0;for (const piece of pieces) { bytes.set(piece, offset);offset += piece.byteLength; }
         } finally { clearTimeout(pending); }
         if (await hash(bytes) !== part.sha256) throw Error('Changed part');
-        if (size + bytes.byteLength > file.size) throw Error('Oversize media');
-        buffer.set(bytes, size);size += bytes.byteLength;
-      }
-      if (size !== file.size) throw Error('Missing media');
+      };
+      let cursor = 0;
+      const worker = async () => { while (!controller.signal.aborted && cursor < parts.length) await readPart(parts[cursor++]); };
+      await Promise.all([worker(), worker(), worker()]);
       if (await hash(buffer) !== file.sha256) throw Error('Changed media');
       const blob = new Blob([buffer], { type: /\.mov$/i.test(file.path) ? 'video/quicktime' : 'video/mp4' });
       const canonical = new URL(file.path, base).href, url = URL.createObjectURL(blob);
@@ -166,20 +178,21 @@ export function keynoteHtmlFrameBridge(token) {
   let recoveryEpoch = 0;
   let currentRequest = '', restored = null, lastMessage = '', version = 0;
   const receipts = new Map(), media = new Set(), resumeIntent = new Set();
-  let activationButton = null, activationPending = false;
+  let activationRequired = false, activationPending = false;
   const sourceOf = track => window.__mindexKeynoteOriginalMediaSource?.(track.currentSrc || track.src) || track.currentSrc || track.src;
-  function requireActivation() {
-    if (activationButton || disposed) return;
-    activationButton = document.createElement('button');activationButton.dataset.keynoteActivate = '';activationButton.textContent = '영상·음원 재생 허용';
-    activationButton.style.cssText = 'position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:2147483647;padding:14px 24px;border:0;border-radius:12px;background:#fff;color:#111;font:18px system-ui;cursor:pointer';
-    activationButton.onclick = () => {
-      if (activationPending) return;activationPending = true;held = false;
-      // Calls are made synchronously inside the real user gesture, including Safari.
-      const pending = [...resumeIntent].filter(track => !track.ended).map(track => play.call(track));
-      void Promise.all(pending).then(() => { activationButton?.remove();activationButton = null;restored = null;report('activated', { checkpoint: checkpoint() }); })
-        .catch(() => { activationPending = false;report('media-blocked', { message: '송출 화면에서 영상·음원 재생을 허용해 주세요.' }); });
-    };
-    document.body.append(activationButton);
+  function activateMedia() {
+    if (!activationRequired || activationPending || disposed) return;
+    activationPending = true;held = false;
+    // Keep media activation on the trusted click, including Safari.
+    const pending = [...resumeIntent].filter(track => !track.ended).map(track => play.call(track));
+    const epoch = recoveryEpoch;
+    void Promise.all(pending).then(() => {
+      if (epoch !== recoveryEpoch || disposed) return;
+      activationPending = false;activationRequired = false;restored = null;report('activated', { checkpoint: checkpoint() });
+    }).catch(() => {
+      if (epoch !== recoveryEpoch || disposed) return;
+      activationPending = false;report('media-blocked', { message: '송출 창을 직접 클릭해 영상·음원을 재생해 주세요.', requiresGesture: true });
+    });
   }
   const play = HTMLMediaElement.prototype.play, pause = HTMLMediaElement.prototype.pause;
   HTMLMediaElement.prototype.pause = function () { resumeIntent.delete(this);return pause.call(this); };
@@ -188,8 +201,10 @@ export function keynoteHtmlFrameBridge(token) {
     if (!restored || !held || restored.media?.some(saved => saved.src === sourceOf(this) && (saved.resume ?? !saved.paused))) resumeIntent.add(this);
     if (held || disposed) { pause.call(this);return Promise.resolve(); }
     const epoch = recoveryEpoch;
-    return play.call(this).catch(error => { if (epoch !== recoveryEpoch || disposed) return;if (error.name === 'NotAllowedError') requireActivation();
-      report('media-blocked', { message: error.name === 'NotAllowedError' ? '송출 화면에서 영상·음원 재생을 허용해 주세요.' : '포함된 미디어 재생을 확인해 주세요.' }); });
+    return play.call(this).catch(error => { if (epoch !== recoveryEpoch || disposed) return;
+      if (error.name === 'NotAllowedError') activationRequired = true;
+      report('media-blocked', { message: error.name === 'NotAllowedError' ? '송출 창을 직접 클릭해 영상·음원을 재생해 주세요.' : '포함된 미디어 재생을 확인해 주세요.',
+        requiresGesture: error.name === 'NotAllowedError' }); });
   };
   const engine = () => window.__mindexKeynoteController;
   const stable = () => ['IdleAtInitialState', 'IdleAtFinalState'].includes(engine()?.state);
@@ -267,7 +282,7 @@ export function keynoteHtmlFrameBridge(token) {
     const old = receipts.get(request.id);
     if (old) { if (old.digest !== digest) report('error', { id: request.id, message: '같은 요청 번호를 다른 조작에 사용할 수 없습니다.' });else if (old.response) report('ack', old.response);return; }
     if (receipts.size >= 10000) { report('error', { message: '송출 요청 한도에 도달했습니다.' });return; }
-    if (['status', 'select'].includes(request.action)) recoveryEpoch++;
+    if (['status', 'select'].includes(request.action)) { recoveryEpoch++;activationPending = false; }
     const epoch = recoveryEpoch;
     const receipt = { digest, response: null };receipts.set(request.id, receipt);
     const execute = async () => {
@@ -283,7 +298,7 @@ export function keynoteHtmlFrameBridge(token) {
           || request.scene < 0 || request.scene >= e.script.numScenes || e.scriptManager.slideIndexFromSceneIndex(request.scene) !== request.page
           || (request.scene > 0 && e.scriptManager.slideIndexFromSceneIndex(request.scene - 1) === request.page)) throw Error('선택한 Keynote 슬라이드 위치를 확인해 주세요.');
         held = true;tracks().forEach(m => pause.call(m));resumeIntent.clear();restored = null;
-        activationButton?.remove();activationButton = null;activationPending = false;
+        activationRequired = false;activationPending = false;
         if (!stable()) e.changeState('ReadyToJump');
         e.jumpToScene(request.scene, false);await settled(epoch);held = false;uncertain = false;
       }
@@ -320,23 +335,31 @@ export function keynoteHtmlFrameBridge(token) {
   // Parent owns navigation. Hyperlinks, keys and pointer events never bypass its
   // command receipts or navigate out of the sandbox.
   for (const name of ['keydown', 'keypress', 'click', 'contextmenu', 'mousedown', 'mouseup', 'pointerdown', 'pointerup', 'touchstart', 'touchend']) addEventListener(name, event => {
-    const activation = event.target?.closest?.('[data-keynote-activate]');
-    if (activation && (event.type === 'click' || (event.type === 'keydown' && ['Enter', ' '].includes(event.key)))) activationButton?.onclick?.(event);
+    if (event.isTrusted && event.type === 'click') activateMedia();
     event.preventDefault();event.stopImmediatePropagation();
   }, { capture: true, passive: false });
-  const timer = setInterval(() => {
-    if (disposed) return;
-    if (window.__mindexKeynoteMediaReady && !window.__mindexKeynoteMediaPrepared) return;
-    const e = engine();
-    if (!ready && e?.script?.numScenes && e.currentSceneIndex >= 0) {
-      ready = true;
-      const first = checkpoint() || { scene: e.currentSceneIndex, phase: 'initial', nextScene: e.nextSceneIndex, slide: e.scriptManager.slideIndexFromSceneIndex(e.currentSceneIndex), atEnd: false, media: tracks().map(m => ({ src: sourceOf(m), time: Number(m.currentTime) || 0, paused: m.paused, resume: resumeIntent.has(m) && !m.ended })) };
-      report('ready', { scenes: e.script.numScenes, pages: e.script.slideList.length, checkpoint: first });
-    }
-    if (!ready) return;
+  let timer;
+  const reportCheckpoint = () => {
     const value = checkpoint();if (!value) return;const signature = JSON.stringify(value);
     if (signature !== lastMessage) { lastMessage = signature;report('checkpoint', { checkpoint: value, version: ++version, requestId: currentRequest, held }); }
-  }, 200);
+  };
+  const waitForFirstFrame = () => {
+    if (disposed) return;
+    const e = engine();
+    const first = checkpoint();
+    if (!first || !e.script.numScenes || e.currentSceneIndex < 0) {
+      timer = setTimeout(waitForFirstFrame, 32);
+      return;
+    }
+    ready = true;
+    report('ready', { scenes: e.script.numScenes, pages: e.script.slideList.length, checkpoint: first });
+    timer = setInterval(reportCheckpoint, 200);
+  };
+  queueMicrotask(() => {
+    if (window.__mindexKeynoteMediaReady) {
+      void window.__mindexKeynoteMediaReady.then(prepared => { if (prepared) waitForFirstFrame(); });
+    } else waitForFirstFrame();
+  });
   addEventListener('pagehide', () => { disposed = true;held = true;tracks().forEach(m => m.pause());clearInterval(timer); });
 }
 

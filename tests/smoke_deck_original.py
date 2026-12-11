@@ -37,7 +37,11 @@ try:
      const manifest=new File([JSON.stringify({pages:20})],'manifest.json');
      Object.defineProperty(manifest,'webkitRelativePath',{value:'playback/manifest.json'});return [manifest];
     };
-    importPresenterKeynoteHtml=async()=>true;
+    validatePresenterKeynoteFolder=async()=>({manifest:{pages:20}});
+    uploadPresenterKeynotePlayback=async(_prepared,original)=>({
+     format:'apple-keynote-html-v1',url:new URL('/fixture/manifest.json',location.href).href,
+     sourceSha256:original.sha256,sha256:'a'.repeat(64),pages:20,
+    });
     renderCurrentServiceModuleDetail=()=>{};renderServiceList=()=>{};updateSaveState=()=>{};markServiceElementDirty=()=>{};
     saveServiceItemMutation=async()=>{saves++;if(failSave)throw Error('uncertain save');saved=JSON.parse(JSON.stringify(item));state.dirty.service=false;return true};
     window.file=new File([new Uint8Array([80,75,3,4,0,255,13,10]),'original notes and hidden slides'],'설교 원본.key',{type:'application/vnd.apple.keynote'});
@@ -50,6 +54,7 @@ try:
     const memo=parseServiceItemMemo(saved.memo),asset=normalizeServiceAsset(memo.asset);
     check(memo.note==='Keep note'&&memo.elementType==='file'&&asset.kind==='file'&&!asset.slides&&!asset.pptx,'key converted or note lost');
     check(asset.original.name===file.name&&asset.original.sha256===before&&asset.original.size===file.size,'original metadata lost');
+    check(asset.keynoteHtml?.sourceSha256===before&&asset.keynoteHtml.pages===20,'atomic import omitted playback');
     const records=normalizeServiceDocumentSourceRecords([{elementId:item.id,asset}]);
     check(records[0].asset.original.sha256===before,'document source metadata lost');
     const rows=sanitizeWorshipPersistenceRows({sections:[],elements:[{id:item.id,asset,config:{asset}}]});
@@ -59,6 +64,11 @@ try:
     const replacement=refs.detailPane.querySelector('[data-presenter-pptx-file]');
     check(replacement?.accept==='.key,.pptx'&&replacement.hasAttribute('data-keynote-public-upload'),'replacement accept/consent marker');
     check(replacement.getAttribute('aria-label').includes('메모·숨긴 장 포함')&&replacement.closest('label').innerText.includes('원본 공개 저장'),'replacement discloses original storage before selection');
+    const status=replacement.closest('label').querySelector('[data-deck-import-status]');
+    setPresenterDeckImportStatus(replacement,'슬라이드 준비 중…');
+    check(!status.hidden&&status.textContent==='슬라이드 준비 중…'&&status.getAttribute('role')==='status','inline status unavailable');
+    setPresenterDeckImportStatus(replacement,'');
+    check(status.hidden&&!replacement.closest('label').querySelector('[data-deck-file-label]').hidden,'chooser did not recover after preparation');
     return {saved,hash:before};
    }''')
    page.get_by_text('자료 관리',exact=True).click()

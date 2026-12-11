@@ -10,7 +10,7 @@ const resources={'assets/player/main.js':new TextEncoder().encode('protocol fixt
 const files=Object.fromEntries(await Promise.all(Object.entries(resources).map(async([name,b])=>[name,{size:b.length,sha256:await hash(b)}])));
 const manifest={format:'apple-keynote-html-v1',sourceSha256:sourceHash,pages:1,scenes:1,slides:[{thumbnail:'assets/slide.jpeg',sceneStart:0,scenes:1}],files};
 function context(extra={}) {
-  return vm.createContext({console,File,URL,AbortController,setTimeout,clearTimeout,crypto:webcrypto,TextDecoder,Uint8Array,JSON,Number,Promise,Date,Error,Map,Set,
+  return vm.createContext({console,File,URL,AbortController,setTimeout,clearTimeout,crypto:webcrypto,TextDecoder,TextEncoder,Uint8Array,JSON,Number,Promise,Date,Error,Map,Set,
     document:{addEventListener(){}},presenterPptxDigest:hash,showToast(){},
     keynoteHtmlRuntime:async()=>({...engine,assertKnownKeynoteHtmlRuntime:()=>{}}),...extra});
 }
@@ -31,6 +31,12 @@ test('browser conversion verifies source and every resource; edit and corruption
       const result=await vm.runInContext('preparePresenterKeynoteBrowserFile(file,unchanged)',ctx);
       assert.equal(result.length,4);assert.ok(result.every(f=>f.webkitRelativePath.startsWith('playback/')));
       assert.equal(JSON.parse(await result.find(f=>f.name==='manifest.json').text()).sourceSha256,sourceHash);
+      ctx.prepared=result;
+      ctx.sourceHash=sourceHash;
+      assert.equal(vm.runInContext('verifiedPresenterKeynoteFolder(prepared,sourceHash).byName.size',ctx),4);
+      assert.equal(vm.runInContext('verifiedPresenterKeynoteFolder(prepared.slice(),sourceHash)',ctx),null);
+      result[0]=new File(['different'],'edited');
+      assert.equal(vm.runInContext('verifiedPresenterKeynoteFolder(prepared,sourceHash)',ctx),null);
     }else await assert.rejects(vm.runInContext('preparePresenterKeynoteBrowserFile(file,unchanged)',ctx));
     assert.ok(calls>0);
   }

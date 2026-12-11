@@ -46,7 +46,9 @@ function runPresenterAction(action, serviceId = state.selectedServiceId, options
   // A board selection is for offline editing. Once the controller is live, the
   // active output slide is the only meaningful focus state.
   if (presenterControllerIsLive(serviceId)) clearPresenterBoardSelection({ render: false });
-  const previousSlide = p.slides[p.index];
+  const previousIndex = p.index;
+  const wasSafetyBlank = p.safetyBlank;
+  const previousSlide = p.slides[previousIndex];
   const sameDeck = preparePresenterNavigation(serviceId);
 
   p.jumpDraft = "";
@@ -97,18 +99,15 @@ function runPresenterAction(action, serviceId = state.selectedServiceId, options
   syncServiceMusicWithPresenterContext(serviceId, { render: false });
   publishPresenterState();
   const currentSlide = p.slides[p.index];
-  const step = action === "next" || action === "prev";
   const sameCitation = previousSlide?.type === "scripture" && previousSlide.citationQuickInsert
     && currentSlide?.type === "scripture" && currentSlide.citationQuickInsert
     && previousSlide.elementId && previousSlide.elementId === currentSlide.elementId;
   const citationBoundary = (previousSlide?.citationQuickInsert || currentSlide?.citationQuickInsert) && !sameCitation;
-  const liveNavigation = sameDeck && step && !citationBoundary && presenterControllerIsLive(serviceId);
-  if (liveNavigation && p.outputWindow && !p.outputWindow.closed
-    && options.scroll !== false && !options.focusActiveSlide
-    && state.module === "presenter" && state.selectedServiceId === serviceId) {
-    schedulePresenterNavigationControls(serviceId, options);
-    return;
-  }
+  const liveNavigation = sameDeck && !p.safetyBlank && !citationBoundary && presenterControllerIsLive(serviceId);
+  const waitForMediaFrame = presenterNavigationWaitsForMedia(previousIndex, p.index, currentSlide);
+  if (liveNavigation && !wasSafetyBlank && !options.blankMode
+    && (!options.focusActiveSlide || waitForMediaFrame)
+    && scheduleLivePresenterNavigationControls(serviceId, options, waitForMediaFrame)) return;
   cancelPresenterNavigationControls();
   updatePresenterNavigationControls(serviceId, liveNavigation, options);
 }
@@ -117,7 +116,7 @@ function updatePresenterNavigationControls(serviceId, liveNavigation, options) {
   renderPresenterControlState(serviceId, liveNavigation);
   const { index } = state.presenter;
   if (options.scrollOutline !== false) scrollPresenterOutlineToActive(serviceId);
-  if (options.scroll !== false) scrollPresenterBoardToIndex(serviceId, index);
+  if (options.scroll !== false) scrollPresenterBoardToIndex(serviceId, index, options.forceScroll ? { force: true } : undefined);
   if (options.focusActiveSlide === true) focusPresenterBoardLiveSlide(serviceId, index);
 }
 
@@ -447,13 +446,11 @@ function jumpPresenterToSlideInput(input) {
   if (!serviceId || !Number.isFinite(requested)) return;
   state.presenter.jumpDraft = "";
   const index = requested - 1;
-  runPresenterAction("jump", serviceId, { index });
+  runPresenterAction("jump", serviceId, { index, scroll: index !== -1, forceScroll: true });
   const count = state.presenter.serviceId === serviceId
     ? state.presenter.slides.length
     : buildServicePresenterSlides(serviceId).length;
-  if (isValidPresenterIndex(index, count)) {
-    scrollPresenterBoardToIndex(serviceId, index, { force: true });
-  } else {
+  if (!isValidPresenterIndex(index, count)) {
     // An out-of-range number leaves the output untouched; show the current slide again.
     clearPresenterJumpDraft(serviceId);
   }
@@ -2218,7 +2215,7 @@ function presenterReferenceMediaPendingSlide(item = {}, section = {}, index = 0)
 function buildPresenterSlidesForServiceItem(item, service, index, options = {}) {
   item = serviceItemWithSharedSundayContent(item, service);
   const initialMemo = parseServiceItemMemo(item?.memo);
-  initialMemo.introSlide = childrenOfferingVideoIntro(item, initialMemo, service);
+  initialMemo.introSlide = offeringVideoIntro(item, initialMemo);
   if (isPublicFixedDoxologyServiceItem(item, initialMemo, service) && !item?._worshipElementTemplateModified) {
     item = { ...item, raw_title: publicFixedDoxologyDisplayText(service) };
   }

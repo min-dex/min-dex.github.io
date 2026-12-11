@@ -1651,10 +1651,10 @@ function commitPresenterJumpDraft(serviceId = state.presenter.serviceId, options
   if (!Number.isFinite(requested)) return;
   state.presenter.jumpDraft = "";
   const index = requested - 1;
-  runPresenterAction("jump", serviceId, { index, scroll: false, focusActiveSlide: options.focusActiveSlide === true });
-  if (isValidPresenterIndex(index, state.presenter.slides.length)) {
-    scrollPresenterBoardToIndex(serviceId, index, { force: true });
-  } else {
+  runPresenterAction("jump", serviceId, {
+    index, scroll: index !== -1, forceScroll: true, focusActiveSlide: options.focusActiveSlide === true,
+  });
+  if (!isValidPresenterIndex(index, state.presenter.slides.length)) {
     clearPresenterJumpDraft(serviceId);
   }
 }

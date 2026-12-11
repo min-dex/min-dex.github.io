@@ -1766,6 +1766,10 @@ function handlePresenterControllerMessage(message = {}) {
     acknowledgePresenterCitationOutput(message);
     return;
   }
+  if (message.type === "presenter-media-frame") {
+    releasePresenterNavigationForMediaFrame(message.messageId);
+    return;
+  }
   if (["presenter-ready", "presenter-heartbeat"].includes(message.type)) {
     state.presenter.outputTransportVersion = Number(message.transportVersion) || 0;
   }
@@ -2268,10 +2272,14 @@ function initPresenterOutputCore() {
       window.clearTimeout(storedStateFallbackTimer);
       storedStateFallbackTimer = null;
     }
+    const distant = currentPayload && currentPayload.serviceId === payload?.serviceId && Math.abs(currentPayload.index - payload.index) > 1;
     currentPayload = normalizePresenterPayload(payload);
     syncPresenterOutputDocumentTitle(currentPayload);
     renderPresenterOutput(currentPayload, {
       onAutoAdvance: requestPresenterOutputNext,
+      onMediaFrame: distant ? messageId => sendControllerMessage({
+        type: "presenter-media-frame", messageId, clientId: outputClientId,
+      }) : null,
       onCitationDisplayed: (receipt) => sendControllerMessage({
         ...receipt, type: "presenter-citation-displayed", clientId: outputClientId,
       }),
@@ -2852,6 +2860,7 @@ function commitPresenterOutputFrame(root, payload, slide, frameState, token, opt
     const layers = presenterOutputLayers(root);
     if (!layers) return;
     if (layers.active?.dataset?.presenterFrameKey === frameKey) {
+      if (!root._keynoteHtml && root._keynoteHeldHost) clearHeldPresenterKeynoteFrame(root);
       applyPresenterOutputFrameState(root, frameState);
       reportCitation();
       bindPresenterOutputAutoAdvance(root, payload, slide, options, token);
@@ -2878,6 +2887,9 @@ function commitPresenterOutputFrame(root, payload, slide, frameState, token, opt
       fitPresenterSermonTitleText(nextLayer);
       bindPresenterOutputAutoAdvance(root, payload, slide, options, token);
       const video = nextLayer.querySelector("video.presenter-video");
+      if (options.onMediaFrame && presenterSlideHasMediaFrame(slide)) {
+        reportPresenterNavigationMediaFrame(nextLayer, video, token, () => options.onMediaFrame(payload.messageId));
+      }
       if (video?.autoplay && video.paused) void requestPresenterVideoPlayback(video);
     });
     warmPresenterOutputImages(payload, slide || null);
@@ -2910,24 +2922,40 @@ function populatePresenterOutputLayer(layer, html) {
   template.innerHTML = html;
   layer._pptxSession?.destroy();
   layer._pptxSession = null;
-  layer.replaceChildren(template.content);
-  const placeholder = layer.querySelector("video.presenter-video");
+  const placeholder = template.content.querySelector("video.presenter-video");
   const source = normalizePresenterMediaSource(placeholder?.getAttribute("src") || "");
   const warmed = presenterOutputVideoWarmupCache.get(source)?.video;
   if (warmed && !warmed.error && warmed.paused && warmed.currentTime === 0
     && warmed.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
     presenterOutputVideoWarmupCache.delete(source);
-    // Keep the decoded first frame and network buffer; never reset src or load().
-    for (const attribute of [...warmed.attributes]) {
-      if (attribute.name !== "src") warmed.removeAttribute(attribute.name);
-    }
-    for (const attribute of placeholder.attributes) {
-      if (attribute.name !== "src") warmed.setAttribute(attribute.name, attribute.value);
-    }
+    // Substitute inside the inert template so the placeholder cannot start a
+    // second request. Keep the decoded frame and never reset src or load().
+    substitutePresenterOutputMedia(template, placeholder, warmed);
     warmed.muted = placeholder.muted;
     warmed.defaultMuted = placeholder.defaultMuted;
-    placeholder.replaceWith(warmed);
   }
+  const imagePlaceholder = template.content.querySelector("img.presenter-image");
+  if (imagePlaceholder) {
+    const imageSource = normalizePresenterMediaSource(imagePlaceholder.getAttribute("src") || "");
+    const decoded = presenterOutputImagePreloadCache.get(imageSource)?.image;
+    if (decoded && !decoded.isConnected && presenterOutputImageIsReady(imageSource)) {
+      substitutePresenterOutputMedia(template, imagePlaceholder, decoded);
+    }
+  }
+  layer.replaceChildren(template.content);
+}
+
+function substitutePresenterOutputMedia(template, placeholder, media) {
+  for (const attribute of [...media.attributes]) {
+    if (attribute.name !== "src") media.removeAttribute(attribute.name);
+  }
+  for (const attribute of placeholder.attributes) {
+    if (attribute.name !== "src") media.setAttribute(attribute.name, attribute.value);
+  }
+  // Keep the decoded node in its original document during substitution.
+  placeholder.removeAttribute("src");
+  document.adoptNode(template.content);
+  placeholder.replaceWith(media);
 }
 
 function activatePresenterOutputLayer(root, activeLayer, nextLayer, frameState = {}, token = presenterOutputRenderState.token, onActivated = null) {
@@ -2985,6 +3013,7 @@ function activatePresenterOutputLayer(root, activeLayer, nextLayer, frameState =
     nextLayer.classList.remove("is-next");
     // Keep composited media layers attached while swapping their visibility.
     applyPresenterOutputFrameState(root, frameState);
+    if (!root._keynoteHtml && root._keynoteHeldHost) clearHeldPresenterKeynoteFrame(root);
     if (animated) {
       nextLayer.dataset.presenterEnteringToken = String(token);
       window.setTimeout(() => {

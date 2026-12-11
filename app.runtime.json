@@ -1,6 +1,6 @@
 {
   "generator": "terser@5.44.0",
-  "version": "20261208-sunday-services-1212",
+  "version": "20261211-stability-1213",
   "options": {
     "compress": false,
     "mangle": {
@@ -14,10 +14,10 @@
       "comments": "@license|@preserve|^!"
     }
   },
-  "source_sha256": "7671048b531f0794bb5e2e720d8c7c9717e225b55d21308cab313025e1a7ba3b",
-  "runtime_sha256": "7b5e752244a2147135ee995cc570b1ee9a4ca11b66ae5bb23fb269c0cddbe065",
-  "source_bytes": 1356857,
-  "runtime_bytes": 967918,
-  "source_gzip": 311794,
-  "runtime_gzip": 244190
+  "source_sha256": "cd47bc6ff757fb9e8d82be82e45293005cf34418cedac12a475e3c3dc4d58c26",
+  "runtime_sha256": "5c59c26db4bdc6f6a44e73d147694f2802ef248153e8e8dc2d7e7238687ed394",
+  "source_bytes": 1356053,
+  "runtime_bytes": 967724,
+  "source_gzip": 311576,
+  "runtime_gzip": 244144
 }

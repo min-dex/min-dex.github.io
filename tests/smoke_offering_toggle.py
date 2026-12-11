@@ -37,6 +37,7 @@ def run(browser, url):
       state.client = {from:()=>{throw Error('Direct table write attempted')}};
       worshipAtomicClient = async () => ({commit:async request => {
         writes.push(clone(request));
+        if (typeof window.videoSaveCount === "number") window.videoSaveCount++;
         if(fail)throw Error('injected failure');
         return {sections:clone(request.rows.sections),elements:clone(request.rows.elements),
           service:{source_ref:{mindexServiceDocument:clone(request.document)}}};
@@ -118,99 +119,105 @@ def run(browser, url):
     page.wait_for_function("!state.saving && getServiceItems(state.selectedServiceId).some(x => x.label === '봉헌찬송')")
     print('PASS actual delegated button click', flush=True)
     page.evaluate("""() => {
-      const id = 'children-video-test';
-      const service = {id, type_id:'children', date:'2026-12-06'};
-      const item = {id:'video-slot', service_id:id, label:'봉헌찬양', _worshipSectionKey:'offering',
-        _worshipSlotKey:'offering.video', _worshipElementTemplateModified:true,
-        memo:serializeServiceItemMemo({elementType:'video',inputMode:'asset',note:'보존할 메모'})};
-      state.services=[service];
-      state.selectedServiceId=id;
-      state.serviceItems={[id]:[item]};
-      state.dirty.service=false;
-      const makeRow = (name, url, extra = {}) => ({
-        asset:{kind:'video', name:name+'.mp4', url},
-        source_ref:{slotKey:'offering.video'},
-        config:{introSlide:{title:name}},
-        mindex_worship_sections:{section_key:'offering',service:{service_date:'2026-11-29'}},
-        ...extra,
-      });
-      const filters = {};
-      const query = {
-        select:()=>query,
-        eq:(key,value)=>{filters[key]=value;return query},
-        order:()=>query,
-        range:async(from,to)=>{
-          if(from!==0 || to!==99 || filters.element_type!=='video' ||
-            filters['mindex_worship_sections.section_key']!=='offering' ||
-            JSON.stringify(filters['mindex_worship_sections.service.service_type_id'])!=='"children"') throw Error('video query lost its scope');
-          return {data:[makeRow('감사 노래','/fixture-1.mp4'),
-            makeRow('기쁨 노래','/fixture-2.mp4'),
-            makeRow('감사 숨김','/fixture-3.mp4',{content_state:{status:'suppressed'}}),
-            makeRow('',CHILDREN_OFFERING_VIDEO_URL,{asset:{kind:'video',name:'-.mp4',url:CHILDREN_OFFERING_VIDEO_URL}})]};
+      const id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+      const service = {id, type_id:'young-adult', date:'2026-12-06'};
+      state.services=[service];state.selectedServiceId=id;state.module='presenter';
+      state.loadedWorshipServiceIds=new Set([id]);
+      const scaffold=buildWorshipServiceScaffold(id,service.type_id,{service});
+      const items=groupWorshipElements(scaffold.sections,scaffold.elements)[id];
+      const target=items.find(item=>serviceItemCanToggleOfferingSpecial(item));
+      target.raw_title='기존 곡';
+      target.memo=serializeServiceItemMemo({...parseServiceItemMemo(target.memo),note:'보존할 메모'});
+      target._worshipElementTemplateModified=true;
+      const rows=buildWorshipPersistenceRows(service,items,{},{},{elementTypedStateColumns:{inputMode:true,contentState:true}});
+      state.worshipSections=rows.sections;state.worshipElements=rows.elements;
+      state.serviceItems={[id]:groupWorshipElements(rows.sections,rows.elements)[id]};
+      state.dirty.service=false;state.dirtyServiceElementIds=new Map();state.dirtyServiceStructureIds=new Set();
+      window.videoSaveCount=0;window.videoRequests=0;
+      window.offeringState=()=>getServiceItems(id).find(item=>serviceItemCanToggleOfferingSpecial(item));
+      window.beforeOffering=JSON.stringify(offeringState());
+      const result = (title, url) => ({title, asset_name:title+'.mp4', asset_url:url, service_date:'2026-11-29'});
+      window.videoQueries=[];
+      window.finishSlowVideoSearch=null;
+      state.client={
+        from:()=>{throw Error('video search must never read the history table')},
+        rpc:async(name,args)=>{
+          if(name!=='search_offering_videos_v1') throw Error('wrong video endpoint '+name);
+          videoRequests++;
+          videoQueries.push(args.p_query);
+          if(args.p_query==='느린') return new Promise(resolve=>{finishSlowVideoSearch=()=>resolve({data:[result('느린 노래','/old.mp4')]})});
+          if(args.p_query==='실패') return {error:{message:'injected lookup failure'}};
+          if(args.p_query==='히즈쇼') return {data:[result('문들아 머리 들어라',CHILDREN_OFFERING_VIDEO_URL)]};
+          if(args.p_query==='감사') return {data:[result('감사 노래','/fixture-1.mp4')]};
+          return {data:[]};
         }
       };
-      state.client={from:table=>{if(table!=='mindex_worship_elements')throw Error('wrong table');return query}};
       bindDetailInteractionRoot(refs.detailPane);
-      refs.detailPane.innerHTML=renderPresenterServiceAssetInput(item,0,parseServiceItemMemo(item.memo));
+      renderCurrentServiceModuleDetail=()=>{
+        const item=offeringState();
+        refs.detailPane.innerHTML=presenterServiceInputControls(item,getServiceItems(id).indexOf(item),service);
+      };
+      renderCurrentServiceModuleDetail();
     }""")
-    errors = []
-    page.on('pageerror', lambda error: errors.append(str(error)))
-    page.evaluate(r"""() => {
-      window.videoPickerEvents = [];
-      for (const type of ['keydown','click','submit']) {
-        window.addEventListener(type, event => {
-          if (event.target.closest('[data-offering-video-search]')) {
-            videoPickerEvents.push([event.type, event.key, event.defaultPrevented]);
-          }
-        });
-      }
-    }""")
-    search = page.get_by_role('searchbox', name='DB: 영상')
-    title = page.get_by_role('textbox', name='봉헌찬양 곡명')
-    fields = page.locator('.svc-offering-video-fields')
-    wide_styles = fields.evaluate("""node => {
-      const [title, search] = [...node.querySelectorAll('input')].map(input => input.getBoundingClientRect());
-      const action = node.querySelector('button').getBoundingClientRect();
-      return {first: title.left < search.left, level: Math.abs(title.top - search.top) < 1,
-              sameHeight: title.height === search.height && search.height === action.height};
-    }""")
-    assert wide_styles == {'first': True, 'level': True, 'sameHeight': True}, wide_styles
-    fields.evaluate("node => { node.style.maxWidth = '320px'; }")
-    narrow_title, narrow_search = title.bounding_box(), search.bounding_box()
-    assert narrow_search['y'] > narrow_title['y'] + narrow_title['height']
-    assert narrow_title['x'] == narrow_search['x']
-    fields.evaluate("node => { node.style.removeProperty('max-width'); }")
+    errors=[]
+    page.on('pageerror',lambda error:errors.append(str(error)))
+    page.get_by_text('DB: 영상',exact=True).click()
+    search=page.get_by_role('searchbox',name='봉헌 영상 곡명 검색')
+    assert page.evaluate('JSON.stringify(offeringState())===beforeOffering && videoSaveCount===0 && videoRequests===0')
     search.fill('히즈쇼')
+    alias_result=page.get_by_role('option',name='문들아 머리 들어라 2026-11-29')
+    alias_result.wait_for()
+    assert page.evaluate("JSON.stringify(videoQueries)==='[\"히즈쇼\"]'")
+    search.fill('느린')
+    page.wait_for_function('finishSlowVideoSearch!==null')
+    search.fill('실패')
     search.press('Enter')
-    expected = page.get_by_role('button', name='문들아 머리 들어라 2026-11-29')
-    try:
-        expected.wait_for(timeout=3000)
-    except Exception as error:
-        raise AssertionError((page.locator('[data-offering-video-search]').aria_snapshot(), page.evaluate('videoPickerEvents'), errors)) from error
+    page.get_by_text('봉헌찬양 영상을 불러오지 못했어요. 다시 검색해 주세요.').wait_for()
     search.fill('감사')
     search.press('Enter')
-    result = page.get_by_role('button', name='감사 노래 2026-11-29')
+    result=page.get_by_role('option',name='감사 노래 2026-11-29')
     result.wait_for()
-    assert page.locator('[data-offering-video-choice]:visible').count() == 1
+    page.evaluate('finishSlowVideoSearch()')
+    search.press('Enter')
+    result.wait_for()
+    assert page.locator('[data-offering-video-choice]:visible').count()==1
+    assert page.evaluate("videoQueries.join(',')==='히즈쇼,느린,실패,감사' && videoSaveCount===0 && JSON.stringify(offeringState())===beforeOffering")
     result.click()
-    assert page.get_by_role('textbox', name='봉헌찬양 곡명').input_value() == '감사 노래'
-    summary = page.evaluate("""() => {
-      const service = state.services[0], item = getServiceItems(service.id)[0];
-      const memo = parseServiceItemMemo(item.memo);
-      const rows = buildWorshipPersistenceRows(service,[item],{},{},{elementTypedStateColumns:{inputMode:true,contentState:true}});
-      const reloaded = groupWorshipElements(rows.sections,rows.elements)[service.id][0];
-      const slides = withPresenterElementTrailingBlanks(buildPresenterSlidesForServiceItem(reloaded,service,0,{allowHydration:false}),service);
-      const source = MindexBulletin.resolveSource({
-        service:{id:service.id,service_type_id:'children',service_date:service.date},
-        sections:rows.sections, elements:rows.elements,
+    page.wait_for_function('videoSaveCount===1 && !state.saving',timeout=5000)
+    assert page.get_by_role('textbox',name='봉헌찬양 곡명').input_value()=='감사 노래'
+    assert page.locator('[data-service-item-field="asset_name"]').count()==0
+    summary=page.evaluate("""() => {
+      const service=state.services[0];
+      const reloadedItems=groupWorshipElements(state.worshipSections,state.worshipElements)[service.id];
+      const reloaded=reloadedItems.find(item=>isOfferingVideoItem(item,parseServiceItemMemo(item.memo)));
+      const projected=projectWorshipServiceItemsFromTemplate(service,reloadedItems);
+      const slides=withPresenterElementTrailingBlanks(buildPresenterSlidesForServiceItem(reloaded,service,0,{allowHydration:false}),service);
+      const source=MindexBulletin.resolveSource({
+        service:{id:service.id,service_type_id:service.type_id,service_date:service.date},
+        sections:state.worshipSections,elements:state.worshipElements,
       });
-      return {label:reloaded.label, mode:serviceMemoInputMode(parseServiceItemMemo(reloaded.memo),reloaded),
-        types:slides.map(s=>s.type), title:slides[0].title, url:slides[1].videoSrc,
-        note:memo.note, bulletin:source.order.map(row=>[row.label,row.content])};
+      return {label:reloaded.label,id:reloaded.id,originalId:JSON.parse(beforeOffering).id,
+        choices:projected.filter(serviceItemCanToggleOfferingSpecial).length,
+        types:slides.map(s=>s.type),title:slides[0].title,url:slides[1].videoSrc,
+        note:parseServiceItemMemo(reloaded.memo).note,bulletin:source.order.filter(row=>row.id===reloaded.id).map(row=>[row.label,row.content])};
     }""")
-    assert summary == {'label':'봉헌찬양', 'mode':'asset', 'types':['title-content','video','blank'], 'title':'감사 노래',
-                       'url':'/fixture-1.mp4', 'note':'보존할 메모', 'bulletin':[['봉헌찬양','감사 노래']]}, summary
-    print('PASS DB video search and selection, saved title/video/blank, bulletin title, no implicit write', flush=True)
+    assert summary['id']==summary.pop('originalId')
+    summary.pop('id')
+    assert summary=={'label':'봉헌찬양','choices':1,'types':['title-content','video','blank'],'title':'감사 노래',
+                     'url':'/fixture-1.mp4','note':'보존할 메모','bulletin':[['봉헌찬양','감사 노래']]},summary
+    undo=page.evaluate("""() => {
+      const serviceId=state.selectedServiceId;
+      const entry=serviceEditHistory.get(serviceId).at(-1);
+      const original=JSON.parse(beforeOffering);
+      const restored=reverseServiceEdit(entry,getServiceItems(serviceId))?.find(item=>item.id===original.id);
+      return {ok: !entry.pending && restored?.memo===original.memo && restored.raw_title===original.raw_title
+        && restored._worshipSlotKey===original._worshipSlotKey && videoSaveCount===1,
+        pending:entry.pending, mismatches:entry.changes.filter(change=>serviceEditField(offeringState(),change.field)!==change.after).map(change=>[change.field,change.after,serviceEditField(offeringState(),change.field)])};
+    }""")
+    assert undo["ok"],undo
+    assert not errors,errors
+    assert not errors,errors
+    print('PASS non-children video picker, one RPC per term, stale and failed lookups, no preselection write, one atomic save, same slot/title/output/bulletin',flush=True)
 
     context.close()
 

@@ -4012,37 +4012,14 @@ async function fetchWorshipRowsForServiceIds(serviceIds = []) {
 
   await ensureSingleSongActivation();
   const atomic = await worshipAtomicClient();
-  const results = new Array(ids.length);
-  let nextIndex = 0, failed = false, failure;
-  // Keep three reads in flight without waiting for the slowest batch member.
-  // On failure stop scheduling, but settle every started read before releasing
-  // the loading lock. Results and metadata adoption retain input order.
-  const worker = async () => {
-    while (!failed && nextIndex < ids.length) {
-      const index = nextIndex++, id = ids[index];
-      try {
-        results[index] = await atomic.read(id, {
-          adopt: () => !state.loadedWorshipServiceIds.has(id) && !sundayEditSyncHasLocalDraft(id),
-        });
-      } catch (error) {
-        if (!failed) { failed = true; failure = error; }
-      }
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(3, ids.length) }, worker));
-  if (failed) throw failure;
-  const sections = [], elements = [];
-  for (let index = 0; index < ids.length; index += 1) {
-    const id = ids[index], aggregate = results[index];
-    sections.push(...aggregate.sections);
-    elements.push(...aggregate.elements);
-    // A local draft may have started while another service read was pending.
-    if (!state.loadedWorshipServiceIds.has(id) && !sundayEditSyncHasLocalDraft(id)) {
+  return window.MINDEX_SERVICE_ENTRY.readServiceRows(ids, {
+    read: (id, options) => atomic.read(id, options),
+    canAdopt: id => !state.loadedWorshipServiceIds.has(id) && !sundayEditSyncHasLocalDraft(id),
+    adoptService: (id, remoteService) => {
       const service = state.services.find(candidate => candidate.id === id);
-      if (service) Object.assign(service, normalizeWorshipService(aggregate.service));
-    }
-  }
-  return { sections, elements };
+      if (service) Object.assign(service, normalizeWorshipService(remoteService));
+    },
+  });
 }
 
 async function loadWorshipSetlistSongCatalog({ force = false } = {}) {
@@ -9178,7 +9155,6 @@ function handlePresenterDetailClick(event) {
         range: event.shiftKey,
       });
     }
-    if (live) scrollPresenterBoardToIndex(serviceId, index);
     return true;
   }
 
@@ -9191,7 +9167,7 @@ function handlePresenterDetailClick(event) {
       && state.presenter.serviceId
       && state.presenter.serviceId !== serviceId;
     if (live) {
-      runPresenterAction("jump", serviceId, { index });
+      runPresenterAction("jump", serviceId, { index, forceScroll: true });
     } else if (outputOpenElsewhere) {
       selectPresenterBoardSlide(serviceId, index, {
         additive: event.metaKey || event.ctrlKey,
@@ -9204,7 +9180,7 @@ function handlePresenterDetailClick(event) {
         range: event.shiftKey,
       });
     }
-    scrollPresenterBoardToIndex(serviceId, index, { force: true });
+    if (!live) scrollPresenterBoardToIndex(serviceId, index, { force: true });
     return true;
   }
 
@@ -9474,6 +9450,7 @@ function handleWindowPointerUp() {
 }
 
 function handleDetailInput(event) {
+  if (handleOfferingVideoSearchInput(event)) return;
   const volume = event.target.closest("[data-service-music-volume]");
   if (volume) {
     setServiceMusicVolume(volume.value, volume.closest("[data-service-music-player]")?.dataset);
@@ -10731,6 +10708,7 @@ async function resolveServiceSongSelectionBeforeSave(serviceId, index) {
   if (!item || !service) return false;
   if (!isSongServiceLabel(item.label) && !isSpecialSongServiceItem(item)) return false;
   const memo = parseServiceItemMemo(item.memo);
+  if (isOfferingVideoItem(item, memo)) return false;
   const inputMode = servicePraiseInputMode(item, memo, service);
   if (servicePraiseUsesDirectLyrics(inputMode)) {
     item.version_id = null;
@@ -11379,14 +11357,15 @@ function renderServiceOfferingSpecialToggle(item, service) {
   if (!serviceItemCanToggleOfferingSpecial(item)) return "";
   const selected = serviceOfferingMode(item);
   return `<div class="service-offering-modes" role="group" aria-label="봉헌찬양 설정">${Object.entries(SERVICE_OFFERING_MODE_LABELS)
+    .filter(([mode]) => mode !== "video")
     .map(([mode, label]) => `<button class="btn ghost" type="button" aria-pressed="${selected === mode}"
       data-service-offering-toggle="${mode}" data-service-id="${escapeAttr(service.id)}"
-      data-service-item-id="${escapeAttr(item.id)}">${mode === "video" ? "DB: 영상" : label}</button>`).join("")}</div>`;
+      data-service-item-id="${escapeAttr(item.id)}">${label}</button>`).join("")}${renderOfferingVideoPicker(item, service, selected === "video")}</div>`;
 }
 
-async function setServiceOfferingSpecial(serviceId, itemId, enabled) {
+async function setServiceOfferingSpecial(serviceId, itemId, enabled, options = {}) {
   if (state.saving) return waitForServiceSave({},
-    (id) => setServiceOfferingSpecial(serviceId, id, enabled), itemId);
+    (id) => setServiceOfferingSpecial(serviceId, id, enabled, options), itemId);
   const service = state.services.find((candidate) => candidate.id === serviceId);
   const items = getServiceItems(serviceId);
   const index = items.findIndex((candidate) => candidate.id === itemId);
@@ -11406,10 +11385,18 @@ async function setServiceOfferingSpecial(serviceId, itemId, enabled) {
     field.dataset.presenterPreviewValue = field.value;
   }
   const current = getServiceItems(serviceId).find((candidate) => candidate.id === itemId);
+  const before = options.draft && serviceEditSnapshot([current], serviceVideoPickFields);
   if (!replaceServiceOfferingSpecial(current, enabled)) return false;
   delete service._worshipSourceTextDraft;
   state.dirty.service = true;
   markServiceElementDirty(serviceId, current);
+  if (options.draft) {
+    rememberServiceEdit(service, before, [current], serviceVideoPickFields);
+    refreshPresenterForService(serviceId, { publish: false, renderControls: false });
+    renderCurrentServiceModuleDetail();
+    updateSaveState();
+    return true;
+  }
   refreshPresenterForService(serviceId, { renderControls: !serviceHasPendingTextEdits(serviceId) });
   const saved = await saveServiceItemPatch(serviceId,
     getServiceItems(serviceId).findIndex((candidate) => candidate.id === itemId), { renderAfterSave: false });
@@ -15113,7 +15100,7 @@ async function loadServiceBulletinSource(serviceId, settings = {}, delta = null)
     Object.fromEntries(aggregate.elements.map(row => [row.id,row])),
     {singleSongCatalog:state.singleSongCatalog, singleSongStorage:"native"});
   const elements = linkedWorship ? rows.elements : aggregate.elements.map(row => ({ ...row }));
-  applyChildrenOfferingVideoBulletinTitles(elements, outputItems, normalized);
+  applyOfferingVideoBulletinTitles(elements, outputItems);
   const source = window.MindexBulletin.resolveSource({...aggregate, ...(linkedWorship ? rows : {}), elements, linkedWorship, songs: songs || [], scriptures: scriptures || [], calendar: calendar || [], settings, history,
     services: (bulletinServices || []).map(normalizeWorshipService).filter(s => worshipAppServiceTypeId(s.type_id) === worshipAppServiceTypeId(normalized.type_id))
       .map(s => ({date: s.date, noGathering: serviceIsNoGathering(s), label: s.alias || (serviceIsNoGathering(s) ? (/연합|헌신예배/.test(s._worshipSourceRef?.no_gathering_reason||"")?"연합예배":"집회 없음") : s.title) || "집회 없음"}))});
@@ -22699,12 +22686,9 @@ function serviceItemTemplateProjectionKey(item = {}, options = {}) {
   if (options.includeElementOrder) return `${sectionKey}:${Number(item._worshipElementOrder) || 0}`;
   const rawLabel = item.label || "";
   const rawLabelKey = compactSearchValue(rawLabel);
-  const offeringVideo = sectionKey === "offering" && serviceOfferingMode(item) === "video";
-  const childrenOffering = offeringVideo && (item._worshipSlotKey === "offering.video"
-    || state.services.some(service => service.id === item.service_id && worshipAppServiceTypeId(service.type_id) === "children"));
+  const offeringPraise = sectionKey === "offering" && serviceItemCanToggleOfferingSpecial(item);
   const labelKey = sectionKey === "sending" && ["축도", "주기도문"].includes(rawLabelKey) ? "파송기도"
-    : offeringVideo ? (childrenOffering ? "봉헌찬양" : "봉헌찬송")
-    : sectionKey === "offering" && rawLabelKey === "봉헌특송" ? "봉헌찬송"
+    : offeringPraise ? "봉헌찬양"
     : sectionKey === "sermon" && rawLabelKey === "설교제목" ? "설교" : rawLabelKey;
   return `${sectionKey}:${labelKey}`;
 }
@@ -24714,7 +24698,7 @@ function serviceSidebarChildItemDisplayParts(item, service = null) {
   }
   const label = serviceElementDisplayLabel(serviceItemOrdinalDisplayLabel(item, service));
   if (label === "봉헌찬양" && serviceOfferingMode(item) === "video") {
-    const title = childrenOfferingVideoIntro(item, parseServiceItemMemo(item.memo), service)?.title;
+    const title = offeringVideoIntro(item, parseServiceItemMemo(item.memo))?.title;
     if (title) return { meta: label, title };
   }
   if (isAnnouncementTextInputItem(item)) return { meta: label, title: serviceSidebarOutlineFirstLine(serviceAnnouncementRegions(item).news) };
@@ -27713,8 +27697,8 @@ function serviceItemDisplayText(item) {
   const linkedSong = serviceItemLinkedSong(item);
   if (linkedSong) return songServiceOptionLabel(linkedSong) || cleanSongTitleForSave(linkedSong) || linkedSong.title || "";
   const memo = parseServiceItemMemo(item?.memo);
-  if (isChildrenOfferingVideoItem(item, memo, service)) {
-    const title = childrenOfferingVideoIntro(item, memo, service)?.title;
+  if (isOfferingVideoItem(item, memo)) {
+    const title = offeringVideoIntro(item, memo)?.title;
     if (title) return title;
   }
   if (serviceMemoElementType(memo) === "title_person") {
@@ -29371,9 +29355,10 @@ function renderPresenterServiceAssetInput(item, index, memo, options = {}) {
   const commonLayout = !reference || kind === "video";
   const nameLabel = commonLayout ? `${item.label || "파일"} 이름` : "참고 화면 제목";
   const unknownKind = reference && asset.url && !detected && !asset.original;
+  const offeringVideo = isOfferingVideoItem(item, memo);
   return `
     <div class="svc-reference-media-input${commonLayout ? ` svc-reference-media-input--asset svc-reference-media-input--${escapeAttr(kind)}` : ""}">
-      ${renderChildrenOfferingVideoFields(item, index, memo, serviceId)}
+      ${renderOfferingVideoTitle(item, index, memo, serviceId)}
       ${kind === "video" ? renderPresenterInputVideoControls(asset, [serviceId,item.id||index]) : ""}
       ${reference ? renderPresenterMediaPlacementInput(item, serviceId) : ""}
       <div class="svc-reference-media-toolbar${commonLayout ? " svc-reference-media-toolbar--asset" : ""}">
@@ -29387,10 +29372,10 @@ function renderPresenterServiceAssetInput(item, index, memo, options = {}) {
         </label>` : detected && !commonLayout ? `<span class="svc-reference-media-kind">${escapeHtml(typeLabel)}</span>` : ""}
         ${options.headerActions ? "" : renderPresenterAssetUpload(item, index, memo, serviceId)}
       </div>
-      <label class="svc-presenter-input-field svc-reference-media-title">
+      ${offeringVideo ? "" : `<label class="svc-presenter-input-field svc-reference-media-title">
         <input class="svc-presenter-input-control" type="text" data-service-item-field="asset_name" data-service-item-index="${index}" data-service-id="${escapeAttr(serviceId)}"
           value="${escapeAttr(asset.name)}" placeholder="${escapeAttr(commonLayout ? `${typeLabel} 이름` : nameLabel)}" aria-label="${escapeAttr(nameLabel)}" title="${escapeAttr(asset.name)}" />
-      </label>
+      </label>`}
       ${renderPresenterServiceAssetUrlInput(asset, index, serviceId, reference ? "참고 화면 공개 링크" : `${item.label || "파일"} 링크`, reference ? "공개 링크" : "파일/링크", "파일을 선택하거나 공개 URL 입력")}
       ${renderPresenterReferenceMediaPreview(asset, kind, [serviceId,item.id||index])}
       ${reference ? renderPresenterMediaOrder(item, serviceId) : ""}

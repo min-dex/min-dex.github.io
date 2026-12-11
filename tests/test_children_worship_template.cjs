@@ -114,7 +114,7 @@ const items=groupWorshipElements(rows.sections,rows.elements)[service.id];
 const offeringVideo={id:'offering-media-fixture',label:'봉헌영상',service_id:service.id,_worshipSectionKey:'offering',_worshipSlotKey:'offering.media',
  memo:serializeServiceItemMemo({elementType:'video',inputMode:'asset',asset:{kind:'video',url:CHILDREN_OFFERING_VIDEO_URL,name:CHILDREN_OFFERING_VIDEO_NAME}})};
 const storedVideoMemo=offeringVideo.memo;
-assert.match(renderChildrenOfferingVideoFields(offeringVideo,0,parseServiceItemMemo(storedVideoMemo),service.id),/봉헌찬양 곡명/);
+assert.match(renderOfferingVideoTitle(offeringVideo,0,parseServiceItemMemo(storedVideoMemo),service.id),/봉헌찬양 곡명/);
 const originalSlides=withPresenterElementTrailingBlanks(buildPresenterSlidesForServiceItem(offeringVideo,service,0,{allowHydration:false}),service);
 assert.deepEqual(Array.from(originalSlides,s=>s.type),['title-content','video','blank']);
 assert.equal(originalSlides[0].title,CHILDREN_OFFERING_VIDEO_TITLE);
@@ -127,15 +127,19 @@ assert.deepEqual(slides[1],{...originalSlides[1],elementTitle:'직접 입력한 
   'Title edit updates the element caption and preserves every video and playback field');
 const videoRow={id:offeringVideo.id,section_id:offering.id,sort_order:1,element_type:'video',source_ref:{label:'봉헌영상',slotKey:'offering.media'},config:{elementType:'video'}};
 const prayerRow={id:'offering-prayer-fixture',section_id:offering.id,sort_order:2,element_type:'title_person',source_ref:{label:'봉헌기도'},config:{elementType:'title_person'}};
-applyChildrenOfferingVideoBulletinTitles([videoRow],[offeringVideo],service);
+applyOfferingVideoBulletinTitles([videoRow],[offeringVideo]);
 const vidSource=MindexBulletin.resolveSource({service:{id:service.id,service_date:service.date,service_type_id:'children'},sections:[offering],elements:[videoRow,prayerRow]});
 assert.deepEqual(Array.from(vidSource.order,o=>[o.label,o.content]),[['봉헌찬양','직접 입력한 영상 곡명'],['봉헌기도','']]);
 const historic={serviceId:service.id,date:service.date,weekly:{order:[{id:prayerRow.id,label:'봉헌기도',content:'',person:'담당'}]}};
 assert.equal(MindexBulletin.applySourceSnapshot(vidSource,historic).order[0].content,'직접 입력한 영상 곡명');
 assert.equal(historic.weekly.order.length,1,'Never rewrite historical saves');
 const unrelatedMemo=parseServiceItemMemo(serializeServiceItemMemo({elementType:'video',asset:{kind:'video',url:'/fixture/another-video.mp4'}}));
-assert.ok(!childrenOfferingVideoIntro(offeringVideo,unrelatedMemo,service),'Never infer a title for a different clip');
-assert.ok(!childrenOfferingVideoIntro(offeringVideo,parseServiceItemMemo(storedVideoMemo),{...service,type_id:'youth'}));
+assert.ok(!offeringVideoIntro(offeringVideo,unrelatedMemo),'Never infer a title for a different clip');
+const youthVideo = {...offeringVideo,raw_title:'청소년부 봉헌 곡명'};
+assert.equal(offeringVideoIntro(youthVideo,unrelatedMemo).title,'청소년부 봉헌 곡명');
+assert.equal(serviceItemTemplateProjectionKey(youthVideo,{includeLabel:true}),
+  serviceItemTemplateProjectionKey({...youthVideo,label:'봉헌찬양',memo:''},{includeLabel:true}),
+  'switching the source preserves the standard offering template slot');
 const oldPrayer={id:'legacy-prayer',label:'기도',assignee:'담당자',raw_title:'',memo:serializeServiceItemMemo({elementType:'title_person',note:'보존'}),_worshipSectionKey:'decision',_worshipSectionTitle:'기도',_worshipSectionId:'legacy-section',_worshipElementTemplateModified:true};
 const beforePrayer=JSON.stringify(oldPrayer);
 const normalizedPrayer=projectWorshipServiceItemsFromTemplate(service,[oldPrayer])[0];

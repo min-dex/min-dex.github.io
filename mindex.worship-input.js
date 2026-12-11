@@ -101,7 +101,8 @@ function handleServiceManagementDetailClick(event) {
   const offeringToggle = event.target.closest("[data-service-offering-toggle]");
   if (offeringToggle) {
     void setServiceOfferingSpecial(offeringToggle.dataset.serviceId,
-      offeringToggle.dataset.serviceItemId, offeringToggle.dataset.serviceOfferingToggle);
+      offeringToggle.dataset.serviceItemId, offeringToggle.dataset.serviceOfferingToggle,
+      { draft: offeringToggle.dataset.serviceOfferingToggle === "video" });
     return true;
   }
   const benedictionToggle = event.target.closest("[data-service-benediction-toggle]");
@@ -636,7 +637,7 @@ function applyServiceItemMetadataField(item, field, service) {
   if (key === "input_mode") parsed.inputMode = field.tagName === "SELECT" ? serviceInputModeValue(field.value) : normalizeServiceInputMode(field.value);
   if (key === "memo_note") parsed.note = field.value;
   if (key === "sermon_subtitle") parsed.sermonSubtitle = String(field.value || "").replace(/\s*\n\s*/g, " ").trim();
-  if (key === "offering_video_title" && isChildrenOfferingVideoItem(item, parsed, service)) {
+  if (key === "offering_video_title" && isOfferingVideoItem(item, parsed)) {
     parsed.introSlide = normalizeServiceIntroSlide({ ...parsed.introSlide, title: String(field.value || "").trim() });
   }
   if (key === "background_video") {
@@ -1874,153 +1875,156 @@ const SERVICE_OFFERING_MODE_LABELS = { hymn: "봉헌찬송", special: "봉헌특
 function serviceOfferingMode(item, memo) {
   const label = compactSearchValue(item?.label);
   if (["봉헌영상", "어린이부봉헌영상"].includes(label)
-    || (label === "봉헌찬양" && serviceMemoElementType(memo || parseServiceItemMemo(item.memo)) === "video")) return "video";
+    || isOfferingVideoItem(item, memo || parseServiceItemMemo(item?.memo))) return "video";
   return label === "봉헌특송" ? "special" : "hymn";
 }
 
 function serviceItemCanToggleOfferingSpecial(item = {}) {
   return templateProjectionSectionKey(item) === "offering"
-    && (["봉헌찬송", "봉헌특송"].includes(compactSearchValue(item.label)) || serviceOfferingMode(item) === "video");
+    && (["봉헌찬양", "봉헌찬송", "봉헌특송"].includes(compactSearchValue(item.label)) || serviceOfferingMode(item) === "video");
 }
 
 const CHILDREN_OFFERING_VIDEO_URL = "https://tdulobbnppmpiqqxbvqy.supabase.co/storage/v1/object/public/mindex-worship-media/services/222e03ec-096e-4530-af33-d952eb23f9b7/35e6f2a3-ec9a-456d-9a28-d648e3f91a03/1792893957703-.mp4";
 const CHILDREN_OFFERING_VIDEO_NAME = "문들아 머리 들어라.mp4";
 const CHILDREN_OFFERING_VIDEO_TITLE = "문들아 머리 들어라";
 
-function isChildrenOfferingVideoItem(item, memo, service) {
-  return worshipAppServiceTypeId(service?.type_id) === "children"
-    && item?._worshipSectionKey === "offering" && serviceMemoElementType(memo) === "video"
+function isOfferingVideoItem(item, memo) {
+  return item?._worshipSectionKey === "offering" && serviceMemoElementType(memo) === "video"
     && (["offering.media", "offering.video"].includes(item._worshipSlotKey)
       || ["봉헌찬양", "봉헌영상", "어린이부봉헌영상"].includes(compactSearchValue(item.label || "")));
 }
 
-function childrenOfferingVideoIntro(item, memo, service) {
-  if (!isChildrenOfferingVideoItem(item, memo, service) || memo.introSlide?.title
-    || normalizeServiceAsset(memo.asset || item.asset).url !== CHILDREN_OFFERING_VIDEO_URL) return memo.introSlide;
-  return { title: CHILDREN_OFFERING_VIDEO_TITLE, body: memo.introSlide?.body || "" };
+function offeringVideoIntro(item, memo) {
+  if (!isOfferingVideoItem(item, memo) || memo.introSlide?.title) return memo.introSlide;
+  const asset = normalizeServiceAsset(memo.asset || item.asset);
+  const rawTitle = String(item.raw_title || "").trim();
+  const title = asset.url === CHILDREN_OFFERING_VIDEO_URL ? CHILDREN_OFFERING_VIDEO_TITLE
+    : (presenterTitleAssigneeTitleIsGeneric(rawTitle, item.label) || rawTitle === asset.url ? "" : rawTitle);
+  return title ? { ...memo.introSlide, title } : memo.introSlide;
 }
 
-function applyChildrenOfferingVideoBulletinTitles(rows, items, service) {
-  if (worshipAppServiceTypeId(service?.type_id) !== "children") return;
+function applyOfferingVideoBulletinTitles(rows, items) {
   const byId = new Map(items.map(item => [item.id, item]));
   for (const row of rows) {
     const item = byId.get(row.id);
     if (!item) continue;
     const memo = parseServiceItemMemo(item.memo);
-    if (!isChildrenOfferingVideoItem(item, memo, service)) continue;
-    const intro = childrenOfferingVideoIntro(item, memo, service);
+    if (!isOfferingVideoItem(item, memo)) continue;
+    const intro = offeringVideoIntro(item, memo);
     if (intro?.title) row.config = { ...row.config, introSlide: intro };
   }
 }
 
-function renderChildrenOfferingVideoFields(item, index, memo, serviceId) {
-  const service = state.services.find(entry => entry.id === serviceId);
-  if (!isChildrenOfferingVideoItem(item, memo, service)) return "";
-  return `<div class="svc-offering-video-fields">
-    <label>
+function renderOfferingVideoTitle(item, index, memo, serviceId) {
+  if (!isOfferingVideoItem(item, memo)) return "";
+  return `<label class="svc-presenter-input-field svc-offering-video-title">
       <span>봉헌찬양 곡명</span>
       <input class="svc-presenter-input-control" type="text" data-service-item-field="offering_video_title"
         data-service-item-index="${index}" data-service-id="${escapeAttr(serviceId)}"
-        value="${escapeAttr(childrenOfferingVideoIntro(item, memo, service)?.title || "")}"
+        value="${escapeAttr(offeringVideoIntro(item, memo)?.title || "")}"
         placeholder="송출·주보에 표시할 곡명" />
-    </label>
-    <form class="svc-offering-video-search" data-offering-video-search
-        data-service-id="${escapeAttr(serviceId)}" data-item-id="${escapeAttr(item.id)}">
-      <div>
-        <label>
-          <span>DB: 영상</span>
-          <input class="svc-presenter-input-control" type="search" name="query" placeholder="곡명 검색" />
-        </label>
-        <button class="btn secondary" type="submit">검색</button>
-      </div>
+    </label>`;
+}
+
+function renderOfferingVideoPicker(item, service, selected) {
+  const serviceId = escapeAttr(service.id), itemId = escapeAttr(item.id);
+  const searchId = `offering-video-search-${itemId}`;
+  return `<details class="svc-offering-video-picker" ${MindexDisclosure.attrs(["offering-db-video", service.id, item.id])}>
+    <summary class="btn ghost" aria-controls="${searchId}"${selected ? ' data-selected="true"' : ""}>DB: 영상</summary>
+  </details>
+    <form id="${searchId}" class="svc-offering-video-search" data-offering-video-search data-service-id="${serviceId}" data-item-id="${itemId}">
+      <input class="svc-presenter-input-control" type="search" name="query" aria-label="봉헌 영상 곡명 검색" placeholder="곡명 검색" />
       <p role="status" hidden></p>
-      <ul hidden></ul>
-    </form>
-  </div>`;
+      <div class="svc-song-picker" role="listbox" aria-label="봉헌 영상 검색 결과" hidden></div>
+      ${selected ? "" : `<button class="btn subtle" type="button" data-service-offering-toggle="video"
+        data-service-id="${serviceId}" data-service-item-id="${itemId}">직접 영상 연결</button>`}
+    </form>`;
 }
 
-function childrenOfferingVideoResult(row) {
-  const config = row.config || {};
-  const slot = row.source_ref?.slotKey;
-  if (config.templateSuppressed || config.template_suppressed || config.hiddenInPresentation
-    || config.hidden_in_presentation || row.content_state?.state === "suppressed"
-    || row.content_state?.status === "suppressed") return null;
-  if (!["offering.video", "offering.media"].includes(slot)
-    && !["봉헌영상", "어린이부봉헌영상", "봉헌찬양"].includes(compactSearchValue(row.source_ref?.label))) return null;
-  const asset = normalizeServiceAsset(row.asset?.url ? row.asset : config.asset);
-  const url = normalizePresenterMediaSource(asset.url);
-  const title = String(config.introSlide?.title || (url === CHILDREN_OFFERING_VIDEO_URL ? CHILDREN_OFFERING_VIDEO_TITLE
-    : asset.name.replace(/\.[a-z0-9]+$/i, "") || row.title) || "").trim();
-  if (!url || !title) return null;
-  return {
-    title, asset: { kind: "video", name: asset.name || title, url },
-    date: String(row.mindex_worship_sections?.service?.service_date || ""),
-    searchKey: compactSearchValue(`${title} ${asset.name} ${url === CHILDREN_OFFERING_VIDEO_URL ? "히즈쇼 HisShow" : ""}`),
-  };
+const offeringVideoSearches = new WeakMap();
+let offeringVideoLookup;
+
+async function readOfferingVideoResults(client, search) {
+  const { data, error } = await client.rpc("search_offering_videos_v1", { p_query: search });
+  if (error || !Array.isArray(data)) throw error || new Error("INVALID_VIDEO_RESULTS");
+  return data.flatMap(row => {
+    const title = String(row.title || "").trim();
+    const url = normalizePresenterMediaSource(row.asset_url);
+    if (!title || !url) return [];
+    return [{ title, asset: { kind: "video", name: String(row.asset_name || title), url },
+      date: String(row.service_date || "") }];
+  });
 }
 
-async function readChildrenOfferingVideos(client) {
-  const results = new Map();
-  const pageSize = 100;
-  for (let offset = 0; ; offset += pageSize) {
-    const { data, error } = await client.from("mindex_worship_elements")
-      .select("id,title,asset,config,source_ref,content_state,mindex_worship_sections!inner(section_key,service:mindex_worship_services!inner(service_type_id,service_date))")
-      .eq("element_type", "video")
-      .eq("mindex_worship_sections.section_key", "offering")
-      .eq("mindex_worship_sections.service.service_type_id", "children")
-      .order("id").range(offset, offset + pageSize - 1);
-    if (error || !Array.isArray(data)) throw error || new Error("INVALID_VIDEO_RESULTS");
-    for (const row of data) {
-      const video = childrenOfferingVideoResult(row);
-      if (!video) continue;
-      const key = JSON.stringify([video.asset.url, compactSearchValue(video.title)]);
-      if (!results.has(key) || video.date > results.get(key).date) results.set(key, video);
-    }
-    if (data.length < pageSize) return [...results.values()].sort((a, b) => b.date.localeCompare(a.date));
-  }
+function loadOfferingVideoResults({ client, project, session, search }) {
+  const existing = offeringVideoLookup;
+  if (existing?.client === client && existing.project === project && existing.session === session
+    && existing.search === search && Date.now() < existing.expires) return existing.promise;
+  const entry = { client, project, session, search, expires: Infinity };
+  entry.promise = readOfferingVideoResults(client, search).then(results => {
+    entry.expires = Date.now() + 60_000;
+    return results;
+  }).catch(error => {
+    if (offeringVideoLookup === entry) offeringVideoLookup = null;
+    throw error;
+  });
+  offeringVideoLookup = entry;
+  return entry.promise;
 }
 
-const offeringVideoChoices = new WeakMap();
+function handleOfferingVideoSearchInput(event) {
+  const field = event.target;
+  const picker = field.closest("[data-offering-video-search]");
+  if (!picker || field !== picker.elements.query) return false;
+  if (!event.isComposing) scheduleOfferingVideoSearch(picker, 140);
+  return true;
+}
 
 function handleOfferingVideoSearch(event) {
   const picker = event.target.closest("[data-offering-video-search]");
   if (!picker) return false;
   event.preventDefault();
   event.stopPropagation();
-  void searchOfferingVideoPicker(picker);
+  scheduleOfferingVideoSearch(picker, 0);
   return true;
 }
 
-async function searchOfferingVideoPicker(picker) {
-  const submit = picker.querySelector("button[type=submit]");
-  if (submit.disabled) return;
+function offeringVideoSearchTerm(picker) {
+  return compactSearchValue(picker.elements.query.value).slice(0, 256);
+}
+
+function scheduleOfferingVideoSearch(picker, delay) {
   const status = picker.querySelector("[role=status]");
-  const list = picker.querySelector("ul");
-  const search = compactSearchValue(picker.elements.query.value);
-  offeringVideoChoices.delete(picker);
+  const list = picker.querySelector("[role=listbox]");
+  const search = offeringVideoSearchTerm(picker);
+  clearTimeout(offeringVideoSearches.get(picker)?.timer);
+  const request = { search, client: state.client, project: state.config.url, session: state.auth.session, results: [] };
+  offeringVideoSearches.set(picker, request);
   list.replaceChildren();
   list.hidden = true;
-  submit.disabled = true;
-  status.hidden = false;
-  status.textContent = "봉헌찬양 영상을 검색하고 있어요.";
-  try {
-    const catalog = await readChildrenOfferingVideos(state.client);
-    if (!picker.isConnected || search !== compactSearchValue(picker.elements.query.value)) {
-      status.textContent = "검색어가 바뀌었어요. 다시 검색해 주세요.";
-      return;
+  status.hidden = !search;
+  status.textContent = search ? "봉헌찬양 영상을 검색하고 있어요." : "";
+  if (!search) return;
+  const current = () => picker.isConnected && offeringVideoSearches.get(picker) === request
+    && request.client === state.client && request.project === state.config.url && request.session === state.auth.session
+    && picker.dataset.serviceId === state.selectedServiceId
+    && request.search === offeringVideoSearchTerm(picker);
+  request.timer = window.setTimeout(async () => {
+    if (!current()) return;
+    try {
+      const results = await loadOfferingVideoResults(request);
+      if (!current()) return;
+      request.results = results;
+      list.innerHTML = request.results.map((video, index) => `<button type="button" class="svc-song-picker-result" role="option" data-offering-video-choice="${index}">
+        <strong>${escapeHtml(video.title)}</strong> <span>${escapeHtml(video.date)}</span>
+      </button>`).join("");
+      list.hidden = !request.results.length;
+      status.hidden = !list.hidden;
+      status.textContent = list.hidden ? "일치하는 봉헌찬양 영상이 없어요." : "";
+    } catch {
+      if (current()) status.textContent = "봉헌찬양 영상을 불러오지 못했어요. 다시 검색해 주세요.";
     }
-    const matches = catalog.filter(video => video.searchKey.includes(search)).slice(0, 12);
-    offeringVideoChoices.set(picker, matches);
-    list.innerHTML = matches.map((video, index) => `<li><button type="button" class="btn secondary" data-offering-video-choice="${index}">
-      <strong>${escapeHtml(video.title)}</strong> <span>${escapeHtml(video.date)}</span>
-    </button></li>`).join("");
-    list.hidden = !matches.length;
-    status.textContent = matches.length ? "" : "일치하는 봉헌찬양 영상이 없어요.";
-  } catch {
-    status.textContent = "봉헌찬양 영상을 불러오지 못했어요. 다시 검색해 주세요.";
-  } finally {
-    submit.disabled = false;
-  }
+  }, delay);
 }
 
 function handleOfferingVideoChoice(event) {
@@ -2028,30 +2032,42 @@ function handleOfferingVideoChoice(event) {
   if (!button) return false;
   const picker = button.closest("[data-offering-video-search]");
   const { serviceId, itemId } = picker.dataset;
-  const item = getServiceItems(serviceId).find(entry => entry.id === itemId);
+  const items = getServiceItems(serviceId);
+  const index = items.findIndex(entry => entry.id === itemId);
+  const item = items[index];
   const service = state.services.find(entry => entry.id === serviceId);
-  const match = offeringVideoChoices.get(picker)?.[Number(button.dataset.offeringVideoChoice)];
-  const memo = parseServiceItemMemo(item?.memo);
-  if (!match || state.saving || !isChildrenOfferingVideoItem(item, memo, service)) return true;
+  const result = offeringVideoSearches.get(picker);
+  const match = result?.results[Number(button.dataset.offeringVideoChoice)];
+  if (!match || !item || !service || state.saving || !serviceItemCanToggleOfferingSpecial(item)
+    || result.client !== state.client || result.project !== state.config.url || result.session !== state.auth.session
+    || state.selectedServiceId !== serviceId
+    || result.search !== offeringVideoSearchTerm(picker)) return true;
   if (serviceSourceTextHasPendingChanges(serviceSourceTextareaForService(serviceId))) {
     showToast("편집 중인 예배 원문을 먼저 반영한 뒤 선택해 주세요.", "info");
     return true;
   }
+  const previousMemo = item.memo;
+  const before = serviceEditSnapshot([item], serviceVideoPickFields);
+  const modeChanged = replaceServiceOfferingSpecial(item, "video");
+  const memo = parseServiceItemMemo(item.memo);
   memo.asset = { ...match.asset };
   memo.introSlide = normalizeServiceIntroSlide({ ...memo.introSlide, title: match.title });
   memo.inputMode = "asset";
   const next = serializeServiceItemMemo(memo);
-  if (next === item.memo) return true;
+  if (!modeChanged && next === previousMemo) {
+    picker.previousElementSibling?.removeAttribute("open");
+    return true;
+  }
   item.memo = next;
+  item.raw_title = memo.asset.name;
   item._worshipTemplatePlaceholder = false;
   state.dirty.service = true;
   markServiceElementDirty(serviceId, item);
-  const titleField = picker.parentElement.querySelector('[data-service-item-field="offering_video_title"]');
-  if (titleField) titleField.value = match.title;
-  picker.querySelector("ul").hidden = true;
-  picker.querySelector("[role=status]").textContent = "영상을 선택했어요. 저장을 눌러 반영해 주세요.";
-  refreshPresenterForService(serviceId, { publish: false });
+  picker.previousElementSibling?.removeAttribute("open");
+  refreshPresenterForService(serviceId, { publish: false, renderControls: false });
+  renderCurrentServiceModuleDetail();
   updateSaveState();
+  saveUndoableServiceItemPick(service, item, index, before, serviceVideoPickFields);
   return true;
 }
 
@@ -2060,7 +2076,7 @@ function childrenOfferingVideoDisplay(sectionKey, elementType, slotKey, label, a
   const labelKey = compactSearchValue(label);
   const defaultVideo = asset.url === CHILDREN_OFFERING_VIDEO_URL;
   if (["봉헌영상", "어린이부봉헌영상"].includes(labelKey)
-    || (labelKey === "영상" && (slotKey === "offering.video" || defaultVideo))) {
+    || (labelKey === "영상" && (["offering.video", "offering.media"].includes(slotKey) || defaultVideo))) {
     label = "봉헌찬양";
   }
   if (defaultVideo && asset.name === "봉헌찬양 · 문들아 머리 들어라-송출용.mp4") {
@@ -2149,6 +2165,8 @@ const serviceMoveFields = ["sort_order", "label", "_worshipSectionId", "_worship
   "_worshipSectionTitle", "_worshipSectionOrder", "_worshipElementOrder", "_worshipSlotKey",
   "_worshipElementTemplateModified", "_worshipTemplatePlaceholder"];
 const servicePickFields = ["song_id", "version_id", "song_version_id", "raw_title"];
+const serviceVideoPickFields = [...servicePickFields, "label", "memo", "_worshipSlotKey",
+  "_worshipElementTemplateModified", "_worshipTemplatePlaceholder"];
 
 function serviceEditField(item, key) {
   // Editor normalization stores the version under version_id only.
@@ -2234,13 +2252,18 @@ function handleServiceEditUndo(event) {
   return true;
 }
 
-function saveUndoableServiceSongPick(service, item, index, before) {
-  const entry = rememberServiceEdit(service, before, [item], servicePickFields);
+function saveUndoableServiceItemPick(service, item, index, before, fields) {
+  const entry = rememberServiceEdit(service, before, [item], fields);
   const done = saveCommittedServiceItem(index, service.id);
   if (entry) {
     entry.pending = true;
     Promise.resolve(done).then(() => { entry.pending = false; }, () => { entry.pending = false; });
   }
+  return done;
+}
+
+function saveUndoableServiceSongPick(service, item, index, before) {
+  const done = saveUndoableServiceItemPick(service, item, index, before, servicePickFields);
   recentSongSelectionSave.set(service, { itemId:item.id, songId:item.song_id, done });
 }
 

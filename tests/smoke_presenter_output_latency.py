@@ -62,6 +62,12 @@ def run(browser, url):
         for(let i=0;i<12;i++)await Promise.resolve();
         const root=document.getElementById('presenterOutputRoot');
         assert(root.querySelector('.is-active img'),'ready image not committed');
+        const warmedImage=presenterOutputImagePreloadCache.get(source).image;
+        assert(root.querySelector('.is-active img')===warmedImage,'decoded image replaced by a new request');
+        const otherLayer=document.createElement('div');
+        populatePresenterOutputLayer(otherLayer,`<img class="presenter-image" src="${source}">`);
+        assert(root.querySelector('.is-active img')===warmedImage && otherLayer.firstElementChild!==warmedImage,
+          'preload reuse removed the visible image from its active frame');
         assert(frameWaits===0,'ready image waits for extra frames');
         assert(!root.hasAttribute('aria-busy'),'ready image remains busy');
         // A pending image commit must not overwrite a newer text navigation.
@@ -83,7 +89,27 @@ def run(browser, url):
       decoded=2;
       await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
       assert(nativeFrames===2,'native decoded video did not release initial window');pending.remove();
-      return {result:'PASS projection reuse, edit/service invalidation, ready image without RAF waits, stale commit protection',frameWaits};
+      const videoSource=new URL('tests/fixtures/video-end-cfr.webm',location.href).href;
+      const warmed=warmPresenterOutputVideoMetadata(videoSource,{firstFrame:true});
+      if(warmed.readyState<HTMLMediaElement.HAVE_CURRENT_DATA){
+        await new Promise((resolve,reject)=>{
+          const timer=setTimeout(()=>reject(Error('warm video did not decode')),5000);
+          warmed.addEventListener('loadeddata',()=>{clearTimeout(timer);resolve();},{once:true});
+        });
+      }
+      const layer=document.createElement('div');
+      document.body.append(layer);
+      const mutations=new MutationObserver(()=>{});
+      mutations.observe(layer,{childList:true});
+      populatePresenterOutputLayer(layer,`<video class="presenter-video" src="${videoSource}" muted playsinline></video>`);
+      const inserted=mutations.takeRecords().flatMap(record=>[...record.addedNodes]);
+      assert(inserted.length===1 && inserted[0]===warmed && layer.firstElementChild===warmed,
+        'a cold placeholder was attached before adopting the warm video');
+      assert(warmed.readyState>=HTMLMediaElement.HAVE_CURRENT_DATA && warmed.muted && warmed.playsInline,
+        'adoption lost the decoded frame or video attributes');
+      assert(!presenterOutputVideoWarmupCache.has(videoSource),'adopted video remained in the warmup cache');
+      mutations.disconnect();layer.remove();
+      return {result:'PASS projection reuse, edit/service invalidation, ready image, stale commit protection and warm video adoption',frameWaits};
     }'''))
     page.close()
 

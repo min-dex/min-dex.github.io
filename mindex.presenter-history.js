@@ -36,6 +36,7 @@ function restorePresenterPreviousOutput(serviceId) {
   const p = state.presenter;
   const entry = presenterReturnTarget(serviceId);
   if (!entry) return;
+  const previousIndex = p.index;
   suspendServiceMusicAutoSync();
   liveScriptureRequestSerial += 1;
   p.pptxProgress = null;
@@ -47,6 +48,8 @@ function restorePresenterPreviousOutput(serviceId) {
   syncSelectedServiceItemToPresenterSlide(serviceId);
   syncServiceMusicWithPresenterContext(serviceId, { render: false });
   publishPresenterState();
+  if (!entry.live && scheduleLivePresenterNavigationControls(serviceId, { scroll: false },
+    presenterNavigationWaitsForMedia(previousIndex, p.index, p.slides[p.index]))) return;
   renderPresenterControlState(serviceId);
   scrollPresenterOutlineToActive(serviceId);
 }

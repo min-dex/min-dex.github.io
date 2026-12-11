@@ -21,14 +21,21 @@ try:
      value=route.request.url;network.append(value)
      if value.startswith(('blob:','data:')) or (route.request.method=='GET' and urlsplit(value).netloc==urlsplit(base).netloc):route.continue_()
      else:route.abort()
-    context.route('**/*',offline);page=context.new_page();requests=[]
+    context.route('**/*',offline);page=context.new_page();requests=[];pending=[]
     def serve(route):
      assert urlsplit(route.request.url).netloc==urlsplit(base).netloc
      path=route.request.url.split('/deck/')[-1];index=int(path.split('part-')[-1].split('.')[0])-1
      requests.append(path);body=parts[index]
      if index==0 and mode=='corrupt':body=bytes([body[0]^1])+body[1:]
      if index==0 and mode=='truncated':body=body[:-1]
-     route.fulfill(status=200,body=body,headers={'Access-Control-Allow-Origin':'*','Content-Type':'application/octet-stream'})
+     if mode=='success':
+      pending.append((route,body))
+      if len(pending)<len(parts):return
+      # All requests must arrive before any response finishes. Return out of order.
+      for waiting,piece in reversed(pending):
+       waiting.fulfill(status=200,body=piece,headers={'Access-Control-Allow-Origin':'*','Content-Type':'application/octet-stream'})
+     else:
+      route.fulfill(status=200,body=body,headers={'Access-Control-Allow-Origin':'*','Content-Type':'application/octet-stream'})
     page.route('**/deck/assets/mindex-parts/**',serve)
     page.route('**/media-parts-host',lambda r:r.fulfill(status=200,content_type='text/html',body='<title>isolated Keynote media host</title>'))
     page.goto(base+'/media-parts-host',wait_until='domcontentloaded')

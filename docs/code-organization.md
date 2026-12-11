@@ -48,7 +48,10 @@ The order is checked by `tests/solid_audit.py`.
   perform database I/O or access controller state/DOM directly.
 - `mindex.service-entry.js` owns entered-service refresh and the detached initial
   home service-list/type read receipt, and schedules independent home summary
-  reads. It loads before `app.js`; functions use app
+  reads. Its aggregate read pool receives the read and adoption callbacks
+  explicitly and preserves the three-read limit, input order and failure
+  barrier. The app rechecks draft protection before adopting remote metadata.
+  It loads before `app.js`; other functions use app
   dependencies only after bootstrap calls them. Prefetch does not adopt worship
   records or bypass ID activation. The existing app loader owns projection and
   the existing atomic client owns persistence.

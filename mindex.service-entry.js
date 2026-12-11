@@ -1,6 +1,34 @@
 // Detached startup reads and entered-service refresh. Never persist or touch transport.
 (() => {
   let initialReads = null;
+  async function readServiceRows(ids, { read, canAdopt, adoptService }) {
+    const results = new Array(ids.length);
+    let nextIndex = 0, failed = false, failure;
+    // Free slots refill immediately. On failure, settle started reads before
+    // releasing the caller's loading lock, and never publish a partial batch.
+    const worker = async () => {
+      while (!failed && nextIndex < ids.length) {
+        const index = nextIndex++, id = ids[index];
+        try {
+          results[index] = await read(id, { adopt: () => canAdopt(id) });
+        } catch (error) {
+          if (!failed) { failed = true; failure = error; }
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(3, ids.length) }, worker));
+    if (failed) throw failure;
+
+    const sections = [], elements = [];
+    for (const [index, id] of ids.entries()) {
+      const aggregate = results[index];
+      sections.push(...aggregate.sections);
+      elements.push(...aggregate.elements);
+      // The draft may have started after this service's read settled.
+      if (canAdopt(id)) adoptService(id, aggregate.service);
+    }
+    return { sections, elements };
+  }
   function readWorshipEntryLists() {
     return Promise.all([
       fetchCachedSupabasePaged("mindex_worship_service_types", WORSHIP_SERVICE_TYPE_SELECT,
@@ -226,5 +254,5 @@
     }
     return false;
   }
-  window.MINDEX_SERVICE_ENTRY = { check, enter, invalidate, prepareInitialReads, readInitialLists, initialElementIds, dashboardLoadState, readHomeOverviewTotals };
+  window.MINDEX_SERVICE_ENTRY = { check, enter, invalidate, prepareInitialReads, readInitialLists, initialElementIds, dashboardLoadState, readHomeOverviewTotals, readServiceRows };
 })();

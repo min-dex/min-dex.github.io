@@ -318,13 +318,13 @@ function runServiceMusicAction(action, binding = null) {
     });
 }
 
-
-function presenterSyncTimelineForSlide(slide = null) {
+function presenterSyncTimelineForSlide(slide = null, expectedGroupId = "") {
   const sync = slide?.syncTimeline && typeof slide.syncTimeline === "object" ? slide.syncTimeline : null;
   if (!sync) return null;
   const groupId = String(sync.groupId || "").trim();
+  if (!groupId || (expectedGroupId && groupId !== expectedGroupId)) return null;
   const audioSrc = normalizePresenterMediaSource(sync.audioSrc || "");
-  if (!groupId || !audioSrc) return null;
+  if (!audioSrc) return null;
   const start = sync.start == null ? NaN : Number(sync.start);
   return {
     groupId,
@@ -345,26 +345,23 @@ function presenterSyncedLyricsTargetForTime(slides = [], activeIndex = 0, curren
   let segmentStart = -1, segmentEnd = slides.length;
   slides.forEach((slide, index) => {
     if (!slide.progressionParentId || slide.progressionParentId !== parentId || presenterSlideIsHidden(slide)) return;
-    const photoSync = presenterSyncTimelineForSlide(slide);
-    if (photoSync?.groupId === activeSync.groupId && photoSync.audioSrc === activeSync.audioSrc) return;
+    const photoSync = presenterSyncTimelineForSlide(slide, activeSync.groupId);
+    if (photoSync?.audioSrc === activeSync.audioSrc) return;
     if (index < activeIndex) segmentStart = index;
     else if (index > activeIndex && segmentEnd === slides.length) segmentEnd = index;
   });
-  const groupSlides = slides
-    .map((slide, index) => ({ slide, index, sync: presenterSyncTimelineForSlide(slide) }))
-    .filter(({ slide, index, sync }) =>
-      index > segmentStart && index < segmentEnd && sync
-      && !presenterSlideIsHidden(slide)
-      && sync.groupId === activeSync.groupId
-      && sync.audioSrc === activeSync.audioSrc
-      && sync.start !== null
-    )
-    .sort((a, b) => a.sync.start - b.sync.start || a.index - b.index);
-  let target = null;
-  groupSlides.forEach((candidate) => {
-    if (Math.max(0, candidate.sync.start - candidate.sync.lead) <= time) target = candidate;
-  });
-  return target;
+  let targetIndex = -1;
+  let targetSync = null;
+  for (let index = segmentStart + 1; index < segmentEnd; index += 1) {
+    const slide = slides[index];
+    const sync = presenterSyncTimelineForSlide(slide, activeSync.groupId);
+    if (!sync || presenterSlideIsHidden(slide) || sync.audioSrc !== activeSync.audioSrc || sync.start === null) continue;
+    if (Math.max(0, sync.start - sync.lead) <= time && (!targetSync || sync.start >= targetSync.start)) {
+      targetIndex = index;
+      targetSync = sync;
+    }
+  }
+  return targetSync ? { slide: slides[targetIndex], index: targetIndex, sync: targetSync } : null;
 }
 
 // Manual navigation owns the screen until an explicit synchronized restart.
@@ -395,6 +392,9 @@ function syncServiceMusicSyncedLyricsWithCurrentTime(options = {}) {
   state.presenter.safetyBlank = false;
   syncSelectedServiceItemToPresenterSlide(state.presenter.serviceId);
   if (options.publish !== false) publishPresenterState();
+  if (state.presenter.outputWindow && options.publish !== false && options.render !== false
+    && scheduleLivePresenterNavigationControls(state.presenter.serviceId, options,
+      presenterNavigationWaitsForMedia(activeIndex, target.index, target.slide))) return true;
   if (options.render !== false && state.module === "presenter" && state.selectedServiceId === state.presenter.serviceId) {
     renderPresenterControlState(state.presenter.serviceId);
   }

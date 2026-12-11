@@ -2,10 +2,11 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const source = fs.readFileSync(require('node:path').join(__dirname, '../app.js'), 'utf8');
-const c = vm.createContext({console, Map, Set, WeakMap, state:{},
+const c = vm.createContext({console, Map, Set, WeakMap, state:{}, window:{}, document:{addEventListener(){}},
  WORSHIP_SERVICE_LIST_SELECT:'with-alias', WORSHIP_SERVICE_BASE_LIST_SELECT:'base', WORSHIP_EMERGENCY_TODAY_ONLY:false,
  writeStaticSupabaseCache:()=>{}, readStaticSupabaseCache:()=>null, readEmergencyWorshipServices:async()=>null,
  worshipServiceListQuery:q=>q});
+vm.runInContext(fs.readFileSync(require('node:path').join(__dirname, '../mindex.service-entry.js'), 'utf8'),c);
 for (const name of ['fetchWorshipServiceListRows','fetchWorshipRowsForServiceIds','loadServiceItems','loadPresenterHymnScoresForService','servicePraiseSongMatchesLookupName']) {
  const start=source.search(new RegExp('(?:async )?function '+name+'\\('));
  assert.ok(start>=0,name);vm.runInContext(source.slice(start,source.indexOf('\n}\n',start)+2),c);

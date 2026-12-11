@@ -52,8 +52,17 @@ try:
        const actions=save.closest('[data-service-item-actions]');
        if(document.querySelectorAll('[data-service-item-actions]').length!==1)throw Error('actions split across rows');
        if(editor.querySelector('.service-offering-toolbar,.service-offering-tools'))throw Error('separate offering layout remains');
-       if(editor.querySelectorAll('[data-service-offering-toggle]').length!==3)throw Error('offering choices lost');
-       if([...editor.querySelectorAll('[data-service-offering-toggle]')].map(b=>b.textContent.trim()).join('/')!=='봉헌찬송/봉헌특송/DB: 영상')throw Error('offering choices must distinguish video source');
+       const modes=editor.querySelector('.service-offering-modes');
+       if([...modes.querySelectorAll(':scope > button,:scope > details > summary')].map(b=>b.textContent.trim()).join('/')!=='봉헌찬송/봉헌특송/DB: 영상')throw Error('offering choices must distinguish video source');
+       const source=modes.querySelector('.svc-offering-video-picker');
+       const summary=source.querySelector('summary'), search=source.nextElementSibling;
+       const closed=box(summary);
+       if(getComputedStyle(search).display!=='none')throw Error('closed video search visible');
+       source.open=true;
+       if(getComputedStyle(search).display==='none'||box(summary).x!==closed.x||box(summary).y!==closed.y)throw Error('opening video search moved the source buttons');
+       if(editor.scrollWidth>editor.clientWidth+1)throw Error('video picker overflow');
+       source.open=false;
+       if(editor.querySelector('[data-service-item-field="offering_video_title"]')&&editor.querySelector('[data-service-item-field="asset_name"]'))throw Error('video title fields duplicated');
        if(document.querySelectorAll('[data-service-item-commit]').length!==1)throw Error('duplicate save');
        if(editor.scrollWidth>editor.clientWidth+1)throw Error('editor overflow');
        for(const button of document.querySelectorAll('.svc-board-subgroup-commit, .svc-reference-media-upload, .svc-board-subgroup-audio-upload, .svc-progression-media > summary')) {
@@ -65,7 +74,7 @@ try:
      }'''))
      field=page.locator('#capture input:not([type=hidden]):not([type=file]):visible').first
      if not field.count():
-      page.locator('#capture details:has(input:not([type=hidden]):not([type=file])) > summary').first.click()
+      page.locator('#capture details:has(input:not([type=hidden]):not([type=file])) > summary, #capture .svc-offering-video-picker > summary').first.click()
      assert field.count(), 'No editable field after opening details'
      if field.count():
       field.fill('미저장 입력 검증')

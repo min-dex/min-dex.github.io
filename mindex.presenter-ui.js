@@ -136,7 +136,42 @@ function cancelPresenterNavigationControls() {
   pendingPresenterNavigationControls = null;
 }
 
-function schedulePresenterNavigationControls(serviceId, options) {
+function presenterNavigationWaitsForMedia(previousIndex, index, slide) {
+  return Math.abs(index - previousIndex) > 1 && presenterSlideHasMediaFrame(slide);
+}
+
+function presenterSlideHasMediaFrame(slide) {
+  return presenterSlideLayout(slide) === PRESENTER_SLIDE_LAYOUTS.MEDIA
+    && [PRESENTER_ELEMENT_TYPES.IMAGE, PRESENTER_ELEMENT_TYPES.VIDEO].includes(presenterSlideElementType(slide));
+}
+
+function scheduleLivePresenterNavigationControls(serviceId, options, waitForMediaFrame) {
+  const output = state.presenter.outputWindow;
+  if (!output || output.closed || state.module !== "presenter" || state.selectedServiceId !== serviceId) return false;
+  schedulePresenterNavigationControls(serviceId, options, waitForMediaFrame);
+  return true;
+}
+
+function releasePresenterNavigationForMediaFrame(messageId) {
+  const pending = pendingPresenterNavigationControls;
+  if (messageId && pending?.mediaMessageId === messageId) pending.refresh();
+}
+
+function reportPresenterNavigationMediaFrame(layer, video, token, report) {
+  if (!report) return;
+  const afterPaint = () => window.requestAnimationFrame(() => window.setTimeout(() => {
+    if (token === presenterOutputRenderState.token && layer.classList.contains("is-active")) report();
+  }, 0));
+  if (video?.autoplay && typeof video.requestVideoFrameCallback === "function") {
+    video.requestVideoFrameCallback(afterPaint);
+  } else if (!video || video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+    afterPaint();
+  } else {
+    video.addEventListener("loadeddata", afterPaint, { once: true });
+  }
+}
+
+function schedulePresenterNavigationControls(serviceId, options, waitForMediaFrame = false) {
   cancelPresenterNavigationControls();
   const { outputSessionId, outputGeneration, slides, index } = state.presenter;
   const pending = {};
@@ -151,12 +186,22 @@ function schedulePresenterNavigationControls(serviceId, options) {
     updatePresenterNavigationControls(serviceId, true, options);
   };
   pendingPresenterNavigationControls = pending;
-  // Let the output handle the message and paint before controller layout.
-  // A covered controller may not receive an animation frame promptly.
+  if (waitForMediaFrame && presenterTransportLatest?.payload?.messageId) {
+    // Mounting a distant board section can delay the output's first media paint.
+    pending.mediaMessageId = presenterTransportLatest.payload.messageId;
+    pending.refresh = refresh;
+    pending.fallback = window.setTimeout(refresh, 250);
+    return;
+  }
+  // The first controller RAF can run before the output has had a rendering
+  // opportunity. Leave one frame for the output before updating the board.
+  // A covered controller may not receive animation frames promptly.
   pending.frame = window.requestAnimationFrame(() => {
-    pending.timer = window.setTimeout(refresh, 0);
+    pending.frame = window.requestAnimationFrame(() => {
+      pending.timer = window.setTimeout(refresh, 0);
+    });
   });
-  pending.fallback = window.setTimeout(refresh, 40);
+  pending.fallback = window.setTimeout(refresh, 50);
 }
 
 function bindPresenterViewportLifecycleEvents() {

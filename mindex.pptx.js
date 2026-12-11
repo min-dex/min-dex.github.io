@@ -133,7 +133,7 @@ async function uploadPresenterPptxSource(file, upload) {
     const sha256 = await presenterPptxDigest(await blob.arrayBuffer());
     const url = await upload(blob, `source-part-${parts.length + 1}.bin`);
     parts.push({ url, size: blob.size, sha256 });
-    showToast(`PPT 올리는 중 · ${Math.min(100, Math.round((offset + blob.size) / file.size * 100))}%`, "info");
+    if (extension === "pptx") showToast(`PPT 올리는 중 · ${Math.min(100, Math.round((offset + blob.size) / file.size * 100))}%`, "info");
   }
   return upload(new Blob([JSON.stringify({ format: extension === "pptx" ? "mindex-pptx-parts-v1" : "mindex-deck-parts-v1", size: file.size, parts })], { type: "application/json" }), `source.${extension}.parts.json`);
 }
@@ -548,19 +548,23 @@ async function importPresenterPptx(input, existingItem = null) {
   const file = input?.files?.[0];
   const serviceId = input?.dataset?.serviceId || state.selectedServiceId;
   if (!file || !serviceId) return false;
-  if (presenterPptxImports.has(serviceId)) { showToast("PPT 삽입을 마친 뒤 다시 선택해 주세요.", "info"); return false; }
+  if (presenterPptxImports.has(serviceId)) { showToast("불러오는 중인 자료가 있어요. 완료 후 다시 선택해 주세요.", "info"); input.value = ""; return false; }
   if (!/\.(key|pptx)$/i.test(file.name) || !file.size || file.size > PRESENTER_PPTX_MAX_BYTES) { showToast("Keynote 또는 PPTX 파일을 500MB 이하로 선택해 주세요.", "error"); input.value = ""; return false; }
   if (!state.client?.storage) { showToast("파일 저장소 연결을 확인해 주세요.", "error"); input.value = ""; return false; }
   if (!existingItem && input.dataset.serviceItemIndex !== undefined) existingItem = getServiceItems(serviceId)[Number(input.dataset.serviceItemIndex)] || null;
   if (input.dataset.serviceItemIndex !== undefined && !existingItem) { showToast("자료를 연결할 항목이 변경됐습니다. 다시 선택해 주세요.", "error"); input.value = ""; return false; }
+  const isKeynote = /\.key$/i.test(file.name);
+  if (isKeynote && serviceHasPendingTextEdits(serviceId)) {
+    showToast("입력 중인 내용을 먼저 반영한 뒤 Keynote를 불러와 주세요.", "info"); input.value = ""; return false;
+  }
   presenterPptxImports.add(serviceId);
   input.disabled = true;
-  let parsed, item = existingItem, saveAttempted = false, automaticKeynoteFiles = null, automaticKeynoteItem = null;
+  let parsed, item = existingItem, saveAttempted = false;
   const client = state.client, project = state.config.url;
   const service = state.services.find(row => row.id === serviceId);
   const sourceSignature = JSON.stringify(getServiceItems(serviceId));
   const unchanged = () => service && state.services.includes(service) && client === state.client && project === state.config.url && serviceId === state.selectedServiceId
-    && sourceSignature === JSON.stringify(getServiceItems(serviceId));
+    && sourceSignature === JSON.stringify(getServiceItems(serviceId)) && (!isKeynote || !serviceHasPendingTextEdits(serviceId));
   const previousMemo = existingItem?.memo;
   const paths = [];
   const upload = async (blob, name) => {
@@ -574,24 +578,38 @@ async function importPresenterPptx(input, existingItem = null) {
     return url;
   };
   try {
-    const isKeynote = /\.key$/i.test(file.name);
-    if ((!isKeynote || !input.hasAttribute?.("data-keynote-public-upload")) && !window.confirm(`${file.name}\n\n이 예배에 불러올까요? 원본 파일(메모·숨긴 장 포함)은 공개 자료 저장소에 보관됩니다.`)) return false;
-    showToast("파일을 불러오고 있습니다.", "info");
-    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (!window.confirm(`${file.name}\n\n이 예배에 불러올까요? 원본 파일(메모·숨긴 장 포함)과 재생 자료는 공개 자료 저장소에 보관됩니다.`)) return false;
+    setPresenterDeckImportStatus(input, "슬라이드 준비 중…");
+    let bytes = new Uint8Array(await file.arrayBuffer());
     const sha256 = await presenterPptxDigest(bytes);
     let deck, runtime;
+    let preparedKeynote;
     if (!isKeynote) {
       showToast("슬라이드를 준비하고 있습니다.", "info");
       parsed = await parsePresenterPptx(bytes);
       ({ deck, runtime } = parsed);
     }
     if (isKeynote) {
-      automaticKeynoteFiles = await preparePresenterKeynoteWithRecovery(file, unchanged);
-      if (!automaticKeynoteFiles) return false;
+      bytes = null;
+      const files = await preparePresenterKeynoteWithRecovery(file, unchanged, sha256);
+      if (!files) return false;
+      preparedKeynote = await validatePresenterKeynoteFolder(files, sha256);
     }
     if (!unchanged()) throw new Error("자료를 준비하는 동안 예배나 입력이 변경됐습니다. 다시 선택해 주세요.");
-    const sourceUrl = await uploadPresenterPptxSource(file, upload);
-    const original = { format: isKeynote ? "key" : "pptx", url: sourceUrl, name: file.name, size: file.size, sha256 };
+    setPresenterDeckImportStatus(input, "예배에 자료 연결 중…");
+    const original = { format: isKeynote ? "key" : "pptx", name: file.name, size: file.size, sha256 };
+    const uploads = [uploadPresenterPptxSource(file, upload)];
+    if (isKeynote) {
+      uploads.push(uploadPresenterKeynotePlayback(
+        preparedKeynote, original, serviceId, client.storage.from(PRESENTER_MEDIA_STORAGE_BUCKET), paths, unchanged,
+      ));
+    }
+    // Let both uploads settle before removing staged objects on an error.
+    const [source, playback] = await Promise.allSettled(uploads);
+    if (source.status === "rejected") throw source.reason;
+    if (playback?.status === "rejected") throw playback.reason;
+    const sourceUrl = source.value, keynoteHtml = playback?.value;
+    original.url = sourceUrl;
     const slides = [];
     for (let page = 0; page < (deck?.slides.length || 0); page += 1) {
       const slide = deck.slides[page];
@@ -616,7 +634,7 @@ async function importPresenterPptx(input, existingItem = null) {
     memo.componentType = isKeynote ? "file" : "image";
     memo.inputMode = "asset";
     memo.asset = normalizeServiceAsset({ kind: isKeynote ? "file" : "imported_deck", name: file.name,
-      url: isKeynote ? sourceUrl : slides[0].url, original, ...(!isKeynote ? { pptx: { url: sourceUrl }, slides } : {}) });
+      url: isKeynote ? sourceUrl : slides[0].url, original, ...(isKeynote ? { keynoteHtml } : { pptx: { url: sourceUrl }, slides }) });
     item.memo = serializeServiceItemMemo(memo);
     item._worshipElementTemplateModified = true;
     state.dirty.service = true;
@@ -626,8 +644,7 @@ async function importPresenterPptx(input, existingItem = null) {
     saveAttempted = true;
     const saved = await saveServiceItemMutation(serviceId, index, { silent: true, renderAfterSave: false, throwOnError: true });
     if (!saved) throw new Error("예배 저장을 완료하지 못했습니다. 저장 상태를 확인하고 다시 저장해 주세요.");
-    if (isKeynote) automaticKeynoteItem = item.id;
-    if (!isKeynote) showToast(`슬라이드 ${slides.length}장을 불러왔습니다.`);
+    showToast(`슬라이드 ${keynoteHtml?.pages ?? slides.length}장을 불러왔습니다.`);
     return true;
   } catch (error) {
     // An RPC timeout may already have committed. Keep its immutable media and
@@ -635,27 +652,30 @@ async function importPresenterPptx(input, existingItem = null) {
     if (!saveAttempted && paths.length) {
       try { await client.storage.from(PRESENTER_MEDIA_STORAGE_BUCKET).remove(paths); } catch {}
     }
-    showToast(error?.message || "PPT를 삽입하지 못했습니다.", "error");
+    if (error?.name !== 'AbortError') showToast(error?.message || "슬라이드를 불러오지 못했습니다.", "error");
     return false;
   } finally {
     parsed?.deck.dispose?.();
     presenterPptxImports.delete(serviceId);
-    let connected = true;
-    try {
-      if (automaticKeynoteFiles && automaticKeynoteItem) {
-        if (state.client !== client || state.config.url !== project || state.selectedServiceId !== serviceId || state.dirty.service) throw Error('예배나 입력이 변경돼 원본만 보존했습니다. 입력을 저장한 뒤 슬라이드 자동 연결을 다시 눌러 주세요.');
-        connected = await importPresenterKeynoteHtml({ dataset: { serviceId, keynoteItemId: automaticKeynoteItem }, files: automaticKeynoteFiles, disabled: false, value: '' }, { requireClean: true, confirmed: true });
-      }
-    } catch (error) { connected = false;showToast(error.message || '원본은 보존됐지만 슬라이드 연결을 마치지 못했습니다.', 'error'); }
+    setPresenterDeckImportStatus(input, "");
     input.disabled = false;
     input.value = "";
-    renderCurrentServiceModuleDetail();
-    renderServiceList();
-    updateSaveState();
-    if (!connected) return false;
+    if (saveAttempted) {
+      renderCurrentServiceModuleDetail();
+      renderServiceList();
+      updateSaveState();
+    }
   }
 }
 
+function setPresenterDeckImportStatus(input, message) {
+  const chooser = input.closest?.(".svc-reference-media-upload");
+  const status = chooser?.querySelector("[data-deck-import-status]");
+  if (!status) return;
+  chooser.querySelector("[data-deck-file-label]").hidden = Boolean(message);
+  status.hidden = !message;
+  status.textContent = message;
+}
 
 function renderPresenterDeckFileChooser(serviceId, label, sectionKey = "", index = null) {
   const target = index === null
@@ -665,7 +685,8 @@ function renderPresenterDeckFileChooser(serviceId, label, sectionKey = "", index
   return `<label class="svc-reference-media-upload" title="${notice}">
     <input type="file" accept=".key,.pptx" data-presenter-pptx-file data-keynote-public-upload
       data-service-id="${escapeAttr(serviceId)}" ${target} aria-label="${escapeAttr(label)} · ${notice}" />
-    <span>${escapeHtml(label)} <small>원본 공개 저장</small></span>
+    <span data-deck-file-label>${escapeHtml(label)} <small>원본 공개 저장</small></span>
+    <span data-deck-import-status role="status" hidden></span>
   </label>`;
 }
 

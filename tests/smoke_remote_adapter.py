@@ -24,6 +24,17 @@ try:
     const adapter=MindexRemote.adapter(sid,'fixture',output);
     check(adapter.read().live,'host live');await adapter.execute('next');check(state.presenter.index===1,'real next');
     await adapter.execute('prev');check(state.presenter.index===0,'real previous');
+    const freshAdapter=MindexRemote.adapter(sid,'fixture',output);
+    const buildPreview=renderPresenterSlideMiniPreview;
+    let renders=0;
+    renderPresenterSlideMiniPreview=(...args)=>{renders++;return buildPreview(...args);};
+    try{
+     await freshAdapter.execute('next');
+     check(state.presenter.index===1&&renders===0,'remote action rendered previews before navigating');
+     freshAdapter.read();
+     check(renders>0,'remote snapshot omitted previews');
+     await freshAdapter.execute('prev');
+    }finally{renderPresenterSlideMiniPreview=buildPreview;}
     // Real shared citation generation/navigation; only DB lookup/save are synthetic.
     const originalValidate=validateScriptureReferences,originalResolve=resolveServiceScriptureBeforeSave,originalSave=saveServiceItemPatch;
     check(adapter.read().allowed.includes('scripture-show')&&adapter.read().allowed.includes('sermon-title'),'scripture actions missing');

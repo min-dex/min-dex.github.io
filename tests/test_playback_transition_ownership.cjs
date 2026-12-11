@@ -16,6 +16,16 @@ function fixture(){
   assert.equal(f.state.presenter.index,before);
  }
  let f=fixture();assert.equal(f.c.syncServiceMusicSyncedLyricsWithCurrentTime(),true);assert.equal(f.state.presenter.index,1);
+ f=fixture();
+ const [a,b]=f.state.presenter.slides;
+ f.state.presenter.slides=[
+  {...a,syncTimeline:{...a.syncTimeline,start:10,lead:2}},
+  {...b,syncTimeline:{...b.syncTimeline,start:6}},
+  {...b,syncTimeline:{...b.syncTimeline,start:10,lead:1}},
+  {...b,hiddenInPresentation:true,syncTimeline:{...b.syncTimeline,start:11,lead:2}},
+ ];
+ assert.equal(f.c.presenterSyncedLyricsTargetForTime(f.state.presenter.slides,0,8.5).index,0,'cue start wins over lead or board order');
+ assert.equal(f.c.presenterSyncedLyricsTargetForTime(f.state.presenter.slides,0,9).index,2,'ties select the later visible slide');
  f=fixture();f.c.suspendServiceMusicAutoSync();assert.equal(f.c.syncServiceMusicSyncedLyricsWithCurrentTime(),false);assert.equal(f.audio.currentTime,8);assert.equal(f.audio.paused,false);
  f=fixture();let settle;f.audio.play=()=>new Promise(r=>settle=r);f.music.playing=false;
  const pending=f.c.runServiceMusicAction('toggle');const serial=f.music.playSerial;

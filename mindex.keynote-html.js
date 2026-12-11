@@ -132,22 +132,93 @@ function adoptPresenterKeynoteHtmlMetadata(metadata) {
     else if (metadata.checkpoint?.scene === 0 && metadata.checkpoint.phase === 'initial' && current.command?.action === 'previous') runPresenterAction('prev', owner.serviceId);
   }
 }
-function releasePresenterKeynoteHtmlOutput(root) {
+function clearHeldPresenterKeynoteFrame(root) {
+  if (!root) return;
+  root._keynoteHeldHost?.remove();
+  root._keynoteHeldHost = null;
+}
+
+function warmNextPresenterKeynoteDeck(root, payload) {
+  const upcoming = !payload.safetyBlank && !payload.liveScripture?.active && !navigator.connection?.saveData
+    ? presenterKeynoteHtmlSlide(payload.slides?.[payload.index + 1]) : null;
+  const key = upcoming ? presenterKeynoteHtmlKey(payload, upcoming) : null;
+  if (root._keynoteWarmKey === key) return;
+  root._keynoteWarmKey = key;
+  clearTimeout(root._keynoteWarmTimer);
+  if (!upcoming) return;
+  // Let the current frame paint before warming the next deck's small metadata and player.
+  root._keynoteWarmTimer = setTimeout(() => {
+    if (root._keynoteHtml?.key !== key && root._keynoteWarmKey === key) {
+      void loadPresenterKeynoteHtml(upcoming.asset.keynoteHtml, upcoming.asset.original).catch(() => {});
+    }
+  }, 50);
+}
+
+function releasePresenterKeynoteHtmlOutput(root, keepFrame = false) {
   const session = root?._keynoteHtml;
+  if (!keepFrame) clearHeldPresenterKeynoteFrame(root);
   if (!session) return;
+  if (keepFrame && session.swapped) {
+    session.send({ id: crypto.randomUUID(), action: 'pause' });
+    clearHeldPresenterKeynoteFrame(root);
+    root._keynoteHeldHost = session.host;
+    session.host.style.pointerEvents = 'none';
+    session.host.style.opacity = '1';
+    session.host.style.background = 'black';
+    session.frame.style.visibility = '';
+  } else {
+    session.host.remove();
+  }
   root._keynoteHtml = null;root._keynoteHtmlMetadata = null;
   session.disposed = true;clearTimeout(session.timeout);clearInterval(session.watchdog);
-  removeEventListener('message', session.onMessage);session.host.remove();root.style.visibility = '';
+  cancelAnimationFrame(session.revealFrame);
+  removeEventListener('message', session.onMessage);root.style.visibility = '';
 }
+
+function syncPresenterKeynoteOutputFrame(root, session) {
+  const { safetyBlank, safetyBlankMode, liveScripture } = session.payload;
+  const overlay = Boolean(liveScripture?.active && !safetyBlank);
+  const visible = session.presented && !overlay && !safetyBlank;
+  session.host.hidden = overlay;
+  session.host.style.opacity = visible || safetyBlank ? '1' : '0';
+  session.host.style.pointerEvents = visible && session.mediaGestureRequired ? 'auto' : 'none';
+  session.frame.style.visibility = safetyBlank ? 'hidden' : '';
+  session.host.style.background = safetyBlank && safetyBlankMode === 'transparent'
+    ? getComputedStyle(root).getPropertyValue('--presenter-chromakey').trim() || '#00ff00' : 'black';
+  root.style.visibility = visible || safetyBlank ? 'hidden' : '';
+  if (root._keynoteHeldHost) root._keynoteHeldHost.hidden = overlay || Boolean(safetyBlank);
+  if (visible && !session.swapped) {
+    session.swapped = true;
+    clearHeldPresenterKeynoteFrame(root);
+    const { active, next } = presenterOutputLayers(root);
+    active?._pptxSession?.destroy();next?._pptxSession?.destroy();
+    root.replaceChildren();
+  }
+  if (visible && session.autoStart) {
+    session.autoStart = false;
+    if (!session.inFlight && !session.payload.pptxProgress?.command) {
+      session.send({ id: crypto.randomUUID(), action: 'play' });
+    }
+  }
+  if (visible || safetyBlank) notifyNativePresenterFrameReady();
+}
+
 function renderPresenterKeynoteHtmlOutput(root, payload) {
   const slide = presenterKeynoteHtmlSlide(payload?.slides?.[payload.index]);
-  if (!slide) { releasePresenterKeynoteHtmlOutput(root);return false; }
+  if (!slide) {
+    if (payload) warmNextPresenterKeynoteDeck(root, payload);
+    releasePresenterKeynoteHtmlOutput(root, true);
+    if (root._keynoteHeldHost) root._keynoteHeldHost.hidden = Boolean(payload.safetyBlank || payload.liveScripture?.active);
+    return false;
+  }
   const key = presenterKeynoteHtmlKey(payload, slide);
   if (root._keynoteHtml?.key !== key) {
-    releasePresenterKeynoteHtmlOutput(root);
+    releasePresenterKeynoteHtmlOutput(root, true);
     releasePresenterPptxOutput(root);delete root.dataset.pptxError;
-    root.querySelectorAll('video,audio').forEach(node => node.pause());root.innerHTML = '';
-    const host = document.createElement('div');host.style.cssText = 'position:fixed;inset:0;background:black;z-index:1;pointer-events:none';
+    ++presenterOutputRenderState.token;
+    root.removeAttribute('aria-busy');
+    root.querySelectorAll('video,audio').forEach(node => node.pause());
+    const host = document.createElement('div');host.style.cssText = 'position:fixed;inset:0;background:black;opacity:0;z-index:1;pointer-events:none';
     const frame = document.createElement('iframe');frame.setAttribute('sandbox', 'allow-scripts');frame.setAttribute('allow','autoplay *');
     frame.title = 'Keynote 슬라이드';frame.style.cssText = 'width:100%;height:100%;border:0';host.append(frame);document.body.append(host);
     const session = { key, host, frame, token: crypto.randomUUID(), disposed: false, ready: false, initialized: false,
@@ -163,7 +234,14 @@ function renderPresenterKeynoteHtmlOutput(root, payload) {
       const first = !root._keynoteHtmlMetadata;
       root._keynoteHtmlMetadata = { ...root._keynoteHtmlMetadata, key, run: session.token, version: ++session.version, ...value };
       if (first || value.id || value.error !== undefined) root._onKeynoteAcknowledgement?.();
-      if (session.initialized || value.error) notifyNativePresenterFrameReady();
+      if (session.initialized && value.checkpoint && !value.error && !session.presented && !session.revealFrame) {
+        session.revealFrame = requestAnimationFrame(() => {
+          session.revealFrame = null;
+          if (!active() || root._keynoteHtmlMetadata?.error) return;
+          session.presented = true;
+          syncPresenterKeynoteOutputFrame(root, session);
+        });
+      }
     };
     const send = request => {
       if (!active()) return;
@@ -175,7 +253,7 @@ function renderPresenterKeynoteHtmlOutput(root, payload) {
       const target = session.manifest?.slides[page];
       if (!Number.isInteger(page) || !target) return;
       if (session.inFlight) session.obsolete.add(session.inFlight);
-      session.mediaBlocked = false;session.host.style.pointerEvents = 'none';delete root.dataset.pptxError;
+      session.mediaBlocked = false;session.mediaGestureRequired = false;session.host.style.pointerEvents = 'none';delete root.dataset.pptxError;
       session.selecting = true;session.selectionId = crypto.randomUUID();session.uncertain = false;
       send({ id: session.selectionId, action: 'select', page, scene: target.sceneStart });
     };
@@ -189,11 +267,12 @@ function renderPresenterKeynoteHtmlOutput(root, payload) {
         if (progress.checkpoint) {
           session.restoreId = crypto.randomUUID();send({ id: session.restoreId, action: 'restore', checkpoint: progress.checkpoint });
         } else if (session.payload.slides[session.payload.index]?.keynote?.page > 0) {
+          session.autoStart = !session.initialCommand && !progress.run;
           session.selectPage(session.payload.slides[session.payload.index].keynote.page);
         } else {
           session.initialized = true;session.checkpoint = message.checkpoint || session.checkpoint;
+          session.autoStart = !session.initialCommand && !progress.run;
           metadata({ checkpoint: message.checkpoint, ...(session.initialCommand ? { id: session.initialCommand, recoveredUnknown: session.initialUnknown, accepted: !session.initialUnknown } : {}) });
-          if (!session.initialCommand && !progress.run) { session.startId = crypto.randomUUID();send({ id: session.startId, action: 'play' }); }
         }
       } else if (message.kind === 'ack') {
         if (!session.sent.has(message.id) || session.obsolete.has(message.id)) return;
@@ -214,12 +293,15 @@ function renderPresenterKeynoteHtmlOutput(root, payload) {
         const signature = JSON.stringify(message.checkpoint);
         if (signature !== session.lastCheckpoint) { session.lastCheckpoint = signature;metadata({ checkpoint: message.checkpoint }); }
       } else if (message.kind === 'activated') {
-        session.mediaBlocked = false;session.host.style.pointerEvents = 'none';session.frame.blur();document.body.tabIndex = -1;document.body.focus({ preventScroll: true });delete root.dataset.pptxError;metadata({ checkpoint: message.checkpoint, error: '' });
+        session.mediaBlocked = false;session.mediaGestureRequired = false;session.host.style.pointerEvents = 'none';session.frame.blur();document.body.tabIndex = -1;document.body.focus({ preventScroll: true });delete root.dataset.pptxError;metadata({ checkpoint: message.checkpoint, error: '' });
       } else if (message.kind === 'error' || message.kind === 'media-blocked') {
         if (message.phase === 'media-preparation') clearTimeout(session.timeout);
         if (message.id && session.obsolete.has(message.id)) return;
         if (message.id === session.inFlight) { session.inFlight = null;session.uncertain = true;if (message.id === session.selectionId) session.selecting = false; }
-        if (message.kind === 'media-blocked') { session.mediaBlocked = true;session.host.style.pointerEvents = 'auto'; }
+        if (message.kind === 'media-blocked') {
+          session.mediaBlocked = true;session.mediaGestureRequired = message.requiresGesture === true;
+          syncPresenterKeynoteOutputFrame(root, session);
+        }
         root.dataset.pptxError = message.message || 'Keynote 재생 연결을 확인해 주세요.';
         metadata({ id: message.id, checkpoint: session.checkpoint, error: root.dataset.pptxError });
       }
@@ -247,11 +329,8 @@ function renderPresenterKeynoteHtmlOutput(root, payload) {
     }).catch(error => { if (active()) { root.dataset.pptxError = error.message;metadata({ error: error.message }); } });
   }
   const session = root._keynoteHtml;session.payload = payload;
-  session.host.style.background = payload.safetyBlank && payload.safetyBlankMode === 'transparent' ? getComputedStyle(root).getPropertyValue('--presenter-chromakey').trim() || '#00ff00' : 'black';
-  session.host.hidden = Boolean(payload.safetyBlank || payload.liveScripture?.active);
-  root.style.visibility = payload.liveScripture?.active ? '' : 'hidden';
-  if (payload.liveScripture?.active) return false;
-  if (payload.safetyBlank) { session.host.hidden = false;session.frame.style.visibility = 'hidden'; } else session.frame.style.visibility = '';
+  syncPresenterKeynoteOutputFrame(root, session);
+  if (payload.liveScripture?.active && !payload.safetyBlank) return false;
   const progress = payload.pptxProgress?.key === key ? payload.pptxProgress : null;
   const changedCard = slide.keynote && session.cardId !== slide.id;
   const restartCard = slide.keynote && !progress && session.hadProgress && !session.selecting;
@@ -260,7 +339,7 @@ function renderPresenterKeynoteHtmlOutput(root, payload) {
   if (progress?.command?.action === 'status' && !session.initialized) {
     const id = progress.command.id;
     if (!session.ready && root.dataset.pptxError && !presenterKeynoteHtmlReconnects.has(id)) {
-      presenterKeynoteHtmlReconnects.add(id);releasePresenterKeynoteHtmlOutput(root);return renderPresenterKeynoteHtmlOutput(root, payload);
+      presenterKeynoteHtmlReconnects.add(id);releasePresenterKeynoteHtmlOutput(root, true);return renderPresenterKeynoteHtmlOutput(root, payload);
     }
     if (session.ready && progress.checkpoint && !session.sent.has(id)) {
       if (session.inFlight) session.obsolete.add(session.inFlight);
@@ -304,7 +383,8 @@ function renderPresenterKeynoteHtmlControls(asset, serviceId, itemId, download =
     ? `<button class="btn secondary" type="button" data-keynote-html-action="status" ${identity}>다시 시도</button>`
     : (!descriptor ? prepare : '');
   const folder = !descriptor || needsReconnect
-    ? `<label class="svc-reference-media-upload">폴더로 연결<input type="file" webkitdirectory multiple hidden data-keynote-html-files ${identity} aria-label="Keynote 재생 폴더 연결"></label>` : '';
+    ? `<button class="btn secondary" type="button" data-keynote-html-action="folder">폴더로 연결</button>
+      <input type="file" webkitdirectory multiple hidden data-keynote-html-files ${identity} aria-label="Keynote 재생 폴더 연결">` : '';
   const playback = onAir && !playbackFailed
     ? `<button class="btn secondary" type="button" data-keynote-html-action="play" ${identity}>음원·영상 재생</button>
       <button class="btn secondary" type="button" data-keynote-html-action="pause" ${identity}>일시정지</button>` : '';
@@ -315,6 +395,8 @@ function renderPresenterKeynoteHtmlControls(asset, serviceId, itemId, download =
   </div>`;
 }
 async function validatePresenterKeynoteFolder(files, sourceSha256) {
+  const verified = typeof verifiedPresenterKeynoteFolder === 'function' && verifiedPresenterKeynoteFolder(files, sourceSha256);
+  if (verified) return verified;
   const module = await keynoteHtmlRuntime(), byName = new Map();let total = 0;
   for (const file of files) {
     const parts = file.webkitRelativePath.split('/');parts.shift();const name = parts.join('/');
@@ -339,9 +421,44 @@ async function validatePresenterKeynoteFolder(files, sourceSha256) {
   return { module, byName, manifestBytes, manifest };
 }
 
+async function uploadPresenterKeynotePlayback(prepared, original, serviceId, bucket, uploaded, unchanged) {
+  const { module } = prepared;
+  const { byName, manifestBytes, manifest } = await module.keynoteStoragePlan(
+    prepared.manifest, prepared.byName, prepared.manifestBytes, presenterPptxDigest,
+  );
+  const prefix = `services/${String(serviceId).replace(/[^a-zA-Z0-9_-]/g,'')}/keynote/${crypto.randomUUID()}/`;
+  const url = bucket.getPublicUrl(prefix + 'manifest.json')?.data?.publicUrl;
+  const descriptor = module.normalizeKeynoteHtml({ format: manifest.format, sourceSha256: manifest.sourceSha256,
+    pages: manifest.pages, url, poster: new URL(manifest.slides[0].thumbnail, url).href,
+    sha256: await presenterPptxDigest(manifestBytes) }, original);
+  if (!descriptor) throw Error('이 재생 자료가 연결된 Keynote 원본과 일치하지 않습니다.');
+  const mime = name => ({ js:'application/javascript', css:'text/css', html:'text/html', json:'application/json', pdf:'application/pdf', jpeg:'image/jpeg', jpg:'image/jpeg', png:'image/png', svg:'image/svg+xml', mp4:'video/mp4', mov:'video/quicktime', mp3:'audio/mpeg', m4a:'audio/mp4', wav:'audio/wav', woff:'font/woff', woff2:'font/woff2' }[name.split('.').pop().toLowerCase()] || 'application/octet-stream');
+  const upload = async (name, file) => {
+    const path = prefix + name;
+    const { error } = await bucket.upload(path, file, { contentType: mime(name), cacheControl: PRESENTER_MEDIA_CACHE_CONTROL, upsert: false });
+    if (error) throw error;
+    uploaded.push(path);
+  };
+  const entries = [...byName.entries()].filter(([name]) => name !== 'manifest.json');
+  let cursor = 0, failure = null;
+  const worker = async () => {
+    while (!failure && cursor < entries.length) {
+      const [name, file] = entries[cursor++];
+      try { await upload(name, file); } catch (error) { failure = error; }
+    }
+  };
+  if (!unchanged()) throw Error('자료를 준비하는 동안 예배나 입력이 변경됐습니다.');
+  await Promise.all([worker(), worker(), worker()]);
+  if (failure) throw failure;
+  if (!unchanged()) throw Error('업로드 중 예배나 입력이 변경됐습니다. 기존 입력을 유지했습니다.');
+  // Readers must never discover a manifest before every resource has uploaded.
+  await upload('manifest.json', byName.get('manifest.json'));
+  return descriptor;
+}
+
 async function importPresenterKeynoteHtml(input, options = {}) {
   const serviceId = input.dataset.serviceId, itemId = input.dataset.keynoteItemId;
-  const files = [...(input.files || [])];
+  const files = Array.isArray(input.files) ? input.files : [...(input.files || [])];
   if (!files.length || presenterPptxImports.has(serviceId)) return false;
   if (options.requireClean && state.dirty.service) { showToast('입력 중인 내용을 먼저 저장한 뒤 Keynote를 연결해 주세요.', 'info');return false; }
   const client = state.client, project = state.config.url;
@@ -355,27 +472,10 @@ async function importPresenterKeynoteHtml(input, options = {}) {
   const bucket = client.storage.from(PRESENTER_MEDIA_STORAGE_BUCKET);
   try {
     const prepared = await validatePresenterKeynoteFolder(files, original.sha256), { module } = prepared;
-    const { byName, manifestBytes, manifest } = await module.keynoteStoragePlan(prepared.manifest, prepared.byName, prepared.manifestBytes, presenterPptxDigest);
-    const prefix = `services/${String(serviceId).replace(/[^a-zA-Z0-9_-]/g,'')}/keynote/${crypto.randomUUID()}/`;
-    const url = bucket.getPublicUrl(prefix + 'manifest.json')?.data?.publicUrl;
-    const descriptor = module.normalizeKeynoteHtml({ format: manifest.format, sourceSha256: manifest.sourceSha256, pages: manifest.pages, url, poster: new URL(manifest.slides?.[0]?.thumbnail || 'invalid', url).href, sha256: await presenterPptxDigest(manifestBytes) }, original);
-    if (!descriptor) throw Error('이 재생 자료가 연결된 Keynote 원본과 일치하지 않습니다.');
     if (!unchanged()) throw Error('자료를 준비하는 동안 예배나 입력이 변경됐습니다.');
-    if (!options.confirmed && !window.confirm(`${original.name}\n\n원본은 그대로 두고 슬라이드 ${manifest.pages}장과 효과·포함 미디어의 재생 자료를 이 예배에 연결할까요? 기존 공개 자료 저장소를 사용합니다.`)) return false;
-    const mime = name => ({ js:'application/javascript', css:'text/css', html:'text/html', json:'application/json', pdf:'application/pdf', jpeg:'image/jpeg', jpg:'image/jpeg', png:'image/png', svg:'image/svg+xml', mp4:'video/mp4', mov:'video/quicktime', mp3:'audio/mpeg', m4a:'audio/mp4', wav:'audio/wav', woff:'font/woff', woff2:'font/woff2' }[name.split('.').pop().toLowerCase()] || 'application/octet-stream');
-    const entries = [...byName.entries()].sort(([a],[b]) => (a === 'manifest.json') - (b === 'manifest.json'));
-    let cursor = 0, failure = null, finished = 0;
-    const upload = async () => {
-      while (!failure && cursor < entries.length) {
-        const [name, file] = entries[cursor++], path = prefix + name;
-        try {
-          const { error } = await bucket.upload(path, file, { contentType: mime(name), cacheControl: PRESENTER_MEDIA_CACHE_CONTROL, upsert: false });
-          if (error) throw error;uploaded.push(path);finished++;
-          if (finished === 1 || finished % 20 === 0) showToast('파일을 연결하고 있습니다.', 'info');
-        } catch (error) { failure = error; }
-      }
-    };
-    await Promise.all([upload(), upload(), upload()]);if (failure) throw failure;
+    if (!window.confirm(`${original.name}\n\n슬라이드 ${prepared.manifest.pages}장과 재생 자료를 공개 자료 저장소에 연결할까요?`)) return false;
+    showToast('Keynote 슬라이드를 연결하고 있습니다.', 'info');
+    const descriptor = await uploadPresenterKeynotePlayback(prepared, original, serviceId, bucket, uploaded, unchanged);
     if (!unchanged()) throw Error('업로드 중 예배나 입력이 변경됐습니다. 기존 입력을 유지했습니다.');
     // Projection may replace equivalent item objects while files upload. Commit
     // the current editor row, never the detached object captured before upload.
@@ -387,7 +487,7 @@ async function importPresenterKeynoteHtml(input, options = {}) {
     if (index < 0) throw Error('자료를 연결할 항목을 확인해 주세요.');
     saveAttempted = true;
     if (!await saveServiceItemMutation(serviceId, index, { silent:true, renderAfterSave:false, throwOnError:true })) throw Error('저장 상태를 확인한 후 다시 저장해 주세요.');
-    showToast(`Keynote 준비 완료 · ${manifest.pages}장`);return true;
+    showToast(`Keynote 준비 완료 · ${descriptor.pages}장`);return true;
   } catch (error) {
     if (!saveAttempted && uploaded.length) { try { await bucket.remove(uploaded); } catch {} }
     showToast(error.message || 'Keynote 재생 자료 연결에 실패했습니다.', 'error');return false;
@@ -412,6 +512,10 @@ function handlePresenterKeynoteHtmlAction(event) {
   const button = event.target.closest('[data-keynote-html-action]');
   if (!button || button.disabled) return false;
   event.preventDefault();
+  if (button.dataset.keynoteHtmlAction === 'folder') {
+    button.parentElement.querySelector('[data-keynote-html-files]')?.click();
+    return true;
+  }
   if (button.dataset.keynoteHtmlAction === 'status' && state.selectedServiceId === button.dataset.serviceId) {
     const item = getServiceItems(button.dataset.serviceId).find(row => row.id === button.dataset.keynoteItemId);
     const asset = normalizeServiceAsset(parseServiceItemMemo(item?.memo).asset);

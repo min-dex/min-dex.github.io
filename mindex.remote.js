@@ -96,7 +96,7 @@
    const p=state.presenter,index=p.index,transport=presenterTransportSequence,session=p.outputSessionId;
    const citation=p.slides.find(slide=>slide.liveScriptureControl&&slide.elementId);
    if(!citation)throw Error('이 예배에 인용 구절 항목이 없습니다. PC에서 먼저 추가해 주세요.');
-   const canOutput=()=>read().live&&p.outputSessionId===session&&p.index===index&&presenterTransportSequence===transport;
+   const canOutput=()=>read(false).live&&p.outputSessionId===session&&p.index===index&&presenterTransportSequence===transport;
    await validateScriptureReferences(query);
    if(!canOutput())throw Error('PC 화면이나 말씀이 바뀌었어요. 확인 후 다시 송출해 주세요.');
    citationSave=null;
@@ -120,7 +120,7 @@
     },error=>{finish(false);reject(error);});
    });
   }
-  function read(){
+  function read(details=true){
    if(followOutput&&state.presenter.outputSessionId===outputSession&&state.presenter.outputWindow===outputWindow)serviceId=state.presenter.serviceId;
    const {p,m,slide,sync,own,intro}=context();
    const live=p.serviceId===serviceId&&(followOutput||state.selectedServiceId===serviceId)&&p.outputSessionId===outputSession&&p.outputWindow===outputWindow&&presenterControllerIsLive(serviceId)&&isPresenterOutputWindowOpen();
@@ -140,6 +140,7 @@
    }
    const video=presenterRemoteVideoState(serviceId);
    if(video?.ready)allowed.push(...(video.status==='playing'?['video-pause']:['video-play']), 'video-restart');
+   if(!details)return {live,allowed};
    const next=p.slides.slice(p.index+1).find(s=>!presenterSlideIsHidden(s));
    return {live,scriptureSave,video,media:slideMedia(slide),audioActive:!!(own&&(m.playing||m.pending||m.fadeStop)),liveReference:slide?.scriptureContext==='citation'?slide.title||slide.marker||'':p.liveScripture?.active?p.liveScripture.reference:'',serviceTitle:serviceDisplayTypeName(state.services.find(s=>s.id===serviceId))||'예배',catalogKey:catalogKey(),index:p.index,total:p.slides.length,blank:!!p.safetyBlank&&!transparent,transparent:!!transparent,alwaysOnTop:!!p.alwaysOnTop,current:text(p.liveScripture?.active?p.liveScripture.slide:slide),next:text(next),nextTitle:[...new Set([next?.elementLabel||next?.sectionLabel,next?.elementTitle||next?.title].filter(Boolean))].join(' · ').slice(0,200),allowed,
     previewCurrent:p.safetyBlank&&p.safetyBlankMode==='transparent'?preview(presenterSafetyBlankSlide('transparent')):p.safetyBlank?'<div style="width:100%;height:100%;background:#000"></div>':preview(p.liveScripture?.active?p.liveScripture.slide:slide),previewNext:preview(next),
@@ -148,7 +149,8 @@
     version:compactTextSignature(JSON.stringify([remoteRevision,p.serviceId,p.sourceSignature,presenterTransportSequence,m.playSerial,m.sourceKey,m.timingGroupId,m.mode,p.livePraise,p.liveScripture?.active]))};
   }
   async function perform(action,target){
-   if(!read().live||!read().allowed.includes(action))throw Error('현재 상태에서는 이 조작을 할 수 없습니다.');
+   const {live,allowed}=read(false);
+   if(!live||!allowed.includes(action))throw Error('현재 상태에서는 이 조작을 할 수 없습니다.');
    const {p,m,slide,intro}=context();
    if(action==='scripture-show')return showScripture(target);
    if(action==='sermon-title'){
@@ -184,7 +186,7 @@
    if(action==='play'&&!state.serviceMusic.playing)throw Error('송출 PC에서 음원 재생이 차단됐습니다. PC에서 한 번 재생해 주세요.');
   }
   function browse(options={}){
-   if(!read().live)return null;
+   if(!read(false).live)return null;
    const query=String(options?.query||'').slice(0,80).trim().toLocaleLowerCase();
    const all=state.presenter.slides.map((slide,index)=>({slide,index})).filter(({slide})=>!presenterSlideIsHidden(slide));
    const groups=[];let previous=null;
@@ -256,19 +258,19 @@
    }
    return current;
   }
-  function read(){
+  function read(details=true){
    const c=hostContext();if(!c)return {live:false};
    const p=state.presenter,busy=starting||c.pending;
    const outputState=busy?'starting':c.output?'live':'standby';
    const idle={index:-1,total:0,current:'송출 대기',next:'',previewCurrent:'',previewNext:'',music:'연결된 음원 없음',video:null,allowed:[]};
-   const value=c.output?outputAdapter().read():idle;
+   const value=c.output?outputAdapter().read(details):idle;
    return {...value,live:true,outputState,serviceTitle:serviceDisplayTypeName(state.services.find(s=>s.id===c.serviceId))||'예배',
     allowed:busy||remoteBusy?[]:c.output?value.allowed:admin?['output-start']:[],
     version:JSON.stringify([value.version,c.serviceId,p.outputGeneration,outputState,remoteRevision,state.dirty.service,state.dirty.song,state.dirty.forms])};
   }
   return {read,browse:options=>hostContext()?.output?outputAdapter().browse(options):null,async execute(action,target){
    const c=hostContext();
-   if(!c||!read().allowed.includes(action))throw Error('현재 상태에서는 이 조작을 할 수 없습니다.');
+   if(!c||!read(false).allowed.includes(action))throw Error('현재 상태에서는 이 조작을 할 수 없습니다.');
    if(action!=='output-start')return outputAdapter().execute(action,target);
    if(!admin||c.output||c.pending||remoteBusy||starting)throw Error('이미 송출을 준비 중입니다.');
    const client=state.client,generation=state.presenter.outputGeneration,serviceId=c.serviceId;

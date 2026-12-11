@@ -1,3 +1,42 @@
+## Live slide navigation and controller paint · 2026-12-11
+
+Send live slide navigation to the existing output immediately. When the
+same slide deck stays mounted, give the output a rendering opportunity before
+patching the active thumbnails, preview and board position, including numeric
+jumps. Numeric jumps and outline targets still force scrolling once. Coalesce
+pending controller updates and retain a 50ms timer fallback for a covered
+controller. A distant jump to media with board scrolling waits for the local
+output's first frame before mounting and scrolling the target section. Only the
+current navigation message can release the update. A 250ms fallback keeps the
+board usable if output is hidden, blocked, or older. Blackout and citation
+boundaries remain immediate.
+
+Live outline and phone commands keep their existing no-board-scroll behavior
+and defer the controller refresh until the output has a chance to paint. A
+distant media jump also waits when thumb focus needs to follow it. Previous-slide
+return and audio-driven lyrics preserve their existing selection rules and use
+the same lightweight refresh when the output window is open. Phone action
+validation reads the live session and permissions without rendering previews;
+snapshots and paged slide results retain their previews.
+
+The offline 300-slide benchmark in `tests/benchmark_presenter_output.py` reports
+transport, DOM activation, the next two frame callbacks, and controller work
+separately. Frame callbacks are browser timing proxies for paint.
+
+With `--mixed`, the benchmark adds scripture, sermon, score, offering video,
+and blank slides. It records video range requests separately from decoded
+readiness and the video frame callback. Reuse a decoded warm video before
+connecting the output layer to prevent a temporary element from starting its
+own request. A detached decoded slide image is also reused so a score can paint
+with the same decode that released its readiness gate. Never move a connected
+image out of the current frame. Keep cold-video loading, playback settings, and
+manual advance.
+With `--cold-jumps`, the benchmark also blocks test media warmup for eight
+distant targets until each selection so sequential and cold navigation can be
+compared. It times requests, observed decode readiness and frame presentation.
+Use `--no-scroll` to isolate board scroll cost from the same output workload.
+Use `--jump-via remote` or `--jump-via outline` to exercise those entry points.
+
 ## Dawn MR through existing BGM ·2026-11-21 candidate
 
 Use the existing toolbar BGM player for the approved MR-only seven-song preset.
@@ -5001,16 +5040,16 @@ manifest의 원래 영상 크기·해시와 원본 KEY 정보는 유지하며, �
 해당 파일의 `parts`에 둔다. Blob 주소는 프레임 수명 동안만 사용하고 복구 위치에는
 원래 영상 주소를 기록한다. 큰 영상 검증이 끝나기 전에 엔진이나 준비 완료를 시작하지 않는다.
 
-Keynote's normal controller flow is file selection, preparation, then the usual
-slide/output controls. The chooser discloses public original storage before
-selection. It has no second confirmation for Keynote. A valid tab-local helper
+Keynote's normal controller flow is file selection, public-storage confirmation,
+preparation, then the usual slide/output controls. The chooser also discloses
+public original storage before selection. A valid tab-local helper
 connection is reused. Only a missing connection opens the local approval flow.
 A failed automatic preparation offers a same-file retry and a verified manual
 folder. An original without playback, failed manifest, or active playback
 error exposes one next action for that item. A prepared item shows its slide
 count or current on-air page. Selected live output exposes its media play and
 pause controls. 자료 관리 keeps original download and, when recovery is needed,
-manual folder connection and re-preparation. PPTX retains its confirmation.
+manual folder connection and re-preparation.
 
 PPTX keeps its existing direct browser import. KEY upload first prepares the
 Apple HTML export through the paired Mac helper, verifies the original hash,
@@ -5085,6 +5124,13 @@ known beginning/end, then navigate the ordinary worship order. Blackout and
 Scripture overlays retain the iframe and its media. Leaving the item removes its
 frame, timers and media.
 
+When entering a different Keynote item, keep the last live frame on screen
+until the selected page is ready. Hold a previous deck without its controls
+and pause its media while it remains visible. A load error leaves the live
+frame in place and reports retry on the controller. Blackout and Scripture
+still take priority. Switching away cancels the pending deck and releases any
+held frame when the next slide takes over.
+
 The common trailing transition blank carries no Keynote page identity. Native
 last-page selection alone does not leave the deck; only the confirmed last build
 or ordinary boundary navigation hands off to that blank/next worship element.
@@ -5102,9 +5148,11 @@ ended cached media are excluded from resume. Complex interrupted animation is
 recovered at its last acknowledged stable boundary, not at a guessed animation
 fraction. Unconfirmed pending commands are reported and never silently replayed.
 
-Browser autoplay policy is retained. When audible playback is blocked, the
-output shows **영상·음원 재생 허용** for a real user gesture. That click does not
-advance a build, and keyboard focus returns to the output controller afterward.
+The exported Keynote help, navigation, slide-number and waiting overlays stay
+hidden on air. Browser autoplay policy is retained. When audible playback is
+blocked, the controller asks the operator to click the existing output slide.
+The output adds no prompt or button. The trusted click retries the media
+without advancing a build, then restores keyboard navigation.
 A browser can require this again after reload or for newly created media.
 This is distinct from native Mac system-audio/window capture; no screen-recording
 permission is needed for the HTML playback path.
@@ -5192,6 +5240,13 @@ retrofitted; exact-request create retries retain their frozen element payload.
 기존 예배는 재저장 없이 이 규칙을 사용한다. 봉헌찬송·봉헌특송 선택은 유지한다.
 곡명 입력에는 송출과 주보에 쓰이는 값을 표시하고, 저장된 영상 검색은
 별도의 DB: 영상 칸으로 묶는다. 두 입력은 좁은 화면에서 세로로 배치한다.
+
+2026-12-11부터 DB: 영상은 모든 봉헌찬양 입력에서 같은 소스 선택으로 동작한다.
+검색창을 열거나 검색어를 바꿔도 예배 항목은 그대로다. 결과를 선택하면 기존
+항목에 곡명과 영상을 연결해 찬양 DB 선택과 같은 저장·실행 취소 흐름을 쓴다.
+검색어당 서버 검색 요청 한 건으로 일치하는 최근 영상 최대 12건만 받는다. 같은
+프로젝트·로그인 세션의 직전 검색어는 결과를 잠시 재사용한다. 직접 영상 연결은
+별도 초안으로 시작하며, 화면에서 저장 경로를 공유한다.
 
 ## 화면 진입·탭 복귀 시 최신 조회 · 2026-10-28
 
@@ -5748,7 +5803,21 @@ the main title, assignee, drafts and atomic worship save behavior.
 
 ## 2026-11-03 파일 불러오기 안내 간소화
 
-KEY/PPTX는 파일 선택 후 공개 저장소 보관 확인을 먼저 한 번 받고 준비·연결을 이어서 진행한다. 취소하면 변환이나 업로드를 시작하지 않는다. 기본 화면에는 슬라이드 준비와 연결 상태 및 최종 완료만 안내하며 원본 저장과 재생 자료 연결의 내부 단계는 성공 알림으로 따로 노출하지 않는다. 최초 Mac 연결·자동화 허용과 실패 시 필요한 조치는 유지한다. 원본 다운로드와 수동 폴더 연결은 자료 관리에 유지하며, 원본만 연결된 경우 불러오기 다시 시도로 복구한다. 기존 atomic 저장, 변경 감지, 불확실한 저장 결과의 자료 보존은 그대로 유지한다.
+KEY/PPTX는 파일 선택 후 공개 저장소 보관 확인을 먼저 한 번 받고 준비·연결을 이어서 진행한다. 취소하면 변환이나 업로드를 시작하지 않는다. 파일 선택 자리에서 슬라이드 준비와 예배 연결 상태를 안내하고, 최종 완료만 성공으로 알린다. 최초 Mac 연결·자동화 허용과 실패 시 필요한 조치는 유지한다.
+
+Keynote는 원본과 재생 파일을 준비한 뒤에만 하나의 atomic 저장으로 연결한다.
+준비·업로드 중 기존 항목을 교체하지 않으며, 재생 자료의 manifest는 모든 리소스가
+올라간 다음 올린다. 예배나 입력이 바뀌면 저장 전 작업을 정리한다. 저장 결과가
+불확실하면 기존 저장 흐름에서 재확인할 수 있도록 새 파일과 초안을 보존한다.
+원본 다운로드와 키보드로 접근 가능한 수동 폴더 연결은 자료 관리에 둔다.
+기존 원본 전용 저장본은 슬라이드 준비를 다시 실행해 복구할 수 있다.
+
+도우미에서 파일별 크기와 해시를 이미 검증한 원본 응답은 동일 파일 객체에 한해
+불러오기 단계에서 재사용한다. 수동 선택 자료도 전체 검증을 통과한 같은 파일을
+재사용한다. 서버에서는 원본과 재생 파일을 병렬로 올린다. 송출에서는 바로 다음
+Keynote의 manifest와 플레이어만 미리 읽고, 분할 영상은 세 조각까지 동시에
+검증·조립한다. 첫 장이 준비되기까지는 32ms 간격으로 상태를 확인하고, 송출이
+시작되면 기존 200ms 체크포인트 간격을 사용한다.
 ## Paperlogy default projection ·2026-11-03
 
 Default controller and projection text now share the same self-hosted Paperlogy

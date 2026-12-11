@@ -217,11 +217,23 @@ try:
    first=float(bar.input_value())
    page.wait_for_function("Number(document.querySelector('#live-audio-header [data-song-timing-seek]').value)>"+str(first+.15))
    assert '남은' in header.locator('[data-song-timing-clock]').inner_text()
+   page.wait_for_function('liveAudio.currentTime>=0.75')
    header.locator('[data-input-audio-controls] .svc-music-toggle').click();page.wait_for_function('!state.serviceMusic.playing && liveAudio.paused')
-   paused=page.evaluate('liveAudio.currentTime')
+   paused=page.evaluate("""() => {
+     const clock=Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype,'currentTime');
+     window.resumeSeeks=[];
+     Object.defineProperty(liveAudio,'currentTime',{configurable:true,
+       get(){return clock.get.call(this)},set(value){resumeSeeks.push(value);clock.set.call(this,value)}});
+     return liveAudio.currentTime;
+   }""")
    header.locator('[data-input-audio-controls] .svc-music-toggle').click();page.wait_for_function('state.serviceMusic.playing && !liveAudio.paused')
    assert page.evaluate("state.serviceMusic.mode==='presenter-audio' && state.serviceMusic.audio===liveAudio && loadCount===0")
-   assert page.evaluate('liveAudio.currentTime')>=paused
+   # WebKit can report a slightly earlier native clock sample immediately after play().
+   # Catch a restart as well as any application seek to a different playback position.
+   assert abs(page.evaluate('liveAudio.currentTime')-paused)<0.12
+   page.wait_for_function('paused=>liveAudio.currentTime>paused+0.1',arg=paused)
+   assert page.evaluate('resumeSeeks.length===0 && loadCount===0')
+   page.evaluate("()=>{delete liveAudio.currentTime}")
    bar.evaluate("e=>{e.value=2.2;e.dispatchEvent(new Event('input',{bubbles:true}))}")
    page.wait_for_function('liveAudio.currentTime>=2.2 && liveAudio.currentTime<4')
    page.evaluate("()=>{const h=document.createElement('aside');h.id='other-audio-header';h.innerHTML=renderPresenterInputAudioControls(state.serviceMusic.sourceKey,'다른 예배','other-service','children-db-item',true)+renderPresenterInputAudioControls(state.serviceMusic.sourceKey,'다른 순서',state.selectedServiceId,'other-element',true);document.body.append(h);MindexSongTiming.updateTransport(liveAudio)}")

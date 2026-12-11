@@ -19,6 +19,18 @@ try:
  with sync_playwright() as p:
   for engine in ('chromium','webkit'):
    browser=launch_chromium(p) if engine=='chromium' else p.webkit.launch();page=browser.new_page()
+   page.add_init_script("""(() => {
+     if (window===top) return;
+     let trustedClick=false;
+     addEventListener('click',event=>{if(event.isTrusted)trustedClick=true;},true);
+     const play=HTMLMediaElement.prototype.play;
+     HTMLMediaElement.prototype.play=function(...args){
+       if (!this.dataset.testActivation) return play.apply(this,args);
+       if (!trustedClick) return Promise.reject(new DOMException('blocked by fixture','NotAllowedError'));
+       window.testMediaActivated=true;
+       return Promise.resolve();
+     };
+   })()""")
    page.route('**/*',lambda r:r.continue_() if urlsplit(r.request.url).netloc==urlsplit(url).netloc or r.request.url.startswith(('blob:','data:')) else r.abort())
    def setup(saved=None):
     page.wait_for_function('typeof renderPresenterKeynoteHtmlOutput==="function" && !document.body.classList.contains("ui-booting")')
@@ -37,9 +49,25 @@ try:
      document.body.className='presenter-output-body';document.body.innerHTML='<main id="presenterOutputRoot" class="presenter-output-root no-chromakey"></main><span data-keynote-page data-keynote-item-id="key-item"></span>';
      window.root=document.getElementById('presenterOutputRoot');renderPresenterOutput(payload);
     }''',{'player':PLAYER,'saved':saved})
-   page.goto(url+'?mindexSmokeRaw=1');setup();page.wait_for_function('root._keynoteHtml?.initialized')
+   page.goto(url+'?mindexSmokeRaw=1');setup();page.wait_for_function('root._keynoteHtml?.presented')
    frame=page.frames[-1]
    assert frame.evaluate('self.origin')=='null'
+   assert frame.evaluate("""()=>{
+    const help=document.getElementById('helpPlacard');
+    help.textContent='Press any key to begin';
+    help.style.visibility='visible';
+    return getComputedStyle(help).visibility==='hidden' && getComputedStyle(help).opacity==='0'
+      && getComputedStyle(document.getElementById('stage')).visibility==='visible';
+   }""")
+   frame.evaluate("""()=>{
+    const audio=document.createElement('audio');
+    audio.dataset.testActivation='yes';document.body.append(audio);void audio.play();
+   }""")
+   page.wait_for_function("root._keynoteHtml?.mediaGestureRequired")
+   assert not frame.locator('[data-keynote-activate], button').count()
+   frame.locator('#stage').click(position={'x':2,'y':2})
+   page.wait_for_function("!root._keynoteHtml?.mediaGestureRequired")
+   assert frame.evaluate("window.testMediaActivated===true")
    assert frame.evaluate('(()=>{try{parent.document.body;return false}catch(e){return e.name==="SecurityError"}})()')
    page.evaluate('''()=>{
     adoptPresenterKeynoteHtmlMetadata(root._keynoteHtmlMetadata);
@@ -75,17 +103,51 @@ try:
     handlePresenterKeynoteHtmlAction({target:{closest:()=>button},preventDefault(){}});check(JSON.stringify(state.presenter.pptxProgress)===before,'other item controlled current deck');
     state.presenter.safetyBlank=true;check(!requestPresenterKeynoteHtmlMedia(state.presenter,'play'),'hidden output started sound');state.presenter.safetyBlank=false;
     releasePresenterKeynoteHtmlOutput(root);window.loadAttempts=0;
+    renderPresenterOutput({...payload,index:0});
+    window.priorFrame=root.querySelector('.is-active');
+    check(priorFrame?.textContent.includes('Before'),'prior slide was not ready');
     loadPresenterKeynoteHtml=async()=>{loadAttempts++;if(loadAttempts===1)throw Error('temporary fetch failure');return {module:fixtureModule,player:fixturePlayer,manifest:{files:{},scenes:3,slides:[{thumbnail:'one.jpeg'},{thumbnail:'two.jpeg'}]}}};
     renderPresenterOutput(payload);
+    check(root.querySelector('.is-active')===priorFrame&&root.style.visibility!=='hidden'&&root._keynoteHtml.host.style.opacity==='0','preparing Keynote replaced the prior slide');
+    renderPresenterOutput({...payload,safetyBlank:true});
+    check(root._keynoteHtml.host.style.opacity==='1'&&root._keynoteHtml.frame.style.visibility==='hidden','blackout did not mask retained frame');
+    renderPresenterOutput(payload);
    }''')
-   page.wait_for_function('!!root.dataset.pptxError');page.evaluate('adoptPresenterKeynoteHtmlMetadata(root._keynoteHtmlMetadata);requestPresenterKeynoteHtmlMedia(state.presenter,"status");publishPresenterState()')
-   page.wait_for_function('root._keynoteHtml?.initialized&&root._keynoteHtmlMetadata?.id===state.presenter.pptxProgress.command?.id');assert page.evaluate('loadAttempts')==2
+   page.wait_for_function('!!root.dataset.pptxError')
+   page.evaluate('''()=>{
+    check(root.querySelector('.is-active')===priorFrame&&root.style.visibility!=='hidden'&&root._keynoteHtml.host.style.opacity==='0','failed Keynote covered the prior slide');
+    adoptPresenterKeynoteHtmlMetadata(root._keynoteHtmlMetadata);
+    requestPresenterKeynoteHtmlMedia(state.presenter,"status");publishPresenterState();
+   }''')
+   page.wait_for_function('root._keynoteHtml?.presented&&root._keynoteHtmlMetadata?.id===state.presenter.pptxProgress.command?.id');assert page.evaluate('loadAttempts')==2
+   assert page.evaluate("root._keynoteHtml.host.style.opacity==='1' && !priorFrame.isConnected")
    page.evaluate('''()=>{
     adoptPresenterKeynoteHtmlMetadata(root._keynoteHtmlMetadata);releasePresenterKeynoteHtmlOutput(root);state.presenter.pptxProgress=null;payload.pptxProgress=null;
     loadPresenterKeynoteHtml=()=>new Promise(resolve=>window.finishColdLoad=()=>resolve({module:fixtureModule,player:fixturePlayer,manifest:{files:{},scenes:3,slides:[{thumbnail:'one.jpeg'},{thumbnail:'two.jpeg'}]}}));
     renderPresenterOutput(payload);root._onKeynoteAcknowledgement=()=>queueMicrotask(()=>adoptPresenterKeynoteHtmlMetadata(root._keynoteHtmlMetadata));advancePresenterPptx(state.presenter,1);publishPresenterState();finishColdLoad();
    }''')
-   page.wait_for_function('root._keynoteHtml?.initialized && !state.presenter.pptxProgress.command && root._keynoteHtmlMetadata?.checkpoint?.phase==="final"');frame=page.frames[-1];assert frame.evaluate('__mindexKeynoteController.advances')==1
-   page.evaluate('''()=>{renderPresenterOutput({...payload,slides:[{id:'after',type:'text',text:'After'}],index:0});check(!root._keynoteHtml&&!document.querySelector('iframe[title="Keynote 슬라이드"]'),'departure kept player')}''')
-   print('PASS',engine,'opaque protocol double: identity, receipts, canonical reload, boundaries, overlays, preview, unknown outcome status and cleanup',flush=True);browser.close()
+   page.wait_for_function('root._keynoteHtml?.presented && !state.presenter.pptxProgress.command && root._keynoteHtmlMetadata?.checkpoint?.phase==="final"');frame=page.frames[-1];assert frame.evaluate('__mindexKeynoteController.advances')==1
+   page.evaluate('''()=>{
+    const retained=root._keynoteHtml.host;
+    renderPresenterOutput({...payload,safetyBlank:true});
+    check(root._keynoteHtml.frame.style.visibility==='hidden','blackout did not hide the current deck');
+    const second={...keySlide,elementId:'second-key',asset:{...keySlide.asset,keynoteHtml:{...keySlide.asset.keynoteHtml,sha256:'c'.repeat(64)}}};
+    loadPresenterKeynoteHtml=()=>new Promise(resolve=>window.finishAbandonedLoad=resolve);
+    renderPresenterOutput({...payload,pptxProgress:null,slides:[second],index:0});
+    check(root._keynoteHeldHost===retained&&retained.isConnected&&!retained.hidden&&retained.firstElementChild.style.visibility!=='hidden'
+      &&root._keynoteHtml.host.style.opacity==='0','next deck did not retain the last live frame');
+    renderPresenterOutput({...payload,slides:[{id:'after',type:'text',text:'After'}],index:0});
+    finishAbandonedLoad({module:fixtureModule,player:fixturePlayer,manifest:{files:{},scenes:3,slides:[{thumbnail:'one.jpeg'},{thumbnail:'two.jpeg'}]}});
+   }''')
+   page.wait_for_function("root.querySelector('.is-active')?.textContent.includes('After')")
+   assert page.evaluate("""!root._keynoteHtml && !root._keynoteHeldHost && !document.querySelector('iframe[title="Keynote 슬라이드"]')""")
+   page.evaluate('''()=>{
+    window.warmedDecks=[];
+    loadPresenterKeynoteHtml=async descriptor=>{warmedDecks.push(descriptor.sha256);};
+    const nearby={...payload,pptxProgress:null,index:0};
+    renderPresenterOutput(nearby);renderPresenterOutput(nearby);
+   }''')
+   page.wait_for_function('warmedDecks.length===1')
+   assert page.evaluate("warmedDecks[0]===keySlide.asset.keynoteHtml.sha256 && !root._keynoteHtml")
+   print('PASS',engine,'protocol, prior frame held during preparation/failure, blackout, retry, deck replacement, stale load and cleanup',flush=True);browser.close()
 finally:server.shutdown()

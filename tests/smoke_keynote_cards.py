@@ -45,11 +45,20 @@ try:
    page.wait_for_function('[...presenterKeynoteHtmlManifests.values()].some(entry=>entry.error)')
    assert page.evaluate('cardIndexes().length')==0
    page.locator('.svc-slide-thumb[data-presenter-slide-id="other-deck:imported-deck:1"]').click()
-   assert page.locator('[data-keynote-html-files]').is_visible() is False  # folder input is visually hidden inside its label
+   assert page.locator('[data-keynote-html-files]').is_visible() is False  # folder control is inside the collapsed disclosure
    folder = page.get_by_text('폴더로 연결',exact=True)
    assert not folder.is_visible()
    page.get_by_text('자료 관리',exact=True).click()
    assert folder.is_visible()
+   page.locator('[data-keynote-html-files]').evaluate("""input=>{
+    window.folderRequests=0;
+    input.addEventListener('click',event=>{window.folderRequests++;event.preventDefault()},{once:true});
+   }""")
+   folder_button=page.get_by_role('button',name='폴더로 연결')
+   folder_button.focus()
+   assert folder_button.evaluate("button=>button===document.activeElement")
+   folder_button.press('Enter')
+   assert page.evaluate('folderRequests')==1
    page.get_by_text('자료 관리',exact=True).click()
    assert not folder.is_visible()
    page.get_by_role('button',name='다시 시도',exact=True).click()
