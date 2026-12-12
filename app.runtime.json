@@ -1,6 +1,6 @@
 {
   "generator": "terser@5.44.0",
-  "version": "20261212-verified-cleanup-1216",
+  "version": "20261212-media-kind-web",
   "options": {
     "compress": false,
     "mangle": {
@@ -14,10 +14,10 @@
       "comments": "@license|@preserve|^!"
     }
   },
-  "source_sha256": "781dda557f0fad80fcae65f91a4406c9078b4ed08762bf72f01363392f548046",
-  "runtime_sha256": "5fd503a4660150e845783c236df0a4a87bab80602a84a4d1c094236fd282c234",
-  "source_bytes": 1357762,
-  "runtime_bytes": 968901,
-  "source_gzip": 312076,
-  "runtime_gzip": 244565
+  "source_sha256": "d7976fefbe81e73d7450952e544adafed21d3347c3a2b3f9c5d4b05c2ce3d66f",
+  "runtime_sha256": "9a4ff316ab11731b2edf6348d69a562d661a922e212f00570b2581b8cd3ed85a",
+  "source_bytes": 1358045,
+  "runtime_bytes": 969098,
+  "source_gzip": 312187,
+  "runtime_gzip": 244656
 }

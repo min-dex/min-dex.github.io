@@ -11991,7 +11991,11 @@ function serviceSelectableSongVersions(song = null, item = {}, service = selecte
 }
 
 function defaultServiceSongVersion(song = null, item = {}, service = selectedServiceForEditor()) {
-  return serviceSelectableSongVersions(song, item, service)[0] || null;
+  const versions = serviceSelectableSongVersions(song, item, service);
+  const mode = servicePraiseInputMode(item, parseServiceItemMemo(item.memo), service);
+  return (mode === "children_audio" ? versions.find(versionHasAudio)
+    : mode === "score_db" ? versions.find(version => presenterHymnScoreAssetSlides(song, version).length)
+    : mode === "lyrics_db" ? versions.find(versionHasLyrics) : null) || versions[0] || null;
 }
 
 function serviceSongHasMultipleSelectableVersions(song = null, item = {}, service = selectedServiceForEditor()) {
@@ -13643,9 +13647,7 @@ function applyServiceSongSelectionWithService(item, service = null) {
   const linkedSong = serviceItemLinkedSong(item);
   // A persisted ID wins over title matching, even while its catalogue row is unavailable.
   if (item.song_id && !linkedSong) return;
-  const song = linkedSong
-    || resolvePresenterPreparationSong(item.raw_title, item, service || selectedServiceForEditor())
-    || findServicePraiseSong(item.raw_title);
+  const song = linkedSong || resolvePresenterPreparationSong(item.raw_title, item, service || selectedServiceForEditor());
   if (!song) {
     // A missing catalog row is not an explicit unlink. Preserve saved IDs
     // while linked-song hydration is pending or has failed.
@@ -27200,14 +27202,15 @@ function serviceSongPickerResults(query, item = {}, service = selectedServiceFor
   if (!tokens.length) return [];
   const requiresNewHymnal = !unrestricted && serviceItemRequiresNewHymnalScoreSong(item);
   const requiresChildren = !unrestricted && servicePraiseInputMode(item, parseServiceItemMemo(item.memo), service) === "children_audio";
+  const rank = unrestricted ? () => 0 : serviceSongMediaRank(item, service);
   if (presenterPreparationNumberOnlyHymnReference(normalizedQuery)) {
     return directMatch && isSelectablePraiseSong(directMatch)
-      && (!requiresNewHymnal || serviceSongHasScore(directMatch)) ? [songForHymnNumberResult(directMatch)] : [];
+      && Number.isFinite(rank(directMatch)) ? [songForHymnNumberResult(directMatch)] : [];
   }
   const includeLyrics = getSearchPhrase(tokens).compact.length >= 4;
   const cacheKey = [
     normalizeSearchValue(normalizedQuery),
-    requiresNewHymnal ? `score:${state.hymnScoreManifestLoaded}:${item.song_id || ""}` : requiresChildren ? `audio:${item.song_id || ""}` : "all",
+    requiresNewHymnal ? `score:${state.hymnScoreManifestLoaded}` : requiresChildren ? "audio" : unrestricted ? "all" : "preferred",
     includeLyrics ? "lyrics" : "summary",
     service?.id || "",
     state.songs.length,
@@ -27217,16 +27220,14 @@ function serviceSongPickerResults(query, item = {}, service = selectedServiceFor
   const groupMatches = praiseGroupSearchMatches(tokens, {includeLyrics});
   const candidates = state.songs
     .filter(isSelectablePraiseSong)
-    .filter((song) => (!requiresNewHymnal || serviceSongHasScore(song))
-      && (!requiresChildren || serviceSelectableSongVersions(song, item, service).length))
     .map((song) => ({ song, match: groupMatches.get(song.id) }))
-    .filter((entry) => entry.match);
+    .filter(({song,match}) => match && Number.isFinite(rank(song)));
   const phraseMatches = candidates.filter((entry) => entry.match.phraseMatched);
   const results = phraseMatches.length ? phraseMatches : candidates;
   const songs = groupPraiseSongs(uniqueSongsById([
-    ...(directMatch && isSelectablePraiseSong(directMatch) && (!requiresNewHymnal || serviceSongHasScore(directMatch)) && (!requiresChildren || serviceSelectableSongVersions(directMatch, item, service).length) ? [directMatch] : []),
+    ...(directMatch && isSelectablePraiseSong(directMatch) && Number.isFinite(rank(directMatch)) ? [directMatch] : []),
     ...results
-    .sort((a, b) => b.match.score - a.match.score || sortSongsForCurrentList(a.song, b.song))
+    .sort((a, b) => b.match.score - a.match.score || rank(a.song) - rank(b.song) || sortSongsForCurrentList(a.song, b.song))
     .map((entry) => entry.song),
   ])).slice(0, limit);
   if (state.searchCache.songPicker.size > 80) state.searchCache.songPicker.clear();
@@ -28174,7 +28175,7 @@ function servicePraiseSongMatchesLookupName(song = {}, lookups = [], options = {
     lookups.some((candidate) => name.lookup === candidate.lookup || name.compact === candidate.compact));
 }
 
-function findServicePraiseSong(value) {
+function findServicePraiseSong(value, rank = () => 0) {
   const lookups = servicePraiseLookupCandidates(value)
     .map((candidate) => ({
       lookup: normalizeTitle(candidate),
@@ -28182,12 +28183,14 @@ function findServicePraiseSong(value) {
     }))
     .filter((candidate) => candidate.lookup || candidate.compact);
   if (!lookups.length) return null;
-  const exactTitleMatches = state.songs.filter((song) => isSelectablePraiseSong(song) && servicePraiseSongMatchesLookupName(song, lookups, { titleOnly: true }));
+  const candidates = state.songs.filter(song => isSelectablePraiseSong(song));
+  const exactTitleMatches = candidates.filter(song => servicePraiseSongMatchesLookupName(song, lookups, { titleOnly: true }) && Number.isFinite(rank(song)));
   if (exactTitleMatches.length) {
     return exactTitleMatches
-      .sort((a, b) => servicePraiseExactTitlePriority(a) - servicePraiseExactTitlePriority(b) || sortSongsForCurrentList(a, b))[0];
+      .sort((a, b) => rank(a) - rank(b) || servicePraiseExactTitlePriority(a) - servicePraiseExactTitlePriority(b) || sortSongsForCurrentList(a, b))[0];
   }
-  return state.songs.find((song) => isSelectablePraiseSong(song) && servicePraiseSongMatchesLookupName(song, lookups)) || null;
+  return candidates.filter(song => servicePraiseSongMatchesLookupName(song, lookups) && Number.isFinite(rank(song)))
+    .sort((a,b) => rank(a) - rank(b))[0] || null;
 }
 
 function splitHymnNo(raw) {

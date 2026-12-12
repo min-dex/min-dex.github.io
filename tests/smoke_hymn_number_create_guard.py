@@ -36,6 +36,10 @@ try:
     loadSongs=async()=>{loads++;setSongs([hymn]);songCatalogLoaded=true};
     const n=creates;check((await createBlankPraiseSongForServiceInput('382',service,item))?.id===hymn.id,'load then resolve hymn');check(loads===1&&creates===n,'loading created duplicate');
     setSongs([]);const m=creates;await createBlankPraiseSongForServiceInput('새로운 찬양 제목',service,item);check(creates===m+1,'ordinary title creation changed');
+    const audioItem={...item,memo:serializeServiceItemMemo({elementType:'praise',inputMode:'children_audio'})};
+    setSongs([hymn]);const a=creates;let audioError='';
+    try{await createBlankPraiseSongForServiceInput(hymn.title,service,audioItem)}catch(error){audioError=error.message}
+    check(creates===a&&audioError.includes('등록된 음원'),'unavailable audio caused blank creation');
     check(JSON.stringify(state.serviceItems)===before,'service draft changed');return errors;
    }""")
    print(engine,result or 'PASS numeric creation fence, false-title rejection, loaded hymn lookup and unchanged drafts',flush=True)

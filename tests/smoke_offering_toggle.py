@@ -149,6 +149,8 @@ def run(browser, url):
           if(args.p_query==='실패') return {error:{message:'injected lookup failure'}};
           if(args.p_query==='히즈쇼') return {data:[result('문들아 머리 들어라',CHILDREN_OFFERING_VIDEO_URL)]};
           if(args.p_query==='감사') return {data:[result('감사 노래','/fixture-1.mp4')]};
+          if(args.p_query==='감사노래') return {data:[result('감사 노래','/wrong.mp3'),result('감사 노래 합창','/other.mp4'),result('감사 노래','/fixture-1.mp4')]};
+          if(args.p_query==='두판본') return {data:[result('두 판본','/one.mp4'),result('두 판본','/two.mp4')]};
           return {data:[]};
         }
       };
@@ -194,7 +196,12 @@ def run(browser, url):
     result.wait_for()
     assert page.locator('[data-offering-video-choice]:visible').count()==1
     assert page.evaluate("videoQueries.join(',')==='히즈쇼,느린,실패,감사' && videoSaveCount===0 && JSON.stringify(offeringState())===beforeOffering"), page.evaluate("({videoQueries,videoSaveCount,before:JSON.stringify(offeringState())===beforeOffering})")
-    result.click()
+    search.fill('두 판본')
+    search.press('Enter')
+    page.wait_for_function("document.querySelectorAll('[data-offering-video-choice]').length===2")
+    assert page.evaluate('videoSaveCount===0')
+    search.fill('감사 노래')
+    search.press('Enter')
     page.wait_for_function('videoSaveCount===1 && !state.saving',timeout=5000)
     assert page.get_by_role('textbox',name='봉헌특송 곡명').input_value()=='감사 노래'
     assert page.locator('[data-service-item-field="asset_name"]').count()==0

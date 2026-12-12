@@ -1448,9 +1448,10 @@ function songMatchesHymnReference(song, reference) {
   return legacy === reference.legacy;
 }
 
-function resolvePresenterPreparationNumberOnlyHymn(reference) {
+function resolvePresenterPreparationNumberOnlyHymn(reference, rank = () => 0) {
   const candidates = (state.songs || []).filter(song => songMatchesHymnReference(song, reference));
-  return presenterPreparationHymnNumberCandidates(candidates)[0] || null;
+  return presenterPreparationHymnNumberCandidates(candidates).filter(song => Number.isFinite(rank(song)))
+    .sort((a,b) => rank(a) - rank(b))[0] || null;
 }
 
 function parsePresenterPreparationHymnHint(value = "") {
@@ -1477,12 +1478,12 @@ function parsePresenterPreparationHymnHint(value = "") {
   return { title: raw, hymnNo: "" };
 }
 
-function resolvePresenterPreparationHymnSong(value = "") {
+function resolvePresenterPreparationHymnSong(value = "", rank = () => 0) {
   const hint = parsePresenterPreparationHymnHint(value);
   if (!hint.hymnNo) return null;
   const hymnMatches = presenterPreparationHymnNumberCandidates(
     presenterPreparationSongExactIndex().hymnNos.get(hint.hymnNo) || [],
-  );
+  ).filter(song => Number.isFinite(rank(song))).sort((a,b) => rank(a) - rank(b));
   if (!hymnMatches.length) return null;
   // A hymn number is an unambiguous user choice even when old imports left
   // duplicate catalog rows. Prefer the current hymnal record rather than
@@ -1525,50 +1526,56 @@ function presenterPreparationHymnNumberCandidates(matches = []) {
     || String(left.id || "").localeCompare(String(right.id || ""), "en"));
 }
 
+function serviceSongMediaRank(item = {}, service = selectedServiceForEditor()) {
+  const mode = servicePraiseInputMode(item, parseServiceItemMemo(item.memo), service);
+  const score = serviceItemRequiresNewHymnalScoreSong(item);
+  return song => {
+    if (mode === "children_audio") return song?.versions?.some(versionHasAudio) ? 0 : Infinity;
+    if (score) return serviceSongHasScore(song) ? 0 : Infinity;
+    return mode === "lyrics_db" && !song?.versions?.some(versionHasLyrics) ? 1 : 0;
+  };
+}
+
 function resolvePresenterPreparationSong(value, item, service) {
-  const eligible = song => !song ? null : servicePraiseInputMode(item, parseServiceItemMemo(item?.memo), service) !== "children_audio" || serviceSelectableSongVersions(song, item, service).length ? song : null;
+  const rank = serviceSongMediaRank(item, service);
   const songInput = presenterPreparationSongContent(value);
   const query = compactSearchValue(songInput);
   if (!query) return null;
   if (presenterPreparationSongContentHasConnection(songInput)) return null;
   const explicitEdition = songInput.match(/^(새|통일|통)\s*(?:찬송가|찬송|찬)?\s*(\d+)\s*장?(?:\s+.+)?$/u);
-  if (explicitEdition) return eligible(resolvePresenterPreparationNumberOnlyHymn({
+  if (explicitEdition) return resolvePresenterPreparationNumberOnlyHymn({
     hymnNo: String(Number(explicitEdition[2])), legacy: /^통/.test(explicitEdition[1]),
-  }));
+  }, rank);
   const numberReference = presenterPreparationNumberOnlyHymnReference(songInput);
-  if (numberReference) return eligible(resolvePresenterPreparationNumberOnlyHymn(numberReference));
-  const hymnSong = resolvePresenterPreparationHymnSong(songInput);
-  if (hymnSong) return eligible(hymnSong);
+  if (numberReference) return resolvePresenterPreparationNumberOnlyHymn(numberReference, rank);
+  if (parsePresenterPreparationHymnHint(songInput).hymnNo) {
+    const hymnSong = resolvePresenterPreparationHymnSong(songInput, rank);
+    if (hymnSong || resolvePresenterPreparationHymnSong(songInput)) return hymnSong;
+  }
   const songIndex = presenterPreparationSongExactIndex();
-  const exact = songIndex.labels.get(query) || [];
-  if (exact.length === 1) return eligible(exact[0]);
-  const titleExact = songIndex.strippedTitles.get(query) || [];
-  if (titleExact.length === 1) return eligible(titleExact[0]);
-  const praiseSong = findServicePraiseSong(songInput);
-  if (praiseSong) return eligible(praiseSong);
+  const exact = uniqueSongsById([...(songIndex.labels.get(query) || []), ...(songIndex.strippedTitles.get(query) || [])]);
+  const available = exact.filter(song => isSelectablePraiseSong(song) && Number.isFinite(rank(song)))
+    .sort((a,b) => rank(a) - rank(b));
+  if (available.length === 1 || (available.length > 1 && rank(available[0]) < rank(available[1]))) return available[0];
+  if (exact.length && !available.length) return null;
+  const praiseSong = findServicePraiseSong(songInput, rank);
+  if (praiseSong) return praiseSong;
+  if (exact.length) return null;
   const firstLine = resolvePraiseFirstLine(songInput, item, service);
-  if (firstLine.candidates.length) return eligible(firstLine.song);
-  return eligible(findConfidentServicePraiseSong(songInput, item, service));
+  if (firstLine.candidates.length) return firstLine.song;
+  return findConfidentServicePraiseSong(songInput, item, service);
 }
 
 function resolveExistingPraiseSongForServiceInput(value, item = {}, service = selectedServiceForEditor()) {
-  const songInput = presenterPreparationSongContent(value);
-  // A number is a hymn reference, never an exact/fuzzy match to a CCM title.
-  if (presenterPreparationNumberOnlyHymnReference(songInput)) return resolvePresenterPreparationSong(songInput, item, service);
-  const title = stripHymnNo(songInput).title.trim();
-  const candidates = [...new Set([songInput, title].map((entry) => String(entry || "").trim()).filter(Boolean))];
-  for (const candidate of candidates) {
-    const song = resolvePresenterPreparationSong(candidate, item, service)
-      || findServicePraiseSong(candidate)
-      || findConfidentServicePraiseSong(candidate, item, service);
-    if (song && (servicePraiseInputMode(item, parseServiceItemMemo(item?.memo), service) !== "children_audio" || serviceSelectableSongVersions(song, item, service).length)) return song;
-  }
-  return null;
+  return resolvePresenterPreparationSong(value, item, service);
 }
 
 async function resolveExistingPraiseSongForServiceInputAfterCatalogLoad(value, item = {}, service = selectedServiceForEditor()) {
   // Do not trust a partial/stale catalogue before the creation boundary.
-  if (state.client && !songCatalogLoaded) await loadSongs();
+  await Promise.all([
+    state.client && !songCatalogLoaded ? loadSongs() : null,
+    serviceItemRequiresNewHymnalScoreSong(item) && !state.hymnScoreManifestLoaded ? loadHymnScoreManifest({silent:true}) : null,
+  ]);
   return resolveExistingPraiseSongForServiceInput(value, item, service);
 }
 
@@ -1587,19 +1594,18 @@ function findConfidentServicePraiseSong(value, item = {}, service = selectedServ
   const tokens = getSearchTokens(songInput);
   if (!tokens.length) return null;
 
-  const requiresNewHymnal = serviceItemRequiresNewHymnalScoreSong(item);
+  const rank = serviceSongMediaRank(item, service);
   const query = compactSearchValue(songInput);
   const ranked = state.songs
-    .filter((song) => !requiresNewHymnal || serviceSongHasScore(song))
+    .filter(isSelectablePraiseSong)
     .map((song) => ({ song, match: getSongSearchMatch(song, tokens) }))
-    .filter((entry) => entry.match)
-    .sort((a, b) => b.match.score - a.match.score || sortSongsForCurrentList(a.song, b.song));
+    .filter(({song,match}) => match && Number.isFinite(rank(song)))
+    .sort((a, b) => b.match.score - a.match.score || rank(a.song) - rank(b.song) || sortSongsForCurrentList(a.song, b.song));
   if (!ranked.length) return null;
 
   const exact = ranked.filter((entry) => presenterPreparationSongLabels(entry.song)
     .some((label) => compactSearchValue(label) === query));
-  if (exact.length === 1) return exact[0].song;
-  if (exact.length > 1) return exact[0].song;
+  if (exact.length) return exact.sort((a,b) => rank(a.song) - rank(b.song))[0].song;
 
   const firstLine = resolvePraiseFirstLine(songInput, item, service);
   if (firstLine.candidates.length || praiseFirstLineMatches(songInput).length) return firstLine.song;
@@ -1615,6 +1621,10 @@ async function createBlankPraiseSongForServiceInput(value, service = selectedSer
   if (existing) return existing;
   if (presenterPreparationNumberOnlyHymnReference(presenterPreparationSongContent(value))) {
     throw new Error("해당 번호의 찬송가를 찾지 못했습니다. 새찬송가·통일찬송가 번호와 목록을 확인해 주세요. 입력은 유지됩니다.");
+  }
+  const mode = servicePraiseInputMode(item, parseServiceItemMemo(item.memo), service);
+  if (mode === "children_audio" || serviceItemRequiresNewHymnalScoreSong(item)) {
+    throw new Error(`등록된 ${mode === "children_audio" ? "음원" : "악보"}이 있는 곡을 선택해 주세요. 입력은 유지됩니다.`);
   }
   if (!state.client) return null;
   if (!songCatalogLoaded) throw new Error("찬양 목록을 불러온 뒤 다시 선택해 주세요. 입력은 유지됩니다.");
@@ -1944,7 +1954,8 @@ function renderOfferingVideoInput(item, index, model, linked) {
   return `<div class="svc-presenter-input-field svc-presenter-input-field--song" role="group" aria-label="찬양 입력">
     <span>찬양</span><div class="svc-edit-title-wrap svc-offering-video-input">
     ${renderServicePraiseInputModeControl(item, index, model, "offering_video")}
-    <form class="svc-offering-video-search" data-offering-video-search data-service-id="${serviceId}" data-item-id="${itemId}">
+    <form class="svc-offering-video-search" data-offering-video-search data-service-id="${serviceId}" data-item-id="${itemId}"
+      data-current-title="${escapeAttr(linked ? offeringVideoIntro(item, parseServiceItemMemo(item.memo))?.title || "" : "")}" data-can-rename="${linked}">
       <input class="svc-presenter-input-control" type="search" name="query" aria-label="봉헌 영상 곡명 검색" placeholder="곡명 검색" />
       <p role="status" hidden></p>
       <div class="svc-song-picker" role="listbox" aria-label="봉헌 영상 검색 결과" hidden></div>
@@ -2004,10 +2015,11 @@ async function readOfferingVideoResults(client, search) {
   return data.flatMap(row => {
     const title = String(row.title || "").trim();
     const url = normalizePresenterMediaSource(row.asset_url);
-    if (!title || !url) return [];
+    const kind = presenterReferenceMediaKindForSource(url);
+    if (!title || !url || (kind && kind !== "video")) return [];
     return [{ title, asset: { kind: "video", name: String(row.asset_name || title), url },
       date: String(row.service_date || "") }];
-  });
+  }).sort((a,b) => Number(compactSearchValue(b.title) === search) - Number(compactSearchValue(a.title) === search));
 }
 
 function loadOfferingVideoResults({ client, project, session, search }) {
@@ -2039,15 +2051,27 @@ function handleOfferingVideoSearch(event) {
   if (!picker) return false;
   event.preventDefault();
   event.stopPropagation();
-  scheduleOfferingVideoSearch(picker, 0);
+  const request = offeringVideoSearches.get(picker);
+  if (request?.results.length && request.search === offeringVideoSearchTerm(picker)) {
+    selectExactOfferingVideo(picker, request);
+  } else {
+    scheduleOfferingVideoSearch(picker, 0, { selectExact:true });
+  }
   return true;
+}
+
+function selectExactOfferingVideo(picker, request) {
+  if (!request || request.search !== offeringVideoSearchTerm(picker)) return;
+  if (picker.dataset.canRename === "true" && compactSearchValue(picker.dataset.currentTitle) === request.search) return;
+  const exact = request.results.flatMap((video,index) => compactSearchValue(video.title) === request.search ? [index] : []);
+  if (exact.length === 1) picker.querySelector(`[data-offering-video-choice="${exact[0]}"]`)?.click();
 }
 
 function offeringVideoSearchTerm(picker) {
   return compactSearchValue(picker.elements.query.value).slice(0, 256);
 }
 
-function scheduleOfferingVideoSearch(picker, delay) {
+function scheduleOfferingVideoSearch(picker, delay, {selectExact = false} = {}) {
   const status = picker.querySelector("[role=status]");
   const list = picker.querySelector("[role=listbox]");
   const search = offeringVideoSearchTerm(picker);
@@ -2075,6 +2099,7 @@ function scheduleOfferingVideoSearch(picker, delay) {
       list.hidden = !request.results.length;
       status.hidden = !list.hidden;
       status.textContent = list.hidden ? "일치하는 봉헌찬양 영상이 없어요." : "";
+      if (selectExact && picker.contains(document.activeElement)) selectExactOfferingVideo(picker, request);
     } catch {
       if (current()) status.textContent = "봉헌찬양 영상을 불러오지 못했어요. 다시 검색해 주세요.";
     }
@@ -2176,7 +2201,8 @@ function praiseFirstLineAliases(song, versions = song?.versions || []) {
 function praiseFirstLineMatches(value, item = null, service = null) {
   const tokens = getSearchTokens(value), key = compactSearchValue(value);
   if (!key || !tokens.length) return [];
-  return (state.songs || []).filter(isSelectablePraiseSong).flatMap(song => {
+  const rank = item ? serviceSongMediaRank(item, service) : () => 0;
+  return (state.songs || []).filter(song => isSelectablePraiseSong(song) && Number.isFinite(rank(song))).flatMap(song => {
     const versions = item ? serviceSelectableSongVersions(song, item, service) : song.versions || [];
     const fields = praiseFirstLineAliases(song, versions).map(text => searchField("incipit", text, 95, "첫 소절"));
     const exact = fields.some(field => field.candidate.compact === key);

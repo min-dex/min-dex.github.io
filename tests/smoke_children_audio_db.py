@@ -48,6 +48,33 @@ try:
    ctx,page=load()
    assert page.evaluate("renderServicePraiseInputModeControl(state.serviceItems[state.selectedServiceId][0],0).includes('DB: 음원')")
    page.evaluate(r'''()=>{
+     const service=state.services[0], before=state.songs, manifest=state.hymnScoreManifest;
+     const version=(id,fields={})=>({id,name:'기본',forms:[],...fields});
+     const song=(id,v)=>({id,title:'동명 찬양',versions:[v]});
+     const plain=song('plain',version('plain-v'));
+     const lyrics=song('with-lyrics',version('lyrics-v',{forms:[{part_type:'Verse',lyrics:'가사'}]}));
+     const audio=song('with-audio',version('audio-v',{audio_set:{audioUrl:'https://example.test/song.mp3',duration:40,audioFingerprint:'fixture'}}));
+     const score=song('with-score',version('score-v'));
+     state.songs=[plain,lyrics,audio,score];
+     state.hymnScoreManifest={'score-v':{slides:[{src:'/score.png'}]}};
+     try {
+       for (const [mode,expected] of [['children_audio',audio],['score_db',score],['lyrics_db',lyrics]]) {
+         const item={label:'찬양 1',raw_title:'동명 찬양',memo:serializeServiceItemMemo({elementType:'praise',inputMode:mode,outputMode: mode==='score_db'?'score':'lyrics'})};
+         if(resolveExistingPraiseSongForServiceInput(item.raw_title,item,service)?.id!==expected.id)throw Error(`typed title ${mode}`);
+         if(serviceSongPickerResults(item.raw_title,item,service)[0]?.id!==expected.id)throw Error(`picker order ${mode}`);
+         applyServiceSongSelectionWithService(item,service);
+         if(item.song_id!==expected.id||item.version_id!==expected.versions[0].id)throw Error(`linked record ${mode}`);
+         item.song_id=plain.id;item.version_id=plain.versions[0].id;
+         // A saved explicit record stays selected in this path.
+         item.version_id=null;applyServiceSongSelectionWithService(item,service);
+         if(item.song_id!==plain.id)throw Error(`saved explicit record ${mode} changed`);
+       }
+       const item={label:'찬양 1',raw_title:'동명 찬양',memo:serializeServiceItemMemo({elementType:'praise',inputMode:'children_audio'})};
+       state.songs=[plain,lyrics,score];applyServiceSongSelectionWithService(item,service);
+       if(item.song_id)throw Error('no compatible audio must leave the title unlinked');
+     } finally {state.songs=before;state.hymnScoreManifest=manifest;clearSearchCaches();}
+   }''')
+   page.evaluate(r'''()=>{
     const sid=state.selectedServiceId,item=state.serviceItems[sid][0],song=state.songs[0],version=song.versions[0];
     const before=structuredClone({memo:item.memo,metadata:version.metadata,audio_set:version.audio_set});
     const profileFor=(forms,slides)=>({enabled:true,audioUrl:location.origin+'/clock.wav',audioName:'기본 음원',audioFingerprint:'fixture',duration:100,
