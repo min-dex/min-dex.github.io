@@ -366,7 +366,7 @@ function presenterKeynoteHtmlPageLabel(asset, serviceId, itemId) {
       && owner.pptxProgress.error) return 'Keynote 재생 확인 필요';
   return live && checkpoint ? `송출 ${checkpoint.slide + 1}/${descriptor.pages}` : `${descriptor.pages}장`;
 }
-function renderPresenterKeynoteHtmlControls(asset, serviceId, itemId, download = '') {
+function renderPresenterKeynoteHtmlControls(asset, serviceId, itemId, fileActions = '') {
   if (asset.original?.format !== 'key') return '';
   const identity = `data-service-id="${escapeAttr(serviceId)}" data-keynote-item-id="${escapeAttr(itemId)}" data-keynote-source-hash="${escapeAttr(asset.original.sha256)}"`;
   const descriptor = asset.keynoteHtml;
@@ -388,7 +388,7 @@ function renderPresenterKeynoteHtmlControls(asset, serviceId, itemId, download =
   const playback = onAir && !playbackFailed
     ? `<button class="btn secondary" type="button" data-keynote-html-action="play" ${identity}>음원·영상 재생</button>
       <button class="btn secondary" type="button" data-keynote-html-action="pause" ${identity}>일시정지</button>` : '';
-  const menu = `${needsReconnect ? prepare : ''}${folder}${download}`;
+  const menu = `${needsReconnect ? prepare : ''}${folder}${fileActions}`;
   return `<div class="svc-deck-controls">
     <div class="svc-deck-playback"><span class="svc-deck-status" data-keynote-page data-keynote-item-id="${escapeAttr(itemId)}">${status}</span>${playback}${retry}</div>
     ${menu ? `<details class="svc-deck-more"><summary>자료 관리</summary><div class="svc-deck-menu">${menu}</div></details>` : ''}

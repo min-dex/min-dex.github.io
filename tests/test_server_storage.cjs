@@ -113,15 +113,25 @@ const {webcrypto}=require('node:crypto');
  }
  console.log('PASS simultaneous recovery snapshots archive both sides and merge history without editor overwrite');
 
- // Edit while a flush is in flight: a later timer must dispatch the new value.
+ // Explicit flush before reload must include edits queued during the active write.
  timers.clear();block=true;bridge.queue('session','mindex.ui.module','praise');
  const flush=bridge.flush();await new Promise(setImmediate);
  // Fire the already scheduled timer while the first request is blocked.
  for(const [id,fn] of [...timers]){timers.delete(id);fn()}
  bridge.queue('session','mindex.ui.module','scripture');
- release();await flush;
+ const beforeReload=bridge.flush();
+ release();await Promise.all([flush,beforeReload]);
+ assert.equal(bridge.getItem('session','mindex.ui.module'),'scripture');
+ // Without an explicit flush, the background timer still sends a later edit.
  for(const [id,fn] of [...timers]){timers.delete(id);fn()}
- await bridge.flush();assert.equal(bridge.getItem('session','mindex.ui.module'),'scripture');
+ block=true;bridge.queue('session','mindex.ui.module','praise');
+ const activeBatch=bridge.flush();await new Promise(setImmediate);
+ for(const [id,fn] of [...timers]){timers.delete(id);fn()}
+ bridge.queue('session','mindex.ui.module','service');
+ release();await activeBatch;
+ for(const [id,fn] of [...timers]){timers.delete(id);fn()}
+ await bridge.flush();
+ assert.equal(bridge.getItem('session','mindex.ui.module'),'service');
  fail=true;bridge.queue('session','mindex.draft','unsaved');await bridge.flush();
  assert.equal(bridge.pending,true);assert.equal(bridge.getItem('session','mindex.draft'),null);
  assert.equal(nodes.get('serverStorageStatus').hidden,false);

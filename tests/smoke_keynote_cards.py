@@ -66,6 +66,36 @@ try:
    cards=page.locator('.svc-slide-thumb[data-presenter-slide-id^="card-item:imported-deck:"]:not([data-presenter-slide-id$=":after-blank"])')
    assert cards.count()==24
    assert page.get_by_text('24장',exact=True).is_visible()
+   group=page.locator('.svc-board-subgroup[data-service-element-id="card-item"]')
+   title=group.locator('header input[data-service-item-field="asset_name"]')
+   assert group.locator('input[data-service-item-field="asset_name"]').count()==1
+   assert title.input_value()=='original.key'
+   assert 'original.key' not in group.locator('header .svc-board-subgroup-head').inner_text()
+   title.click()
+   assert title.evaluate('(input)=>input===document.activeElement')
+   assert title.evaluate("""input=>serviceInputFeedbackFields(input.closest('.svc-board-subgroup')
+     .querySelector('.svc-board-subgroup-control-item')).includes(input)""")
+   menu=group.locator('details.svc-deck-more')
+   replace=menu.locator('input[data-keynote-public-upload]')
+   download=menu.get_by_role('button',name='원본 다운로드')
+   assert not replace.is_visible() and not download.is_visible()
+   menu.get_by_text('자료 관리',exact=True).click()
+   assert download.is_visible() and menu.get_by_text('원본 공개 저장',exact=True).is_visible()
+   with page.expect_file_chooser():
+    menu.locator('[data-deck-file-label]').click()
+   menu.get_by_text('자료 관리',exact=True).click()
+   original_viewport=page.viewport_size
+   for width in (1440, 820):
+    page.set_viewport_size({**original_viewport, 'width':width})
+    assert cards.first.evaluate("""card=>{
+      const grid=card.closest('.svc-board-grid'), layout=grid.parentElement;
+      const status=layout.querySelector('[data-keynote-page]');
+      const groupBounds=layout.getBoundingClientRect(), gridBounds=grid.getBoundingClientRect();
+      return gridBounds.width>0 && groupBounds.width-gridBounds.width<1
+        && Math.abs(groupBounds.left-gridBounds.left)<1
+        && status.getBoundingClientRect().bottom<=gridBounds.top;
+    }"""), f'{engine} {width}px: Keynote controls must sit above the full-width thumbnails'
+   page.set_viewport_size(original_viewport)
    assert page.locator('[data-keynote-html-files], [data-keynote-auto-connect], [data-keynote-html-action="status"]').count()==0
    page.evaluate('''()=>{
     check(manifestReads===2,'manifest was read repeatedly after explicit retry');check(getServiceItems('cards-service')[0].memo===originalMemo,'read projection mutated memo');
