@@ -5,6 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { createRequire } = require('node:module');
 const { spawnSync } = require('node:child_process');
+const { finished } = require('node:stream/promises');
 function location(name) {
   const store = path.resolve('node_modules/.pnpm');
   const dir = fs.readdirSync(store).find(d => d.startsWith(name.replace('/', '+') + '@'));
@@ -64,7 +65,9 @@ test('ASAR packs the installed inputs through the supported glob callback', asyn
     fs.writeFileSync(path.join(input, 'index.html'), 'fixture');
     fs.writeFileSync(path.join(input, '.asset'), 'metadata');
     const asar = require(location('@electron/asar'));
-    await asar.createPackage(input, file);
+    // ASAR 3 returns its output stream after calling end(), while the final
+    // write can still be pending. Wait before extracting archived bytes.
+    await finished(await asar.createPackage(input, file));
     assert.equal(asar.extractFile(file, 'index.html').toString(), 'fixture');
     assert.equal(asar.extractFile(file, '.asset').toString(), 'metadata');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
