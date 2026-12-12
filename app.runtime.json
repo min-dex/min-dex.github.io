@@ -1,6 +1,6 @@
 {
   "generator": "terser@5.44.0",
-  "version": "20261212-shell-save-web",
+  "version": "20261212-tab-draft-web",
   "options": {
     "compress": false,
     "mangle": {

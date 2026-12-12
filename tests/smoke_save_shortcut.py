@@ -90,7 +90,20 @@ def main():
                   draft.value=draft.dataset.initialValue;
                   handleDetailInput({target:draft,stopPropagation(){}});
                   check(refs.saveAllBtn.disabled && await saveAll()===true && saves.length===1,'reverted input still requested save');
-                  draft.remove();
+                  const tabSession=window.MINDEX_PAGE_TAB_SESSION,tab=state.pageTabs[state.pageTabIndex];
+                  draft.dataset.presenterPreviewValue=draft.dataset.initialValue;
+                  draft.value='탭 초안';tabSession.capture(tab);
+                  const rebuilt=draft.cloneNode(false);
+                  delete rebuilt.dataset.initialValue;delete rebuilt.dataset.presenterPreviewValue;
+                  rebuilt.value='기존 담당';draft.replaceWith(rebuilt);
+                  const renderBefore=render;render=()=>{};
+                  try {
+                    tabSession.restore(tab);
+                    await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+                  } finally { render=renderBefore; }
+                  check(rebuilt.value==='탭 초안' && rebuilt.dataset.initialValue==='기존 담당' && !refs.saveAllBtn.disabled
+                    && saves.length===1,'remounted field lost its draft, baseline, or save state');
+                  rebuilt.remove();
                   state.dirtyServiceElementIds.clear();state.dirty.service=false;
                   const refsForReading=['요한복음 3:16'];
                   const reading={id:'stable-reading',label:'성경봉독',raw_title:formatServiceScriptureReferenceList(refsForReading),
@@ -102,7 +115,7 @@ def main():
                   updateSaveState=syncSaveButtonChrome;
                   await resolveServiceScriptureBodyReference(id,0,{renderDetail:false});
                   check(!state.dirty.service && refs.saveAllBtn.disabled,'unchanged scripture verification marked the editor dirty');
-                  return 'PASS shortcuts, clean/cross-tab no-op, linked retry, edited and reverted input, unchanged scripture';
+                  return 'PASS shortcuts, clean/cross-tab no-op, linked retry, restored draft and baseline, unchanged scripture';
                 }'''))
                 browser.close()
     finally:

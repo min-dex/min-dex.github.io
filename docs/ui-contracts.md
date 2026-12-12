@@ -255,6 +255,9 @@ Presenter details live in `docs/thread-worship-presenter.md`. Keep shell edits o
   and text drafts, including text still waiting for Enter. A clean editor keeps
   the button disabled and Cmd/Ctrl+S does no write. Other worship tabs keep
   their drafts. A pending linked-service retry uses an amber icon and its own label.
+- Returning to a worship tab restores a typed draft against the newly mounted
+  input's baseline. Transient preview state does not identify an input.
+  A restored unsaved field enables Save without submitting or publishing it.
 - The header save command must preserve the editor DOM, current draft, focus,
   and text selection while its response is pending and after failure. Failure
   re-enables retry; retry reads the current fields, not the previous snapshot.

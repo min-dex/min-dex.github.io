@@ -1,14 +1,16 @@
 // Per-tab editor/view state is memory-only. It never saves records or changes output.
 (() => {
   const sessions = new Map();
+  const fieldData = node => Object.fromEntries(Object.entries(node.dataset)
+    .filter(([key]) => key !== "initialValue" && key !== "presenterPreviewValue"));
   const fields = () => [...(refs.detailPane?.querySelectorAll("input,textarea,select") || [])]
     .filter(node => node.type !== "file" && node.type !== "password" && node.dataset.initialValue !== undefined && node.value !== node.dataset.initialValue)
-    .map(node => ({id:node.id||"",data:Object.fromEntries(Object.entries(node.dataset).filter(([key])=>key!=="initialValue")),value:node.value,checked:node.checked}));
+    .map(node => ({id:node.id||"",data:fieldData(node),value:node.value,checked:node.checked}));
   const identity = data => JSON.stringify(Object.keys(data||{}).sort().map(key=>[key,data[key]]));
   const focus = () => {
     const field=document.activeElement;
     if(!(field instanceof HTMLInputElement||field instanceof HTMLTextAreaElement||field instanceof HTMLSelectElement)||!refs.detailPane?.contains(field))return null;
-    return {id:field.id||"",data:Object.fromEntries(Object.entries(field.dataset).filter(([key])=>key!=="initialValue")),start:typeof field.selectionStart==="number"?field.selectionStart:null,end:typeof field.selectionEnd==="number"?field.selectionEnd:null};
+    return {id:field.id||"",data:fieldData(field),start:typeof field.selectionStart==="number"?field.selectionStart:null,end:typeof field.selectionEnd==="number"?field.selectionEnd:null};
   };
   function capture(tab=state.pageTabs[state.pageTabIndex]){
     if(!tab)return;
@@ -20,8 +22,14 @@
   }
   function restoreFields(saved=[],focused=null){
     const controls=[...(refs.detailPane?.querySelectorAll("input,textarea,select")||[])];
-    const locate=value=>controls.find(node=>value.id?node.id===value.id:identity(Object.fromEntries(Object.entries(node.dataset).filter(([key])=>key!=="initialValue")))===identity(value.data));
-    for(const value of saved){const node=locate(value);if(!node)continue;node.value=value.value;if(typeof value.checked==="boolean")node.checked=value.checked}
+    const locate=value=>controls.find(node=>value.id?node.id===value.id:identity(fieldData(node))===identity(value.data));
+    for(const value of saved){
+      const node=locate(value);if(!node)continue;
+      // The freshly mounted editor owns the comparison baseline, before restoring the draft.
+      node.dataset.initialValue ??= node.value;
+      node.value=value.value;
+      if(typeof value.checked==="boolean")node.checked=value.checked;
+    }
     const target=focused?locate(focused):null;if(target){target.focus({preventScroll:true});if(focused.start!==null&&typeof target.setSelectionRange==="function")target.setSelectionRange(focused.start,focused.end??focused.start)}
   }
   function restore(tab=state.pageTabs[state.pageTabIndex]){
