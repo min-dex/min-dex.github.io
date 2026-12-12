@@ -177,7 +177,6 @@
   --control-surface: var(--ui-surface-field); --control-line: color-mix(in srgb, var(--line) 70%, transparent); --control-line-strong: color-mix(in srgb, var(--line-2) 88%, transparent);
   --line-soft: color-mix(in srgb, var(--line) 36%, transparent);
   --line-faint: color-mix(in srgb, var(--line) 24%, transparent);
-  --shell-separator: color-mix(in srgb, var(--line) 16%, transparent);
   --accent: #0068aa; --accent-ink: #ffffff; --accent-soft: #e0f2ff; --warn: #8a4b00; --warn-bg: #fff0d6; --warning: var(--warn); --danger: #b42318; --info: #0068aa; --success: #247a4b; --success-bg:#e6f3eb; --danger-bg:#fce9e7;
   --placeholder-ink: var(--ink-4);
   --shadow: 0 1px 2px rgba(16, 16, 16, .04), 0 10px 30px rgba(16, 16, 16, .055);
