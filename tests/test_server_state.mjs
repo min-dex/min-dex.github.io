@@ -1,9 +1,15 @@
 import assert from 'node:assert/strict';
 import {createServerState} from '../mindex.server-state.mjs';
 let calls=0,fail=false,lose=false,invalid=false;const db=new Map();
+let deltaError=null;
 const rpc=async(name,args)=>{
  calls++;
  if(name==='mindex_state_read_v1')return {data:invalid?null:[...db.values()]};
+ if(name==='mindex_state_read_delta_v1'){
+  if(deltaError)return {error:deltaError};
+  if(Object.keys(args.p_revisions).some(key=>!db.has(key)))return {error:Error('STALE_STATE_RESPONSE')};
+  return {data:invalid?null:[...db.values()].filter(row=>args.p_revisions[row.key]!==row.revision)};
+ }
  if(fail)return {error:Error('Offline')};
  const old=db.get(args.p_key);
  if(old?.requestId===args.p_request_id)return {data:old};
@@ -31,14 +37,38 @@ await assert.rejects(a.load(),/STALE_STATE_RESPONSE/);assert.equal(a.getItem('mi
 db.set('mindex.draft',confirmed);await a.load();
 console.log('PASS older server reads cannot roll back a confirmed mirror');
 
+// A warm device mirror sees new keys, updates and tombstones. Reconnects with
+// a fresh mirror fetch a full snapshot, while an older server remains usable.
+const peer=create();await peer.load();
+const refresh=()=>a.load({incremental:true});
+await peer.setItem('mindex.delta.draft','preserved draft');
+assert.equal(await refresh(),true);assert.equal(a.getItem('mindex.delta.draft'),'preserved draft');
+assert.equal(await refresh(),false);
+await peer.removeItem('mindex.delta.draft');
+assert.equal(await refresh(),true);assert.equal(a.getItem('mindex.delta.draft'),null);
+await a.setItem('mindex.delta.draft','after deletion');
+assert.equal(db.get('mindex.delta.draft').revision,'3');
+const reconnected=create();await reconnected.load();assert.equal(reconnected.getItem('mindex.delta.draft'),'after deletion');
+const latest=db.get('mindex.delta.draft');db.delete('mindex.delta.draft');
+await assert.rejects(refresh(),/STALE_STATE_RESPONSE/);assert.equal(a.getItem('mindex.delta.draft'),'after deletion');
+db.set(latest.key,{...latest,revision:'2',value:null});
+await assert.rejects(refresh(),/STALE_STATE_RESPONSE/);assert.equal(a.getItem('mindex.delta.draft'),'after deletion');
+db.set(latest.key,latest);
+deltaError=Error('offline');let readCalls=calls;
+await assert.rejects(refresh(),/offline/);assert.equal(calls-readCalls,1);
+deltaError={code:'PGRST202'};readCalls=calls;
+assert.equal(await refresh(),false);assert.equal(calls-readCalls,2);
+deltaError=null;
+console.log('PASS device delta update, reconnect, tombstones, missing-row guard and older-server fallback');
+
 // A write started during refresh must use the new confirmed revision.
 let finishRead;let waiting=false;
 const delayed=createServerState({token:'fixture',scope:'device',rpc:async(name,args)=>{
- if(name==='mindex_state_read_v1'&&waiting)await new Promise(resolve=>finishRead=resolve);
+ if(name==='mindex_state_read_delta_v1'&&waiting)await new Promise(resolve=>finishRead=resolve);
  return rpc(name,args);
 }});
 await delayed.load();await a.setItem('mindex.draft','external');waiting=true;
-const reading=delayed.load(),writing=delayed.setItem('mindex.draft','after refresh');
+const reading=delayed.load({incremental:true}),writing=delayed.setItem('mindex.draft','after refresh');
 await new Promise(setImmediate);finishRead();await Promise.all([reading,writing]);
 assert.equal(db.get('mindex.draft').value,'after refresh');
 console.log('PASS refresh/write overlap uses the newly confirmed revision');

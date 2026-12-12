@@ -1,6 +1,6 @@
 {
   "generator": "terser@5.44.0",
-  "version": "20261212-tab-draft-web",
+  "version": "20261212-device-state-delta",
   "options": {
     "compress": false,
     "mangle": {

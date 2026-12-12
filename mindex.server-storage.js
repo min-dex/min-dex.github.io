@@ -217,13 +217,16 @@
  async function refreshScope(scope){
   if(!ready)return;
   if(refreshing.has(scope)||stores[scope].pending){refreshWanted.add(scope);return}
-  const captured=connection,previous=JSON.stringify(stores[scope].keys().map(key=>[key,stores[scope].getItem(key)]));
+  const captured=connection;
   refreshing.add(scope);refreshWanted.delete(scope);
   try{
-   await stores[scope].load();
+   const changed=await stores[scope].load({incremental:scope==='device'});
    if(connection!==captured)return;
-   if(previous!==JSON.stringify(stores[scope].keys().map(key=>[key,stores[scope].getItem(key)])))window.dispatchEvent?.(new Event('mindex-server-'+scope+'-updated'));
-  }catch{}finally{refreshing.delete(scope)}
+   if(changed)window.dispatchEvent?.(new Event('mindex-server-'+scope+'-updated'));
+  }catch{}finally{
+   refreshing.delete(scope);
+   if(ready&&refreshWanted.has(scope)&&!stores[scope].pending)void refreshScope(scope);
+  }
  }
  function initialize(client,project,{legacyProject,prepare}={}){
   if(connection?.client===client&&connection.project===project){

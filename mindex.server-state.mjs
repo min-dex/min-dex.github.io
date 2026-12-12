@@ -3,20 +3,36 @@ export function createServerState({rpc,token,scope,makeId=()=>crypto.randomUUID(
  const rows=new Map(),uncertain=new Map(),running=new Map(),conflicts=new Map();let loaded=false,loading=false,loadBarrier=null;
  const validate=row=>row&&typeof row.key==='string'&&(row.value===null||typeof row.value==='string')
   &&/^[1-9][0-9]*$/.test(row.revision)&&typeof row.requestId==='string';
- async function load(){
+ const readArgs={p_token:token,p_scope:scope};
+ function readRows({data,error}){
+  if(error)throw error;
+  if(!Array.isArray(data)||data.some(r=>!validate(r))||new Set(data.map(r=>r.key)).size!==data.length)throw Error('INVALID_STATE_RESPONSE');
+  return new Map(data.map(row=>[row.key,row]));
+ }
+ async function readSnapshot(incremental){
+  if(incremental&&loaded&&scope==='device'){
+   const revisions=Object.fromEntries([...rows].map(([key,row])=>[key,row.revision]));
+   const result=await rpc('mindex_state_read_delta_v1',{...readArgs,p_revisions:revisions});
+   // Older servers and a schema cache reload can temporarily lack the new RPC.
+   if(result.error?.code!=='PGRST202')return {incoming:readRows(result),delta:true};
+  }
+  return {incoming:readRows(await rpc('mindex_state_read_v1',readArgs)),delta:false};
+ }
+ async function load({incremental=false}={}){
   if(loading||running.size||uncertain.size)throw Error('STATE_PENDING');
   loading=true;
   let release;loadBarrier=new Promise(resolve=>{release=resolve});
   try{
-  const {data,error}=await rpc('mindex_state_read_v1',{p_token:token,p_scope:scope});
-  if(error)throw error;
-  if(!Array.isArray(data)||data.some(r=>!validate(r))||new Set(data.map(r=>r.key)).size!==data.length)throw Error('INVALID_STATE_RESPONSE');
-  const incoming=new Map(data.map(row=>[row.key,row]));
-  for(const [key,previous] of rows){
-   const next=incoming.get(key);
-   if(!next||BigInt(next.revision)<BigInt(previous.revision))throw Error('STALE_STATE_RESPONSE');
-  }
-  rows.clear();data.forEach(r=>rows.set(r.key,{...r}));loaded=true;
+   const {incoming,delta}=await readSnapshot(incremental);
+   for(const [key,previous] of rows){
+    const next=incoming.get(key);
+    if((!next&&!delta)||(next&&BigInt(next.revision)<BigInt(previous.revision)))throw Error('STALE_STATE_RESPONSE');
+   }
+   const changed=[...incoming].some(([key,row])=>rows.get(key)?.value!==row.value);
+   if(!delta)rows.clear();
+   for(const [key,row] of incoming)rows.set(key,{...row});
+   loaded=true;
+   return changed;
   }finally{loading=false;release();loadBarrier=null}
  }
  function getItem(key){if(!loaded)throw Error('STATE_NOT_READY');return rows.get(key)?.value??null;}
@@ -28,10 +44,8 @@ export function createServerState({rpc,token,scope,makeId=()=>crypto.randomUUID(
    // Reconcile only an explicitly rejected CAS, never an uncertain network write.
    if(error.message==='STATE_REVISION_CONFLICT')conflicts.set(key,request.p_request_id);
    if(reconcile&&error.message==='STATE_REVISION_CONFLICT'){
-    const latest=await rpc('mindex_state_read_v1',{p_token:token,p_scope:scope});
-    if(latest.error)throw latest.error;
-    if(!Array.isArray(latest.data)||latest.data.some(r=>!validate(r))||new Set(latest.data.map(r=>r.key)).size!==latest.data.length)throw Error('INVALID_STATE_RESPONSE');
-    const row=latest.data.find(r=>r.key===key),previous=rows.get(key);
+    const latest=readRows(await rpc('mindex_state_read_v1',readArgs));
+    const row=latest.get(key),previous=rows.get(key);
     if(!row||(previous&&BigInt(row.revision)<BigInt(previous.revision)))throw error;
     if(row.value===request.p_value){rows.set(key,{...row});uncertain.delete(key);conflicts.delete(key);return true;}
     if(row.value===(previous?.value??null)){
@@ -62,10 +76,8 @@ export function createServerState({rpc,token,scope,makeId=()=>crypto.randomUUID(
  async function reviewConflict(key){
   const request=uncertain.get(key);
   if(!request||conflicts.get(key)!==request.p_request_id)throw Error('STATE_CONFLICT_NOT_CONFIRMED');
-  const {data,error}=await rpc('mindex_state_read_v1',{p_token:token,p_scope:scope});
-  if(error)throw error;
-  if(!Array.isArray(data)||data.some(r=>!validate(r))||new Set(data.map(r=>r.key)).size!==data.length)throw Error('INVALID_STATE_RESPONSE');
-  const row=data.find(r=>r.key===key),previous=rows.get(key);
+  const latest=readRows(await rpc('mindex_state_read_v1',readArgs));
+  const row=latest.get(key),previous=rows.get(key);
   if(!row||(previous&&BigInt(row.revision)<BigInt(previous.revision)))throw Error('STALE_STATE_RESPONSE');
   return {key,requestId:request.p_request_id,local:request.p_value,current:row.value,revision:row.revision};
  }

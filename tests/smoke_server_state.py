@@ -24,7 +24,7 @@ def main():
         with sync_playwright() as p:
             for engine in ('chromium','webkit'):
                 browser=launch_chromium(p) if engine=='chromium' else p.webkit.launch()
-                db={};control={'offline':False,'hold':False,'timeoutKey':None};held=[];requests=[]
+                db={};control={'offline':False,'hold':False,'timeoutKey':None};held=[];requests=[];deltas=[]
                 def route_request(route):
                     request=route.request
                     if '/state-fixture/' in request.url:
@@ -36,6 +36,10 @@ def main():
                         scope=(owner,args['p_scope'])
                         if request.url.endswith('mindex_state_read_v1'):
                             data=[value for key,value in db.items() if key[:2]==scope]
+                        elif request.url.endswith('mindex_state_read_delta_v1'):
+                            known=args['p_revisions']
+                            data=[value for key,value in db.items() if key[:2]==scope and known.get(value['key'])!=value['revision']]
+                            deltas.append(data)
                         elif args['p_key']==control['timeoutKey']:
                             control['timeoutKey']=None
                             route.fulfill(json={'error':'canceling statement due to statement timeout'});return
@@ -75,6 +79,20 @@ def main():
                         safeStorageGet('local',key)==='legacy recovery' &&
                         localStorage.getItem('unrelated.app')==='keep';
                     }""")
+                    peer=context.new_page()
+                    peer.goto(url+'?mindexSmokeRaw=1',wait_until='domcontentloaded')
+                    peer.wait_for_function('!!window.MINDEX_SERVER_STORAGE')
+                    assert peer.evaluate(INIT, None)
+                    peer.evaluate("MINDEX_SERVER_STORAGE.setItem('local','mindex.delta.fixture','retained draft')")
+                    page.wait_for_function("MINDEX_SERVER_STORAGE.getItem('local','mindex.delta.fixture')==='retained draft'")
+                    peer.evaluate("MINDEX_SERVER_STORAGE.setItem('local','mindex.delta.fixture',null)")
+                    page.wait_for_function("MINDEX_SERVER_STORAGE.getItem('local','mindex.delta.fixture')===null")
+                    observed=[row['value'] for delta in deltas for row in delta if row['key']=='mindex.delta.fixture']
+                    assert observed==['retained draft',None], observed
+                    assert all(row['key']!='mindex.worshipRecoverySnapshot.latest.v1.legacy-fixture'
+                               for delta in deltas for row in delta)
+                    print(engine, 'device delta across tabs preserves unchanged recovery and propagates deletion')
+                    peer.close()
                     key='mindex.worship.edit-sync.v1'
                     timings=page.evaluate("""async()=>{
                       window.syncFixtureDelay=250;

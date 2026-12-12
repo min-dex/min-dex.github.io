@@ -10986,6 +10986,14 @@ def prepare_server_state_fixture(page):
         scope = (owner, args['p_scope'])
         if name == 'mindex_state_read_v1':
             return {'data': [value for key, value in rows.items() if key[:2] == scope]}
+        if name == 'mindex_state_read_delta_v1':
+            if args['p_scope'] != 'device' or not isinstance(args['p_revisions'], dict):
+                raise ValueError('Invalid device delta fixture arguments')
+            known = args['p_revisions']
+            if any(scope + (key,) not in rows for key in known):
+                return {'error': {'message': 'STALE_STATE_RESPONSE'}}
+            return {'data': [row for key, row in rows.items()
+                             if key[:2] == scope and known.get(row['key']) != row['revision']]}
         if name != 'mindex_state_write_v1':
             raise ValueError('Unexpected fixture RPC')
         key = scope + (args['p_key'],)

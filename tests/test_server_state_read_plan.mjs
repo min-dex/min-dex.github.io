@@ -51,4 +51,33 @@ try {
  assert.deepEqual(await read(),current); // exact rollback needs no data restore
  await db.exec(migration);assert.deepEqual(await read(),current);
  console.log(JSON.stringify({result:'PASS',oldTempBlocks:beforePlan.Plan['Temp Written Blocks'],newTempBlocks:afterPlan.Plan['Temp Written Blocks'],oldMs:beforePlan['Execution Time'],newMs:afterPlan['Execution Time'],unchanged:['ordered output','tombstones','owner isolation','ACL','body','rows','CAS','replay'],rollback:'PASS'}));
+
+ const deltaMigration=await fs.readFile(new URL('../migrations/2026-12-12-device-state-read-delta.sql',import.meta.url),'utf8');
+ const originalRows=await snapshot();
+ await db.exec(deltaMigration);await db.exec(deltaMigration);
+ assert.deepEqual(await snapshot(),originalRows);
+ await db.exec('create role no_state_access');
+ assert.equal((await db.query(`select has_function_privilege('no_state_access',
+  'public.mindex_state_read_delta_v1(text,text,jsonb)','execute') as allowed`)).rows[0].allowed,false);
+ const delta=async(revisions,t=token,scope='device')=>(await db.query(
+  'select public.mindex_state_read_delta_v1($1,$2,$3) as data',[t,scope,JSON.stringify(revisions)])).rows[0].data;
+ await db.exec('set role anon');
+ const revisions=Object.fromEntries(current.map(row=>[row.key,row.revision]));
+ assert.deepEqual(await delta({}),current);
+ assert.deepEqual(await delta({},other),[]);
+ await assert.rejects(delta(revisions,other),/STALE_STATE_RESPONSE/);
+ await assert.rejects(delta({},'bad'),/INVALID_STATE_SCOPE/);
+ await assert.rejects(delta({},token,'shared'),/INVALID_STATE_SCOPE/);
+ await assert.rejects(delta([]),/INVALID_STATE_REVISIONS/);
+ const unchangedDelta=await delta(revisions);
+ assert.deepEqual(unchangedDelta,[]);
+ const del=(await db.query('select public.mindex_state_write_v1($1,$2,$3,$4,$5,$6) as data',
+  [token,'device',key,null,'2','33333333-3333-4333-8333-333333333333'])).rows[0].data;
+ const changedDelta=await delta(revisions);
+ assert.deepEqual(changedDelta,[del]);assert.equal(del.value,null);
+ const bytes=value=>Buffer.byteLength(JSON.stringify(value));
+ assert.ok(bytes(current)>9e6);
+ assert.ok(bytes(changedDelta)<200);
+ console.log(JSON.stringify({result:'PASS device delta',fullBytes:bytes(current),unchangedBytes:bytes(unchangedDelta),
+  tombstoneBytes:bytes(changedDelta),revisionMapBytes:bytes(revisions)}));
 } finally {await db.close()}

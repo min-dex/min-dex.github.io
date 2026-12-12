@@ -393,6 +393,22 @@ afterward. Ordered output, null tombstones, private isolation, ACL/body/row
 preservation, write CAS/replay and rollback/reapplication are verified. Original
 server-state DB tests also pass. Runtime/client code is unchanged.
 
+## 기기 상태 증분 갱신 후보 · 2026-12-12
+
+같은 기기의 탭 간 알림으로 이미 로드한 device 상태를 갱신할 때 메모리에 있는 키와
+확정 revision만 `mindex_state_read_delta_v1`에 보낸다. RPC는 같은 capability의
+device 범위에서 추가되거나 revision이 달라진 행을 반환한다. 삭제도 새 revision을
+가진 `null` 값으로 전달한다. 새 연결, 이관 readback과 충돌 검토에는 기존 전체
+조회를 사용한다. 공용·세션 상태와 쓰기 계약은 기존 경로를 따른다.
+
+알려진 키가 서버에서 사라졌거나 응답 revision이 뒤로 갔으면 갱신을 거부하고
+확정 상태를 보존한다. 구버전 서버에서 PostgREST가 새 RPC를 찾지 못하면 기존 전체
+조회로 이어간다. 배포 시 새 SQL RPC를 먼저 적용한다. 롤백은 해당 RPC를 제거하고
+PostgREST 스키마 캐시를 재로드한다. 테이블과 저장 데이터에는 migration이 필요 없다.
+
+전송량 비교는 합성 상태의 압축 전 JSON 기준이다. 첫 연결에는 적용되지 않으며,
+운영 절감량과 Free 한도 충족 여부는 적용 후 결제 주기에서 확인한다.
+
 
 ## 일시 보관 실패 회복 · 2026-11-02
 
