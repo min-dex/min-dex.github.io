@@ -1,6 +1,6 @@
 {
   "generator": "terser@5.44.0",
-  "version": "20261212-device-state-delta",
+  "version": "20261212-device-state-1217",
   "options": {
     "compress": false,
     "mangle": {

@@ -48,5 +48,30 @@
       }
     ],
     "channel": "internal"
+  },
+  "1.2.16": {
+    "version": "1.2.16",
+    "sourceCommit": "1b74c7dd87d1d62e37ca5c15cb69b7a512464b9e",
+    "assets": [
+      {
+        "file": "Mindex-1.2.16-mac-arm64.dmg",
+        "bytes": 1891106253,
+        "sha256": "2a1a5423405757d85f76b4b9ff0434b4c90fd2489100c3fd18b5ed9b91ec23ef",
+        "id": 868829559
+      },
+      {
+        "file": "Mindex-1.2.16-mac-x64.dmg",
+        "bytes": 1901073634,
+        "sha256": "3a1e6ca9a455855977deb1a56ae32afcc9f49206d11495f96b444354f69e38a6",
+        "id": 868829557
+      },
+      {
+        "file": "Mindex-1.2.16-win-x64.exe",
+        "bytes": 1868587311,
+        "sha256": "3b954a5e7dbf21dca082ebf90f7caa6caa30b34a531120a4684dea61a422a7c1",
+        "id": 868829554
+      }
+    ],
+    "channel": "internal"
   }
 }
