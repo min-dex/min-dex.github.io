@@ -690,10 +690,10 @@ function renderPresenterDeckFileChooser(serviceId, label, sectionKey = "", index
   </label>`;
 }
 
-function renderPresenterDeckOriginalActions(asset, serviceId, itemId) {
+function renderPresenterDeckOriginalActions(asset, serviceId, itemId, replace = "") {
   if (!asset.original && !asset.pptx) return "";
   const download = `<button class="btn secondary" type="button" data-deck-original-download data-service-id="${escapeAttr(serviceId)}" data-deck-original-item-id="${escapeAttr(itemId)}">원본 다운로드</button>`;
-  return asset.original?.format === 'key' ? renderPresenterKeynoteHtmlControls(asset, serviceId, itemId, download) : download;
+  return asset.original?.format === 'key' ? renderPresenterKeynoteHtmlControls(asset, serviceId, itemId, download + replace) : download;
 }
 
 async function downloadPresenterDeckOriginal(event) {

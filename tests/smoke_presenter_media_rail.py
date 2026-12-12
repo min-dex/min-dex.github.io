@@ -1,4 +1,4 @@
-"""Item transports share a left rail without replacing players or editor nodes."""
+"""Item transports sit above their slides without replacing players or editor nodes."""
 import os
 os.environ['MINDEX_SMOKE_OFFLINE']='1'
 from urllib.parse import urlsplit
@@ -51,7 +51,9 @@ try:
       const grid=group.querySelector('.svc-board-grid').getBoundingClientRect(),side=group.querySelector('.svc-board-media-rail');
       if(!side){const audio=group.querySelector('.svc-music-player--inline,[data-input-audio-controls],[data-input-video-controls]');check(audio.getBoundingClientRect().bottom<=grid.top+1,'audio not above slides');continue;}
       const rail=side.getBoundingClientRect();
-      if(width>=600)check(rail.right<=grid.left+1,'not left '+width);else check(rail.bottom<=grid.top+1,'narrow order');
+      check(rail.bottom<=grid.top+1,'deck transport not above slides '+width);
+      const layout=side.parentElement.getBoundingClientRect();
+      check(Math.abs(layout.left-grid.left)<=1 && Math.abs(layout.right-grid.right)<=1,'deck grid does not use full width '+width);
      }
     }
     const range=players[0].querySelector('input[type=range]');range.focus();const focused=document.activeElement;arrangePresenterBoardMediaControls(host);check(document.activeElement===focused,'focus lost');
@@ -62,7 +64,7 @@ try:
     check(state.serviceMusic.audio===audio&&JSON.stringify({source:state.serviceMusic.sourceKey,owner:state.serviceMusic.ownerServiceId,playing:state.serviceMusic.playing})===identity,'player changed');
     check(players[0].querySelector('[data-service-music-action=stop]').textContent.includes('정지'),'unlabeled square');
     host.id='servicePresenterControls';host.dataset.focusView='true';check([...host.querySelectorAll('.svc-board-media-rail')].every(x=>getComputedStyle(x).display==='none'),'focus view exposed controls');delete host.dataset.focusView;host.id='rail-proof';
-    refreshIcons(host);host.style.width='1000px';document.body.dataset.theme='dark';return 'PASS all four transports, side/narrow layout, focus/player/draft identity, shared prayer naming, no output/playback';
+    refreshIcons(host);host.style.width='1000px';document.body.dataset.theme='dark';return 'PASS all four transports, full-width layout, focus/player/draft identity, shared prayer naming, no output/playback';
    }'''),flush=True)
    if os.environ.get('MINDEX_MEDIA_PROOF_DIR'):page.screenshot(path=os.path.join(os.environ['MINDEX_MEDIA_PROOF_DIR'],engine+'-media-rail.png'))
    b.close()

@@ -1,6 +1,6 @@
 {
   "generator": "terser@5.44.0",
-  "version": "20261212-device-state-1217",
+  "version": "20261213-keynote-storage-1218",
   "options": {
     "compress": false,
     "mangle": {
@@ -14,10 +14,10 @@
       "comments": "@license|@preserve|^!"
     }
   },
-  "source_sha256": "79c9c6574920c5b298aa09d470591fc36d2292860a3d6ada3ef8b235a0697b72",
-  "runtime_sha256": "26cf1c690393b73ab015dae95306170b649a02c264e91758f1457c12dd3817e8",
-  "source_bytes": 1358481,
-  "runtime_bytes": 969313,
-  "source_gzip": 312335,
-  "runtime_gzip": 244786
+  "source_sha256": "db90e849a7560ad7a49dd1a7951e33dd85942ce103511dbe0727ad33c13da6e6",
+  "runtime_sha256": "4c9ee3ef049c5fab6ff094664a67bc1bf5871c69891889a3ec7d19c0dd1ffa81",
+  "source_bytes": 1359348,
+  "runtime_bytes": 969902,
+  "source_gzip": 312504,
+  "runtime_gzip": 244921
 }

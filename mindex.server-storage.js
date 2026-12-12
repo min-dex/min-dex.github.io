@@ -3,7 +3,7 @@
  const shared=new Set(['mindex.worshipBackgroundRegistry','mindex.music.fadeStop']);
  const refreshing=new Set(),refreshWanted=new Set();
  const ephemeral=new Map(),queued=new Map(),failures=new Map(),writers=new Map();
- let connection=null,ready=false,timer=null,flushing=null,stores=null,initializing=null,live=null,refreshTimer=null,localChannel=null;
+ let connection=null,ready=false,timer=null,flushing=null,flushingBatch=null,stores=null,initializing=null,live=null,refreshTimer=null,localChannel=null;
  let recoveryTimer=null,recoveryAttempts=0,retrying=null;
  const recoveryDelays=[1000,4000,12000];
  const temporaryFailure=error=>/57014|PGRST003|timeout|timed out|statement timeout|failed to fetch|network|offline|fetch failed|connection.*(?:closed|reset)|AbortError/i.test([error?.code,error?.name,error?.message].filter(Boolean).join(' '));
@@ -162,7 +162,7 @@
   try{localChannel?.postMessage({scope})}catch{}
   if(scope==='shared'){try{void live?.send({type:'broadcast',event:'changed',payload:{}}).catch(()=>{})}catch{}}
  }
- function schedule(){if(!timer)timer=setTimeout(()=>{timer=null;void flush()},300)}
+ function schedule(){if(!timer)timer=setTimeout(()=>{timer=null;void flush(null,false)},300)}
  function queue(scope,key,value){
   if(typeof key!=='string'||!key)return false;
   if(transport(key)){
@@ -175,15 +175,23 @@
   queued.set(entryId(scope,key),{scope,key,value});status();schedule();
   return true; // Dispatch acceptance only. Never use this as a save receipt.
  }
- function flush(allowedIds=null){
-  if(flushing)return flushing;
+ function flush(allowedIds=null,waitForQueued=true){
+  if(flushing){
+   if(!waitForQueued)return flushing;
+   // An explicit flush includes the edits that arrived during the active batch.
+   const followUp=new Set([...queued].filter(([id,entry])=>
+    (!allowedIds||allowedIds.has(id))&&flushingBatch.get(id)!==entry).map(([id])=>id));
+   return followUp.size ? flushing.then(()=>flush(followUp)) : flushing;
+  }
   const batch=[...queued].filter(([id])=>!allowedIds||allowedIds.has(id));
+  if(!batch.length)return Promise.resolve();
+  flushingBatch=new Map(batch);
   flushing=(async()=>{
    for(const [id,entry] of batch){
     try{await setItem(entry.scope,entry.key,entry.value);if(queued.get(id)===entry)queued.delete(id)}catch{}
    }
   })().finally(()=>{
-   flushing=null;status();
+   flushing=null;flushingBatch=null;status();
    // New edits get another pass. Unchanged failures use bounded recovery or
    // explicit retry/online, never an endless flush loop.
    if([...queued].some(([id,entry])=>(!allowedIds||allowedIds.has(id))&&!batch.some(([oldId,old])=>id===oldId&&entry===old)))schedule();

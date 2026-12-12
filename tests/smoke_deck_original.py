@@ -63,12 +63,16 @@ try:
     refs.detailPane.insertAdjacentHTML('beforeend',renderPresenterAssetUpload(item,0,memo,sid));
     const replacement=refs.detailPane.querySelector('[data-presenter-pptx-file]');
     check(replacement?.accept==='.key,.pptx'&&replacement.hasAttribute('data-keynote-public-upload'),'replacement accept/consent marker');
+    const menu=replacement.closest('details');
+    check(menu&&!menu.open,'replacement not inside collapsed asset menu');
+    menu.open=true;
     check(replacement.getAttribute('aria-label').includes('메모·숨긴 장 포함')&&replacement.closest('label').innerText.includes('원본 공개 저장'),'replacement discloses original storage before selection');
     const status=replacement.closest('label').querySelector('[data-deck-import-status]');
     setPresenterDeckImportStatus(replacement,'슬라이드 준비 중…');
     check(!status.hidden&&status.textContent==='슬라이드 준비 중…'&&status.getAttribute('role')==='status','inline status unavailable');
     setPresenterDeckImportStatus(replacement,'');
     check(status.hidden&&!replacement.closest('label').querySelector('[data-deck-file-label]').hidden,'chooser did not recover after preparation');
+    menu.open=false;
     return {saved,hash:before};
    }''')
    page.get_by_text('자료 관리',exact=True).click()

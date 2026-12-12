@@ -130,6 +130,11 @@
 .svc-board-subgroup .svc-music-player--inline [data-song-timing-resume] { order:5; }
 #servicePresenterControls[data-focus-view="true"] .svc-board-subgroup > .svc-music-player--inline { display:none; }
 .svc-board-media-rail .svc-deck-playback { flex-direction:column; align-items:flex-start; }
+.svc-board-media-rail:has([data-keynote-page]) { flex-basis:100%; }
+.svc-board-media-rail .svc-deck-playback:has(> [data-keynote-page]) { flex-direction:row; align-items:center; }
+.svc-board-subgroup-head-row:has(> .svc-reference-media-title--header) > .svc-board-subgroup-head { flex:0 1 auto; }
+.svc-board-subgroup-head-row > .svc-reference-media-title--header { flex:1 1 140px; min-width:0; }
+.svc-reference-media-title--header > .svc-presenter-input-control { width:100%; min-height:var(--ui-icon-btn-dense); }
 #servicePresenterControls[data-focus-view="true"] .svc-board-media-layout { display:contents; }
 #servicePresenterControls[data-focus-view="true"] .svc-board-media-rail { display:none; }
 

@@ -957,10 +957,15 @@ function renderPresenterBoardSubgroup(subgroup, activeIndex, serviceId, options 
     && ["praise_db", "lyrics_db", "score_db"].includes(presenterServiceInputItem(inputContexts[0].item, inputContexts[0].service)?.mode);
   const headerContext = options.showHead && inputContexts.length === 1 && !inlineSong ? { ...inputContexts[0], timingEntries: subgroup.slides } : null;
   const headerDbContext = options.showHead && inputContexts.length === 1 ? inputContexts[0] : null;
+  const headerInput = headerContext && presenterServiceInputItem(headerContext.item, headerContext.service);
+  const keynoteAsset = headerInput?.mode === "asset" ? normalizeServiceAsset(headerInput.memo.asset) : null;
+  const keynoteTitle = keynoteAsset?.original?.format === "key"
+    ? renderPresenterAssetNameInput(keynoteAsset.name, headerContext.index, serviceId, "참고 화면 제목", "svc-reference-media-title--header")
+    : "";
   const structureActions = context ? renderPresenterBoardStructureActions(serviceId, context) : "";
   const structureIndex = inputContexts.some(({ index }) => index === context?.index) ? context.index : null;
   const inputControls = renderPresenterBoardSubgroupInputControls(serviceId, subgroup, {
-    headerActions: Boolean(headerContext), headerDbLink: Boolean(headerDbContext), structureIndex, structureActions,
+    headerActions: Boolean(headerContext), headerDbLink: Boolean(headerDbContext), structureIndex, structureActions, hideAssetName: Boolean(keynoteTitle),
   });
   const headerActions = headerContext && inputControls
     ? renderPresenterBoardItemActions(serviceId, headerContext, structureIndex === null ? "" : structureActions) : "";
@@ -984,10 +989,11 @@ function renderPresenterBoardSubgroup(subgroup, activeIndex, serviceId, options 
             aria-label="${escapeAttr(interactionLabel)}"
             title="${escapeAttr(interactionLabel)}">
             ${visibleLabel ? `<span>${escapeHtml(visibleLabel)}</span>` : ""}
-            ${visibleTitle ? `<strong>${escapeHtml(visibleTitle)}</strong>` : ""}
+            ${visibleTitle && !keynoteTitle ? `<strong>${escapeHtml(visibleTitle)}</strong>` : ""}
             ${hidden ? `<span class="svc-element-hidden-badge">숨김</span>` : ""}
             <span data-live-form-warnings data-static-warnings="${escapeAttr(JSON.stringify(staticWarnings))}">${renderPresenterWarnings(warnings)}</span>
           </button>
+          ${keynoteTitle}
           ${headerDbContext ? renderServiceItemLinkControl(headerDbContext.item, headerDbContext.index) : ""}
           ${headerActions}
           ${standaloneStructure}
@@ -1037,7 +1043,9 @@ function renderPresenterBoardSubgroupInputControls(serviceId, subgroup = {}, opt
   const blocks = contexts.map((originalContext) => {
     const context = { ...originalContext, timingEntries: subgroup.slides };
     const offering = serviceItemCanToggleOfferingSpecial(context.item);
-    let controls = presenterServiceInputControls(context.item, context.index, context.service, { headerActions: true, offeringToolbar: offering });
+    let controls = presenterServiceInputControls(context.item, context.index, context.service, {
+      headerActions: true, offeringToolbar: offering, hideAssetName: options.hideAssetName,
+    });
     if (!controls) return "";
     const label = contexts.length > 1 && !medleyRows ? serviceElementDisplayLabel(serviceItemOrdinalDisplayLabel(context.item, context.service)) || "항목" : "";
     const audioLed = servicePraiseInputMode(context.item) === "audio_praise";

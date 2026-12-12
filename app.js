@@ -10663,7 +10663,9 @@ async function resolveAndSaveCommittedServiceItem(serviceId, index, options = {}
 }
 
 function serviceInputFeedbackFields(editor) {
-  return [...editor.querySelectorAll("[data-service-item-field]")];
+  const headerTitle = editor.closest(".svc-board-subgroup")
+    ?.querySelector(".svc-reference-media-title--header [data-service-item-field]");
+  return [...editor.querySelectorAll("[data-service-item-field]"), ...(headerTitle ? [headerTitle] : [])];
 }
 
 function serviceInputFeedbackSignature(editor) {
@@ -10696,7 +10698,9 @@ function setServiceInputFeedback(editor, status) {
 }
 
 function markServiceInputFeedbackChanged(field) {
-  const editor = field.closest(".svc-board-subgroup-control-item");
+  const editor = field.closest(".svc-board-subgroup-control-item")
+    || (field.closest(".svc-reference-media-title--header") && field.closest(".svc-board-subgroup")
+      ?.querySelector(".svc-board-subgroup-control-item"));
   if (editor) setServiceInputFeedback(editor, "modified");
 }
 
@@ -29386,13 +29390,24 @@ function renderPresenterAssetUpload(item, index, memo, serviceId) {
   const reference = isPresenterReferenceMediaItem(item, memo);
   const asset = normalizeServiceAsset(memo.asset);
   const kind = asset.kind || serviceMemoElementType(memo);
+  if (asset.original?.format === "key") {
+    const replace = renderPresenterDeckFileChooser(serviceId, "자료 교체", "", index);
+    return renderPresenterDeckOriginalActions(asset, serviceId, item.id, replace);
+  }
   const acceptsMultiple = reference || kind === "image";
   return `${asset.original || asset.pptx ? "" : `<label class="svc-reference-media-upload svc-editor-action">
     <input type="file" ${acceptsMultiple ? "multiple" : ""} accept="${escapeAttr(memo.mediaPlacement ? "image/*" : reference ? PRESENTER_REFERENCE_MEDIA_ACCEPT : serviceAssetFileAcceptForKind(kind))}"
       ${reference ? "data-presenter-reference-media-file" : "data-service-item-asset-file"}
       data-service-id="${escapeAttr(serviceId)}" data-service-item-index="${index}" />
-    <i data-lucide="upload"></i><span>${kind === "image" ? "이미지 추가" : "파일 선택"}</span>
+    <i data-lucide="upload"></i><span>${isOfferingVideoItem(item, memo) ? (asset.url ? "영상 교체" : "영상 추가") : kind === "image" ? "이미지 추가" : "파일 선택"}</span>
   </label>`}${renderPresenterDeckOriginalActions(asset, serviceId, item.id)}${asset.pptx || asset.original ? renderPresenterDeckFileChooser(serviceId, "자료 교체", "", index) : ""}`;
+}
+
+function renderPresenterAssetNameInput(name, index, serviceId, label, className = "", placeholder = label) {
+  return `<label class="svc-presenter-input-field svc-reference-media-title ${className}">
+    <input class="svc-presenter-input-control" type="text" data-service-item-field="asset_name" data-service-item-index="${index}" data-service-id="${escapeAttr(serviceId)}"
+      value="${escapeAttr(name)}" placeholder="${escapeAttr(placeholder)}" aria-label="${escapeAttr(label)}" title="${escapeAttr(name)}" />
+  </label>`;
 }
 
 function renderPresenterServiceAssetInput(item, index, memo, options = {}) {
@@ -29425,10 +29440,7 @@ function renderPresenterServiceAssetInput(item, index, memo, options = {}) {
         </label>` : detected && !commonLayout ? `<span class="svc-reference-media-kind">${escapeHtml(typeLabel)}</span>` : ""}
         ${options.headerActions ? "" : renderPresenterAssetUpload(item, index, memo, serviceId)}
       </div>
-      ${offeringVideo ? "" : `<label class="svc-presenter-input-field svc-reference-media-title">
-        <input class="svc-presenter-input-control" type="text" data-service-item-field="asset_name" data-service-item-index="${index}" data-service-id="${escapeAttr(serviceId)}"
-          value="${escapeAttr(asset.name)}" placeholder="${escapeAttr(commonLayout ? `${typeLabel} 이름` : nameLabel)}" aria-label="${escapeAttr(nameLabel)}" title="${escapeAttr(asset.name)}" />
-      </label>`}
+      ${offeringVideo || options.hideAssetName ? "" : renderPresenterAssetNameInput(asset.name, index, serviceId, nameLabel, "", commonLayout ? `${typeLabel} 이름` : nameLabel)}
       ${renderPresenterServiceAssetUrlInput(asset, index, serviceId, reference ? "참고 화면 공개 링크" : `${item.label || "파일"} 링크`, reference ? "공개 링크" : "파일/링크", "파일을 선택하거나 공개 URL 입력")}
       ${renderPresenterReferenceMediaPreview(asset, kind, [serviceId,item.id||index])}
       ${reference ? renderPresenterMediaOrder(item, serviceId) : ""}

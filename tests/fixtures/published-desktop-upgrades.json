@@ -73,5 +73,30 @@
       }
     ],
     "channel": "internal"
+  },
+  "1.2.17": {
+    "version": "1.2.17",
+    "channel": "internal",
+    "sourceCommit": "b5035a99146e8c2310038a019066a7e7ec015d97",
+    "assets": [
+      {
+        "file": "Mindex-1.2.17-mac-arm64.dmg",
+        "bytes": 1891082030,
+        "sha256": "1193d5feaac0c4f5090e8acde4837ab799d9406fa25eaf995fb9314407c1aeb7",
+        "id": 870104341
+      },
+      {
+        "file": "Mindex-1.2.17-mac-x64.dmg",
+        "bytes": 1901077942,
+        "sha256": "38ca9f12a612332677ee8ce68239fb8f3f5432eff54210040cb5e10063a816e6",
+        "id": 870104337
+      },
+      {
+        "file": "Mindex-1.2.17-win-x64.exe",
+        "bytes": 1868589867,
+        "sha256": "740dd3385c1678b31321c346491e5a4407b5977382c693f54f3499c5f3d60a9d",
+        "id": 870104342
+      }
+    ]
   }
 }
