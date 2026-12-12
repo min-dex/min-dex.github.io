@@ -83,6 +83,38 @@ try:
      const tooLong=structuredClone(d);tooLong.fields.news+='\n'+('보존할 긴 소식 '.repeat(500));
      if(!B.renderPages(tooLong,'print').issues.has('news'))throw Error('Dense overflow guard bypassed');
     }
+    // Five calendar rows, four numbered items and eight sublines must coexist
+    // with the fixed staff block without changing the copy or the type scale.
+    const packed=structuredClone(samples.youth);
+    packed.fields.eventsText=Array.from({length:5},(_,i)=>`${i+1}일 (주일) 오후 8:00 | 함께하는 모임 ${i+1}`).join('\n');
+    packed.fields.welcome='함께 예배하는 여러분을 환영합니다.';
+    packed.fields.notices='예배실을 정리해 주세요.';
+    packed.fields.staff='주일학교장 담당 하나 · 설교자 담당 둘\n부장 담당 셋 · 회장 담당 넷\n부회장 담당 다섯 · 서기 담당 여섯';
+    packed.fields.news=['① 첫 항목입니다.','② 두 번째 항목입니다.',...Array.from({length:4},(_,i)=>`- **준비 안내 ${i+1}**`),'③ 세 번째 항목입니다.','④ 네 번째 항목입니다.',...Array.from({length:4},(_,i)=>`- **마무리 안내 ${i+1}**`)].join('\n');
+    const packedBefore=JSON.stringify(packed),packedPreview=B.renderPages(packed,'preview'),packedPrint=B.renderPages(packed,'print');
+    if(packedPrint.issues.size||packedPreview.issues.size)throw Error('Packed back page overflow: '+[...packedPrint.issues]);
+    if(packedPreview.pages.some((p,i)=>p.outerHTML!==packedPrint.pages[i].outerHTML)||JSON.stringify(packed)!==packedBefore)throw Error('Packing changed preview or source');
+    const packedFront=packedPrint.pages[0],packedSurface=document.createElement('div');document.body.append(packedSurface);packedSurface.append(packedFront);
+    const hasCopy=(page,id)=>!!page.querySelector(`[data-frame-id=${id}] text`);
+    const pitch=page=>{const rows=[...page.querySelectorAll('[data-frame-id=events] text[x="10"]')];return +rows[1].getAttribute('y')-+rows[0].getAttribute('y');};
+    if(hasCopy(packedFront,'welcome')||hasCopy(packedFront,'notices')||pitch(packedFront)>=7.5)throw Error('Packed layout did not reclaim optional copy before tightening');
+    const packedBounds=id=>packedFront.querySelector(`[data-frame-id=${id}]`).getBoundingClientRect();
+    for(const [a,b] of [['events','newsTitle'],['newsTitle','news'],['news','staff'],['staff','address']])if(packedBounds(a).bottom>packedBounds(b).top)throw Error('Packed overlap: '+a+' / '+b);
+    const packedNews=packedFront.querySelector('[data-frame-id=news]');
+    for(const [label,size] of [['첫 항목입니다.',12.5],['마무리 안내 4',10]]){
+     const run=[...packedNews.querySelectorAll('tspan')].find(n=>n.textContent===label);
+     if(!run||Math.abs(+run.getAttribute('font-size')*72/25.4-size)>.01)throw Error('Packed copy or font scale changed: '+label);
+    }
+    packedSurface.remove();
+    const roomy=structuredClone(packed);roomy.fields.news='① 첫 항목입니다.\n② 두 번째 항목입니다.';
+    const roomyPage=B.renderPages(roomy,'print').pages[0];
+    if(!hasCopy(roomyPage,'welcome')||!hasCopy(roomyPage,'notices')||Math.abs(pitch(roomyPage)-7.5)>.01)throw Error('Normal print hid optional copy or tightened layout');
+    const footerHeavy=structuredClone(roomy);footerHeavy.fields.notices='상시 안내입니다.\n'.repeat(22).trim();
+    const footerBefore=JSON.stringify(footerHeavy),footerPrint=B.renderPages(footerHeavy,'print');
+    if(footerPrint.issues.size||hasCopy(footerPrint.pages[0],'notices')||!hasCopy(footerPrint.pages[0],'welcome')||Math.abs(pitch(footerPrint.pages[0])-7.5)>.01||JSON.stringify(footerHeavy)!==footerBefore)throw Error('Footer must be omitted before welcome or heading shift');
+    const welcomeHeavy=structuredClone(footerHeavy);welcomeHeavy.fields.welcome='환영 인사입니다.\n'.repeat(22).trim();
+    const welcomeBefore=JSON.stringify(welcomeHeavy),welcomePrint=B.renderPages(welcomeHeavy,'print');
+    if(welcomePrint.issues.size||hasCopy(welcomePrint.pages[0],'notices')||hasCopy(welcomePrint.pages[0],'welcome')||Math.abs(pitch(welcomePrint.pages[0])-7.5)>.01||JSON.stringify(welcomeHeavy)!==welcomeBefore)throw Error('Welcome must be omitted before heading shift while keeping editable content');
     const long=structuredClone(samples.children);long.fields.news='많은 내용 '.repeat(500);if(!B.renderPages(long,'print').issues.has('news'))throw Error('Overflow not blocked');
     const serverLayout=structuredClone(samples.youth);serverLayout.frames.find(f=>f.id==='reflection').hidden=false;const old=B.renderPages(serverLayout,'print');if(!old.pages[1].querySelector('[data-frame-id=reflectionTitle]'))throw Error('Existing server split layout ignored');serverLayout.frames.find(f=>f.id==='reflection').hidden=true;serverLayout.frames.find(f=>f.id==='outline').h=110;const short=B.renderPages(serverLayout,'print');const ys=[...short.pages[1].querySelectorAll('[data-frame-id=outline] [data-swiss-rule]')].map(e=>+e.getAttribute('y'));if(Math.max(...ys)>160||Math.max(...ys)<=150)throw Error('Server outline height ignored');
     for(const department of ['young-adult','children','youth'])for(const mode of ['preview','print']){

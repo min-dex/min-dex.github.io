@@ -644,7 +644,7 @@
     }
     return frames;
   }
-  function renderSwiss(doc,mode,selected) {
+  function renderSwiss(doc,mode,selected,{omitNotices=false,omitWelcome=false,compactBack=false}={}) {
     const department=swissDepartment(doc.settings.design),accent=doc.settings.appearance?.palette?.accent||swissAccent(department),issues=new Set(),pages=[];
     const value=k=>String(fieldValue(doc,k)||''),printRules=appearanceFor(doc).rules;
     const sermonTitle=t=>{const v=String(t||'').trim();return v?`「${v.replace(/^[「『]|[」』]$/g,'')}」`:'';};
@@ -668,9 +668,9 @@
         return [...(index?[{text:'\n',size:12.5,weight:500}]:[]),...chars];
       });
     }
-    function text(g,id,t,x,y,w=128.5,size=12.5,align='left',weight=500,paren=false,max=210,exactBaseline=true){
+    function text(g,id,t,x,y,w=128.5,size=12.5,align='left',weight=500,paren=false,max=210,exactBaseline=true,linePitch){
       if(!t)return 0;
-      const leading=size===10||size===8?5:size===12.5?6.25:size*1.2/MM;
+      const leading=linePitch??(size===10||size===8?5:size===12.5?6.25:size*1.2/MM);
       const h=writeStyled(g,runs(String(t),size,paren).map(r=>({...r,weight:r.weight===700?700:weight})),{x,y,w,h:Math.max(0,max-y),baselineY:exactBaseline?y+size/MM:undefined,size,leading:leading*MM,weight,align,color:'#171717',family:'MindexBulletin'},issues,id);
       return Math.max(leading,h);
     }
@@ -720,36 +720,49 @@
     const end=150+text(verse,'verse',body,158.5,150,100,12.5,'left',700,false,180);
     if(citation){const ref=citation[1].trim().replace(/^창\s/,'창세기 ');text(verse,'verse','— '+ref,158.5,end+2.5,128.5,10,'right',500,false,187.5);}
     // Back page uses measured content and distributes only the remaining space.
+    const backPitch=compactBack ? 5.6 : 6.25,detailPitch=compactBack ? 4.5 : 5;
+    const rowGap=compactBack ? 0.5 : 1.25,staffGap=compactBack ? 3 : 5;
     let y=heading(0,'eventsTitle','교회 일정',10,25,month('eventsMonth'),'eventsMonth');
     const events=group(0,'events');
     for(const line of value('eventsText').split('\n').filter(Boolean)){
       const {date,time,title}=scheduleLine(line);
       const gap=time?' ':'',breakTime=time&&textWidth(date+gap,12.5,500)+textWidth(time,10,500)>63;
-      const left=date?writeStyled(events,[...runs(date+(breakTime?'':gap),12.5),...runs((breakTime?'\n':'')+time,10)],{x:10,y,w:63,h:210-y,baselineY:y+12.5/MM,size:12.5,leading:6.25*MM,weight:500,align:'left',color:'#171717',family:'MindexBulletin'},issues,'events'):0;
-      const h=Math.max(6.25,left,text(events,'events',title,date?75.5:10,y,date?63:128.5,12.5,date?'right':'left'));y+=h+1.25;
+      const left=date?writeStyled(events,[...runs(date+(breakTime?'':gap),12.5),...runs((breakTime?'\n':'')+time,10)],{x:10,y,w:63,h:210-y,baselineY:y+12.5/MM,size:12.5,leading:backPitch*MM,weight:500,align:'left',color:'#171717',family:'MindexBulletin'},issues,'events'):0;
+      const h=Math.max(backPitch,left,text(events,'events',title,date?75.5:10,y,date?63:128.5,12.5,date?'right':'left',500,false,210,true,backPitch));y+=h+rowGap;
     }
-    const eventsEnd=y-1.25;
-    const newsStart=y+2.5;let ny=heading(0,'newsTitle',departmentName(department)+' 소식',10,newsStart);
-    const welcome=group(0,'welcome');ny+=text(welcome,'welcome',value('welcome'),10,ny,128.5,12.5,'left',500,true)+2.5;
+    const eventsEnd=y-rowGap;
+    const newsStart=y+(compactBack?1.5:2.5);let ny=heading(0,'newsTitle',departmentName(department)+' 소식',10,newsStart)-(compactBack?2:0);
+    const welcomeText=value('welcome'),welcome=group(0,'welcome');
+    if(!omitWelcome)ny+=text(welcome,'welcome',welcomeText,10,ny,128.5,12.5,'left',500,true,210,true,backPitch)+(compactBack?1.5:2.5);
     const news=group(0,'news');let newsItem=false;
     for(const line of value('news')?value('news').split('\n'):[]){
-      if(!line.trim()){ny+=2.5;continue;}
+      if(!line.trim()){ny+=compactBack?1.25:2.5;continue;}
       const number=window.MindexInlineText.listLine(line,true);
       if(number){newsItem=true;const label=svg('g');news.append(label);text(label,'news',number.number<=20?String.fromCodePoint(0x245f+number.number):`${number.number}.`,10,ny,8,12.5);label.querySelectorAll('text').forEach(e=>e.setAttribute('fill',accent));}
       const detail=!number&&(newsItem||/^\s*[-–]/.test(line)),indent=number||detail;
       // Shift+Enter's structural prefix is represented by the hanging column.
       // Extra authored whitespace is kept; a hyphen is not required.
       const body=number?number.body:line.replace(/^　 /u,'');
-      ny+=text(news,'news',body,indent?18:10,ny,indent?120.5:128.5,detail?10:12.5,'left',500,true)+1.25;
+      ny+=text(news,'news',body,indent?18:10,ny,indent?120.5:128.5,detail?10:12.5,'left',500,true,210,true,detail?detailPitch:backPitch)+rowGap;
     }
-    ny+=2.5;const notices=group(0,'notices');ny+=text(notices,'notices',value('notices'),10,ny,128.5,12.5,'left',500,true);
+    const noticeText=value('notices'),notices=group(0,'notices');
+    if(!omitNotices){
+      ny+=compactBack?(noticeText.trim()?1.5:0):2.5;
+      ny+=text(notices,'notices',noticeText,10,ny,128.5,12.5,'left',500,true,210,true,backPitch);
+    }
     const staff=group(0,'staff'),roles='설교자|주일학교장|담당\\s*교역자|위임목사|담임목사|부회장|회장|총무|서기|회계|부장';
     const people=value('staff').split(/\n|\s*·\s*/).filter(p=>p.trim()).map(p=>{const first=p.match(new RegExp('^('+roles+')\\s+(.+)$')),last=p.match(new RegExp('^(.+?)\\s+('+roles+')$'));return first?{role:first[1],name:first[2]}:last?{role:last[2],name:last[1]}:{role:'',name:p};});
     if(department==='youth'&&people[0]?.role==='주일학교장'&&people[1]?.role!=='설교자')people.splice(1,0,{role:'',name:''});
     const staffRows=Math.ceil(people.length/2),rowHeights=Array.from({length:staffRows},(_,i)=>Math.max(7.5,...people.slice(i*2,i*2+2).map(p=>Math.max(wrap(p.role,20,10,500).length,wrap(p.name,p.role?39.25:61.75,10,700).length)*5+2.5))),staffY=185-(staffRows?rowHeights.reduce((a,b)=>a+b,0)+5:0);
     rule(staff,10,staffY);
     let staffTop=staffY+5;rowHeights.forEach((height,row)=>{people.slice(row*2,row*2+2).forEach((p,col)=>{const x=10+col*66.75,g=svg('g',{'data-staff-row':row,'data-staff-column':col});staff.append(g);if(p.role)text(g,'staff',p.role,x,staffTop,20,10,'left',500,false,210,true);text(g,'staff',p.name,x+(p.role?22.5:0),staffTop,p.role?39.25:61.75,10,'left',700,false,210,true);});staffTop+=height;});
-    const extra=(staffY-ny-5)/2;
+    const extra=(staffY-ny-staffGap)/2;
+    // Reclaim optional copy before tightening the schedule and moving the news heading.
+    if(extra<0&&!compactBack){
+      if(!omitNotices&&noticeText.trim())return renderSwiss(doc,mode,selected,{omitNotices:true,omitWelcome});
+      if(!omitWelcome&&welcomeText.trim())return renderSwiss(doc,mode,selected,{omitNotices,omitWelcome:true});
+      return renderSwiss(doc,mode,selected,{omitNotices,omitWelcome,compactBack:true});
+    }
     if(extra<0)issues.add('news');else {for(const id of ['newsTitle','welcome','news'])groups.get(id)?.setAttribute('transform',`translate(0 ${extra})`);notices.setAttribute('transform',`translate(0 ${extra*2})`);}
     if(eventsEnd>newsStart)issues.add('events');
     // Linked worship rows: no fabricated post-praise prayer, no liturgical body.

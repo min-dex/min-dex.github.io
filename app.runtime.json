@@ -1,6 +1,6 @@
 {
   "generator": "terser@5.44.0",
-  "version": "20261212-bulletin-flow-1215",
+  "version": "20261212-bulletin-print-priority",
   "options": {
     "compress": false,
     "mangle": {
