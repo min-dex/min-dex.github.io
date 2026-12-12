@@ -47,7 +47,7 @@ def run(browser, url):
         const rect=frame.getBoundingClientRect();
         assert(rect.height>0 && Math.abs(rect.width/rect.height-16/9)<0.02,'preview aspect ratio collapsed');
       } finally {isPresenterOutputWindowOpen=originalOpen;sidebar.remove();}
-      const source=new URL('assets/favicon-32.png',location.href).href;
+      const source=new URL('assets/favicon-dawn.png',location.href).href;
       await preloadPresenterOutputImage(source);
       assert(presenterOutputImageIsReady(source),'image fixture not ready');
       const payload={serviceId:service.id,chromakey:true,index:0,slides:[

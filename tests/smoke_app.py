@@ -3892,7 +3892,7 @@ def main() -> int:
                               [makeItem('__smoke_share_second__', '찬양 1', 'praise', 1)], {}, {}).elements[0];
                             const result = {
                               secondPraiseText: serviceItemDisplayText(secondPraise),
-                              secondPraiseSongId: serviceItemWithSharedSundayContent(secondPraise, services[1]).song_id || '',
+                              secondPraiseSongId: serviceItemLinkedSong(secondPraise)?.id || '',
                               secondPraiseMaterializedSongId: materializedSecondPraise?.song_id || '',
                               secondPraiseMaterializedVersionId: materializedSecondPraise?.song_version_id || '',
                               expectedPersistedPraiseVersionId: praiseVersion?._worshipVersionPersisted ? praiseVersion.id : '',
@@ -3910,7 +3910,7 @@ def main() -> int:
                               thirdReadingRefs: serviceItemScriptureReferences(thirdReading, parseServiceItemMemo(thirdReading.memo), services[2]),
                               thirdReadingMissing: resolvePresenterServiceItemContentState(thirdReading, parseServiceItemMemo(thirdReading.memo), null, services[2]).state,
                               thirdSermonTitleText: serviceItemDisplayText(thirdSermonTitle),
-                              thirdSermonTitleAssignee: serviceItemWithSharedSundayContent(thirdSermonTitle, services[2]).assignee || '',
+                              thirdSermonTitleAssignee: serviceTitlePersonEffectiveParts(thirdSermonTitle, parseServiceItemMemo(thirdSermonTitle.memo), services[2]).assignee || '',
                               thirdSermonTitleStatic: presenterServiceInputIsStatic(thirdSermonTitle),
                               // A canonical 성경봉독 suppresses the historical 설교 본문 duplicate.
                               thirdSermonBodyRefs: thirdSermonBody

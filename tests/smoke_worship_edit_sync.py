@@ -1,19 +1,28 @@
+import os
+from urllib.parse import urlsplit
+
 from smoke_app import launch_chromium, start_local_app_server, sync_playwright
 
 
 def main():
+    os.environ["MINDEX_SMOKE_OFFLINE"] = "1"
     server, url = start_local_app_server()
     try:
         with sync_playwright() as p:
             for engine in ['chromium', 'webkit']:
                 browser = launch_chromium(p) if engine == 'chromium' else p.webkit.launch()
                 page = browser.new_page()
-                page.route('**/*supabase*/**', lambda r: r.abort())
+                page.route('**/*', lambda r: r.continue_() if r.request.method == "GET"
+                           and urlsplit(r.request.url).netloc == urlsplit(url).netloc else r.abort())
                 page.goto(url+'?mindexSmokeRaw=1', wait_until='domcontentloaded')
                 page.wait_for_function("typeof persistSundayEditSync === 'function'")
                 print(engine, page.evaluate('''async () => {
                   const check=(v,m)=>{if(!v)throw Error(m)};
                   const clone=x=>JSON.parse(JSON.stringify(x));
+                  const recovery=new Map();
+                  window.MINDEX_SERVER_STORAGE={ready:true,
+                    getItem:(_,key)=>recovery.get(key)??null,
+                    setItem:async(_,key,value)=>value===null?recovery.delete(key):recovery.set(key,value)};
                   const sid='11111111-1111-4111-8111-111111111111',tid='22222222-2222-4222-8222-222222222222';
                   const source={id:sid,date:'2026-09-06',type_id:'sunday-second'};
                   const target={id:tid,date:source.date,type_id:'sunday-main'};
@@ -65,7 +74,8 @@ def main():
                   check(jobs.length===1&&jobs[0].targetId===second.id&&jobs[0].key==='main-praise:1','first-to-second praise sync missing');
                   check(!Object.hasOwn(JSON.parse(jobs[0].item.memo),'asset'),'sync retry snapshot kept arbitrary payload');
                   const blank=make(target,'');state.serviceItems={[sid]:[edited],[tid]:[blank]};
-                  check(serviceItemWithSharedSundayContent(blank,target).raw_title==='','read borrowed content');
+                  check(!serviceItemScriptureReferences(blank,parseServiceItemMemo(blank.memo),target).length,'read borrowed scripture');
+                  check(!serviceItemDisplayText(blank).includes('Edited'),'read borrowed title');
                   check(!presenterServiceInputIsStatic(blank),'editor hidden');
                   check(!sundayEditSyncEligible({...blank,label:'봉헌 영상'},target),'video eligible');
                   const praise={...previous,label:'찬양 1',_worshipSectionKey:'praise',memo:serializeServiceItemMemo({elementType:'praise',inputMode:'lyrics_db'})};
@@ -157,7 +167,7 @@ def main():
                   let formConflict=false;
                   try {await persistSundayEditSync({sourceServiceId:sid,targetId:tid,key:'offering-hymn',previous:sharedBefore,item:{...sharedBefore,song_id:'new-song'}},{elementTypedStateColumns:typed});} catch(error) {formConflict=error.message.includes('덮어쓰지 않았습니다');}
                   check(formConflict&&writes.length===0,'populated independent form lost conflict guard');
-                  loadSongsForIds=loadSongsBeforeAudit;state.songs=songsBeforeAudit;
+                  state.songs=songsBeforeAudit;
                   const job={sourceServiceId:sid,targetId:tid,key:'sermon-title',previous,item:edited};
                   reset();await persistSundayEditSync(job,{elementTypedStateColumns:typed});
                   check(writes.length===1&&writes[0].rows.sections.length===0&&db.elements[0].title==='Edited','target not saved atomically');
@@ -205,12 +215,13 @@ def main():
                   try{await syncSharedSundayContentAfterSave(source,[edited],{previousItems:[previous]})}catch{failed=true}
                   check(failed&&pendingSundayEditSync.size===1,'failed job lost');
                   check(readPendingSundayEditSync().size===1,'retry not durable');
-                  const originalStorageSet=safeStorageSet;
-                  safeStorageSet=()=>false;pendingSundayEditSync.clear();let storageBlockedCalls=0;
+                  const originalStorageSet=window.MINDEX_SERVER_STORAGE.setItem;
+                  window.MINDEX_SERVER_STORAGE.setItem=async()=>{throw Error('fixture recovery unavailable')};
+                  pendingSundayEditSync.clear();let storageBlockedCalls=0,storageBlocked=false;
                   persistSundayEditSync=async()=>{storageBlockedCalls++};
-                  await syncSharedSundayContentAfterSave(source,[edited],{previousItems:[previous]});
-                  check(storageBlockedCalls===1&&pendingSundayEditSync.size===0,'storage failure blocked live sync');
-                  safeStorageSet=originalStorageSet;
+                  try{await syncSharedSundayContentAfterSave(source,[edited],{previousItems:[previous]})}catch{storageBlocked=true}
+                  check(storageBlocked&&storageBlockedCalls===0&&pendingSundayEditSync.size===1,'sync proceeded without recoverable state');
+                  window.MINDEX_SERVER_STORAGE.setItem=originalStorageSet;
                   persistSundayEditSync=async()=>{};
                   await syncSharedSundayContentAfterSave(source,[edited],{previousItems:[edited]});
                   check(pendingSundayEditSync.size===0,'retry failed');
@@ -242,6 +253,7 @@ def main():
                     try {await syncSharedSundayContentAfterSave(source,[],{previousItems:[]});} catch {rejected=true;}
                     check(dispatched===(count===1?1:0)&&rejected===(count!==1)&&pendingSundayEditSync.size===0,'retry source cardinality guard failed: '+count);
                   }
+                  loadSongsForIds=loadSongsBeforeAudit;
                   worshipAtomicClient=originalAtomic;
                   return 'PASS unhydrated hymn protection, retry source cardinality, display-mode clear, vacant hymn form retention, populated form conflict, read isolation, scoped sync, drafts, CAS and retry';
                 }'''))

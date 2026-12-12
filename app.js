@@ -24791,9 +24791,8 @@ function serviceSidebarChildItemDisplayParts(item, service = null) {
 
 function serviceSidebarChildItemDisplayText(item = {}) {
   const service = state.services.find((candidate) => candidate.id === item.service_id) || null;
-  const effectiveItem = serviceItemWithSharedSundayContent(item, service);
-  const song = serviceItemLinkedSong(effectiveItem);
-  if (song) return serviceSelectedPraiseLabel(effectiveItem, song, service);
+  const song = serviceItemLinkedSong(item);
+  if (song) return serviceSelectedPraiseLabel(item, song, service);
   const liturgicalTitle = serviceItemLiturgicalNavigationTitle(item);
   if (liturgicalTitle !== null) return liturgicalTitle;
   if (serviceTitlePersonRawTitleAssignee(item)) return "";
@@ -27769,9 +27768,8 @@ function renderServiceCardPreviewHtml(preview = {}, className = "service-date-ca
   return preview.text ? `<span class="${escapeAttr(className)}">${escapeHtml(preview.text)}</span>` : "";
 }
 
-function serviceItemDisplayText(item) {
+function serviceItemDisplayText(item = {}) {
   const service = state.services.find((candidate) => candidate.id === item?.service_id) || null;
-  item = serviceItemWithSharedSundayContent(item, service);
   const linkedSong = serviceItemLinkedSong(item);
   if (linkedSong) return songServiceOptionLabel(linkedSong) || cleanSongTitleForSave(linkedSong) || linkedSong.title || "";
   const memo = parseServiceItemMemo(item?.memo);
@@ -27943,36 +27941,6 @@ function sundaySharedContentTypesForItem(item = {}, service = null) {
   return [];
 }
 
-function serviceItemHasDirectSundaySharedContent(item = {}, service = null) {
-  const key = sundaySharedContentKey(item);
-  if (!key) return false;
-  const memo = parseServiceItemMemo(item?.memo);
-  if (["scripture-reading", "sermon-scripture", "sermon-citation"].includes(key)) {
-    return Boolean(serviceItemDirectScriptureReferences(item, memo).length || serviceScriptureTextPayload(item, memo).verses.length);
-  }
-  if (key === "sermon-title") {
-    const rawTitle = String(item?.raw_title || "").trim();
-    const hasSpecificTitle = Boolean(rawTitle && !presenterTitleAssigneeTitleIsGeneric(rawTitle, item?.label || ""));
-    return hasSpecificTitle;
-  }
-  if (key.startsWith("main-praise:") || key === "offering-hymn") {
-    if (serviceItemRequiresSongSelection(item, service)) {
-      return Boolean(item?.song_id && !serviceItemSongSelectionInvalid(item, service));
-    }
-    return Boolean(item?.song_id || String(item?.raw_title || "").trim() || (memo.slides || []).some((slide) => String(slide || "").trim()));
-  }
-  void service;
-  return false;
-}
-
-function sharedSundayContentSourceItem() {
-  return null;
-}
-
-function serviceItemWithSharedSundayContent(item = {}) {
-  return item;
-}
-
 function isSharedScriptureReadingServiceItem(item = {}) {
   const slotKey = serviceItemSlotKey(item);
   if (slotKey === "word.reading" || slotKey === "word.body") return true;
@@ -28041,9 +28009,7 @@ function serviceSermonScriptureReferencesForService(service = null) {
 }
 
 function serviceItemScriptureReferences(item = {}, memo = parseServiceItemMemo(item.memo), service = null) {
-  const effectiveItem = serviceItemWithSharedSundayContent(item, service);
-  const effectiveMemo = effectiveItem !== item ? parseServiceItemMemo(effectiveItem.memo) : memo;
-  const direct = serviceItemDirectScriptureReferences(effectiveItem, effectiveMemo);
+  const direct = serviceItemDirectScriptureReferences(item, memo);
   if (!direct.length && isSermonScriptureBodyServiceItem(item)) {
     return serviceScriptureReadingReferencesForService(service);
   }
@@ -29110,8 +29076,6 @@ function presenterServiceInputIsStatic(item = {}, memo = parseServiceItemMemo(it
   if (liturgicalBodyTitle(item) === "예배의 부름") return false;
   const label = compactSearchValue(item.label || "");
   const sectionKey = String(item._worshipSectionKey || "").trim();
-  const service = state.services.find((service) => service.id === item?.service_id) || null;
-  const usesSharedSundayContent = Boolean(sharedSundayContentSourceItem(item, service));
   return !isPresenterReferenceMediaItem(item, memo) && (isServicePreparationItemForEditor(item, memo)
     || (Boolean(presenterFixedTitleText(item)) && !independentServiceContentTitle(item.label, item.raw_title, serviceMemoElementType(memo)))
     || isPublicFixedDoxologyServiceItem(
@@ -29121,7 +29085,6 @@ function presenterServiceInputIsStatic(item = {}, memo = parseServiceItemMemo(it
     )
     || (isLiturgicalBodyServiceItem(item) && !isAnnouncementTextInputItem(item))
     || isConfessionPrayerServiceItem(item)
-    || usesSharedSundayContent
     || label === "환영"
     || (sectionKey === "announcements" && !isAnnouncementTextInputItem(item))
     || sectionKey === "closing_visual");

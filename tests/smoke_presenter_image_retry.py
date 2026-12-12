@@ -17,7 +17,7 @@ def main():
                     kind = 'transient' if 'transient' in route.request.url else 'failed'
                     attempts[kind] += 1
                     if (kind == 'transient' and attempts[kind] > 1) or recovered['value']:
-                        route.fulfill(body=Path('assets/favicon-32.png').read_bytes(), content_type='image/png')
+                        route.fulfill(body=Path('assets/favicon-dawn.png').read_bytes(), content_type='image/png')
                     else:
                         route.abort()
 

@@ -6,7 +6,7 @@ from pathlib import Path
 
 
 APP_JS = Path(__file__).resolve().parents[1] / "app.js"
-STYLES_CSS = Path(__file__).resolve().parents[1] / "styles.css"
+STYLES_CSS = Path(__file__).resolve().parents[1] / "styles.workspace.css"
 WORSHIP_INPUT_JS = Path(__file__).resolve().parents[1] / "mindex.worship-input.js"
 
 
@@ -32,7 +32,7 @@ def block(source: str, name: str, end_marker: str = "\n};") -> str:
 
 
 def function_block(source: str, name: str) -> str:
-    match = re.search(rf"function\s+{re.escape(name)}\s*\([^)]*\)\s*{{", source)
+    match = re.search(rf"function\s+{re.escape(name)}\s*\([^\n]*\)\s*{{", source)
     if not match:
         raise AssertionError(f"{name} function not found")
     depth = 0
@@ -61,9 +61,9 @@ class WorshipRuleGuardTests(unittest.TestCase):
             : self.source.index("const WORSHIP_DB_ELEMENT_TYPES")
         ]
         expected = {
-            "score_db": "악보 불러오기",
-            "lyrics_db": "가사 불러오기",
-            "manual_praise": "직접 입력하기",
+            "score_db": "DB: 악보",
+            "lyrics_db": "DB: 가사",
+            "manual_praise": "직접 추가: 가사",
         }
         for value, label in expected.items():
             self.assertIn(f'"{value}"', ui_block)
@@ -116,15 +116,17 @@ class WorshipRuleGuardTests(unittest.TestCase):
     def test_sunday_shared_content_contract_stays_linked(self) -> None:
         shared = function_block(self.source, "sundaySharedContentTypesForItem")
         sync_after_save = function_block(self.source, "syncSharedSundayContentAfterSave")
-        source_lookup = function_block(self.source, "sharedSundayContentSourceItem")
         participant_guard = function_block(self.source, "worshipServiceParticipatesInSharedSundayContent")
         self.assertIn("!isAllGenerationsWorshipService(service)", participant_guard)
-        self.assertIn("worshipServiceParticipatesInSharedSundayContent(service)", shared)
+        self.assertIn("worshipServiceParticipatesInSharedSundayContent(service, item)", shared)
         self.assertNotIn("syncSharedSundayContentToService(", sync_after_save)
         self.assertNotIn("state.client", sync_after_save)
         self.assertNotIn("function syncSharedSundayContentToService(", self.source)
         self.assertNotIn("function persistSharedSundayServiceItems(", self.source)
-        self.assertIn("return null", source_lookup)
+        self.assertNotIn("sharedSundayContentSourceItem", self.source)
+        self.assertNotIn("serviceItemWithSharedSundayContent", self.source)
+        controller = APP_JS.with_name("mindex.presenter-controller.js").read_text(encoding="utf-8")
+        self.assertNotIn("serviceItemWithSharedSundayContent", controller)
         self.assertIn("previousItems", sync_after_save)
         self.assertIn("persistSundayEditSync(job, options)", sync_after_save)
         edit_sync = function_block(self.source, "persistSundayEditSync")
@@ -234,7 +236,7 @@ class WorshipRuleGuardTests(unittest.TestCase):
                 save_path.index("sanitizeWorshipPersistenceRows(rows"),
                 save_path.index("validateWorshipPersistenceRows(rows"),
             )
-        self.assertIn("worshipDbInputModeForSave", sanitizer)
+        self.assertIn("element.input_mode = canonicalWorshipElementInputMode(element)", sanitizer)
         self.assertIn("element.song_version_id = null", sanitizer)
         self.assertIn("section.created_at = section.created_at || persistedAt", sanitizer)
         self.assertIn("sanitizeSongContentStateWithoutSong(element.content_state", sanitizer)
@@ -263,7 +265,7 @@ class WorshipRuleGuardTests(unittest.TestCase):
         lifecycle = function_block(self.source, "runServiceSave")
         committed = function_block(self.source, "resolveAndSaveCommittedServiceItem")
 
-        self.assertIn("saveWorshipServiceElementPatch(service, item.id)", item_save)
+        self.assertIn("saveWorshipServiceElementPatch(service, item.id, options)", item_save)
         self.assertIn("await runServiceSave({ ...options, feedbackServiceId: serviceId, feedbackItemId: itemId }", item_save)
         self.assertIn("waitForServiceSave(options", item_save)
         self.assertIn("activeServiceSavePromise = savePromise", lifecycle)

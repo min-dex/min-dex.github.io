@@ -43,8 +43,8 @@ def main():
                     if(presenterOutputFrameStateForSlide({...slide,outputContext:'chromakey'},payload).showBackground) throw Error('Chromakey received theme');
                     if(presenterOutputFrameStateForSlide(slide,{...payload,backgroundImages:[]}).showBackground) throw Error('Inferred theme');
                   }
-                  const first=new URL('assets/favicon-32.png?background-policy',location.href).href;
-                  const second=new URL('assets/apple-touch-icon.png?background-policy',location.href).href;
+                  const first=new URL('assets/favicon-dawn.png?background-policy',location.href).href;
+                  const second=new URL('assets/apple-touch-icon-dawn.png?background-policy',location.href).href;
                   if(!await preloadPresenterOutputImage(first)) throw Error('Initial background failed to decode');
                   const state=presenterOutputFrameStateForSlide(allowed[0],{...payload,backgroundImages:[first,second]});
                   applyPresenterOutputFrameState(root,state);

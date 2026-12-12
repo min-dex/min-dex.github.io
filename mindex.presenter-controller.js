@@ -1995,12 +1995,6 @@ function presenterFixedTitleText(item = {}) {
 }
 
 function resolvePresenterServiceItemContentState(item = {}, memo = emptyServiceItemMemo(), song = null, service = null) {
-  const effectiveItem = serviceItemWithSharedSundayContent(item, service);
-  if (effectiveItem !== item) {
-    item = effectiveItem;
-    memo = parseServiceItemMemo(item.memo);
-    song = serviceItemLinkedSong(item);
-  }
   const elementType = serviceMemoElementType(memo);
   const inputMode = serviceMemoInputMode(memo, item);
   const praiseInputMode = serviceOfferingMode(item, memo) !== "video" && (isSongServiceLabel(item?.label) || isSpecialSongServiceItem(item))
@@ -2187,8 +2181,7 @@ function presenterOptionalCitationLiveControlSlide(item = {}, section = {}, inde
   };
 }
 
-function buildPresenterSlidesForServiceItem(item, service, index, options = {}) {
-  item = serviceItemWithSharedSundayContent(item, service);
+function buildPresenterSlidesForServiceItem(item = {}, service, index, options = {}) {
   const initialMemo = parseServiceItemMemo(item?.memo);
   const offeringVideo = isOfferingVideoItem(item, initialMemo);
   initialMemo.introSlide = offeringVideoIntro(item, initialMemo);

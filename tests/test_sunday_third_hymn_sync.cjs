@@ -79,7 +79,6 @@ for(const name of ['sundaySharedContentKey','sundaySharedContentTypesForItem','s
    worshipAtomicClient:async()=>({read:async()=>({service:third,sections:[],elements:[]})}),
    normalizeWorshipService:x=>x,
    groupWorshipElements:()=>({third:[independent,targetHymn]}),
-   serviceItemHasDirectSundaySharedContent:x=>!!x.song_id,
    loadSongsForIds:async()=>{throw new Error('TEST_REACHED_SAFE_WRITE_PREPARATION');},
  });
  const start=source.indexOf('async function persistSundayEditSync(');

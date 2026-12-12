@@ -3197,16 +3197,8 @@ def main() -> int:
                         sharedSundayThirdSermonBody,
                         sharedSundayThirdCitation,
                       ];
-                      const sharedSundayThirdSermonBodyEffective = serviceItemWithSharedSundayContent(
-                        sharedSundayThirdSermonBody,
-                        sharedSundayThirdService
-                      );
-                      const sharedSundayThirdCitationEffective = serviceItemWithSharedSundayContent(
-                        sharedSundayThirdCitation,
-                        sharedSundayThirdService
-                      );
-                      const sharedSundayThirdSermonBodyEffectiveMemo = parseServiceItemMemo(sharedSundayThirdSermonBodyEffective.memo);
-                      const sharedSundayThirdCitationEffectiveMemo = parseServiceItemMemo(sharedSundayThirdCitationEffective.memo);
+                      const sharedSundayThirdSermonBodyMemo = parseServiceItemMemo(sharedSundayThirdSermonBody.memo);
+                      const sharedSundayThirdCitationMemo = parseServiceItemMemo(sharedSundayThirdCitation.memo);
                       const sharedSundayThirdSermonBodySlides = buildPresenterSlidesForServiceItem(
                         sharedSundayThirdSermonBody,
                         sharedSundayThirdService,
@@ -3393,11 +3385,11 @@ def main() -> int:
                             sharedSundayThirdService
                           ),
                           sermonBodyThirdEffectiveReferences: serviceItemDirectScriptureReferences(
-                            sharedSundayThirdSermonBodyEffective,
-                            sharedSundayThirdSermonBodyEffectiveMemo
+                            sharedSundayThirdSermonBody,
+                            sharedSundayThirdSermonBodyMemo
                           ),
-                          sermonBodyThirdRaw: sharedSundayThirdSermonBodyEffective.raw_title || '',
-                          sermonBodyThirdMemo: sharedSundayThirdSermonBodyEffectiveMemo,
+                          sermonBodyThirdRaw: sharedSundayThirdSermonBody.raw_title || '',
+                          sermonBodyThirdMemo: sharedSundayThirdSermonBodyMemo,
                           sermonBodyThirdSlideCount: sharedSundayThirdSermonBodySlides.length,
                           citationInputReferences: normalizeServiceScriptureReferenceList('요 15:9; 롬 5:7–8'),
                           citationSecondReferences: serviceItemScriptureReferences(
@@ -3411,21 +3403,21 @@ def main() -> int:
                             sharedSundayThirdService
                           ),
                           citationThirdEffectiveReferences: serviceItemDirectScriptureReferences(
-                            sharedSundayThirdCitationEffective,
-                            sharedSundayThirdCitationEffectiveMemo
+                            sharedSundayThirdCitation,
+                            sharedSundayThirdCitationMemo
                           ),
-                          citationThirdRaw: sharedSundayThirdCitationEffective.raw_title || '',
-                          citationThirdMemo: sharedSundayThirdCitationEffectiveMemo,
+                          citationThirdRaw: sharedSundayThirdCitation.raw_title || '',
+                          citationThirdMemo: sharedSundayThirdCitationMemo,
                           citationThirdSlideCount: sharedSundayThirdCitationSlides.length,
                           sermonBodyThirdState: resolvePresenterServiceItemContentState(
-                            sharedSundayThirdSermonBodyEffective,
-                            sharedSundayThirdSermonBodyEffectiveMemo,
+                            sharedSundayThirdSermonBody,
+                            sharedSundayThirdSermonBodyMemo,
                             null,
                             sharedSundayThirdService
                           ),
                           citationThirdState: resolvePresenterServiceItemContentState(
-                            sharedSundayThirdCitationEffective,
-                            sharedSundayThirdCitationEffectiveMemo,
+                            sharedSundayThirdCitation,
+                            sharedSundayThirdCitationMemo,
                             null,
                             sharedSundayThirdService
                           ),
