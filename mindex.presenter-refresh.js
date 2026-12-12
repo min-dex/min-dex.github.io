@@ -28,8 +28,17 @@
     const key = JSON.stringify([value.outputSessionId, value.safetyBlank, value.safetyBlankMode]);
     const unchanged = root._presenterFreezeSafetyKey === key;
     root._presenterFreezeSafetyKey = key;
-    if (value.outputFrozen && unchanged && root.querySelector('.presenter-output-layer.is-active')) {
+    const active = value.outputFrozen && unchanged && root.querySelector('.presenter-output-layer.is-active');
+    if (active) {
+      ++presenterOutputRenderState.token;
       clearPresenterOutputAutoAdvanceTimer();
+      if (root.hasAttribute('aria-busy')) {
+        presenterOutputRenderState.pendingImageSource = '';
+        delete root.dataset.presenterPendingImageSource;
+        root.removeAttribute('aria-busy');
+      }
+      const video = active.querySelector('video.presenter-video');
+      if (video) video.onended = null;
       return true;
     }
     return false;
@@ -43,7 +52,7 @@
     if (name === 'freeze') {
       if (!live(id) || job?.serviceId === id) return true;
       if (current(id)) hold = null; else capture(id, true);
-      publishPresenterState();renderPresenterControlState(id);
+      publishPresenterState();renderPresenterControlState(id, true);
       return true;
     }
     if (name === 'refresh-screen') { void refresh(id); return true; }

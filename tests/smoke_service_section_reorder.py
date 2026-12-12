@@ -36,10 +36,14 @@ try:
                   moveServiceOutlineSection(sid,ids[1],'down');
                   const afterDown=state.serviceItems[sid].map(item=>item._worshipSectionKey);
                   const after=state.serviceItems[sid].map(item=>({id:item.id,title:item.raw_title,memo:item.memo}));
-                  const html=renderServiceCurrentSidebar(service,[]);
+                  const slides=state.serviceItems[sid].map((item,index)=>({id:'slide-'+index,elementId:item.id,type:'title'}));
+                  const html=renderServiceCurrentSidebar(service,slides);
                   document.body.innerHTML=`<main>${html}</main>`;refreshIcons(document.body);
                   const buttons=[...document.querySelectorAll('[data-service-section-action]')];
                   const style=getComputedStyle(buttons.find(button=>!button.disabled));
+                  const numbers=[...document.querySelectorAll('.service-outline-row--section .service-outline-start')];
+                  const nextToTitle=numbers.every(number=>Math.abs(number.getBoundingClientRect().left
+                    -number.previousElementSibling.getBoundingClientRect().right-5)<1);
                   const templateService={id:sid,type_id:'young-adult',date:'2026-11-29',title:'청년부 예배'};
                   const scaffold=buildWorshipServiceScaffold(sid,'young-adult',{service:templateService});
                   const templateItems=groupWorshipElements(scaffold.sections,scaffold.elements)[sid];
@@ -61,7 +65,8 @@ try:
                   reopened.forEach(item=>{if(!reopenedKeys.includes(item._worshipSectionKey))reopenedKeys.push(item._worshipSectionKey)});
                   return {before,after,afterUp,afterDown,dirty:state.dirty.service,
                     structureDirty:state.dirtyServiceStructureIds.has(sid),buttons:buttons.length,
-                    width:style.width,height:style.height,border:style.borderTopWidth,
+                    width:style.width,height:style.height,border:style.borderTopWidth,padding:style.padding,
+                    numbers:numbers.map(number=>number.textContent),nextToTitle,
                     reopenedTargetOrder:reopenedKeys.filter(key=>desired.includes(key))};
                 }""")
                 assert result["afterUp"] == ["offering", "praise", "scripture", "sermon", "decision"]
@@ -69,9 +74,11 @@ try:
                 assert sorted(result["before"], key=lambda item: item["id"]) == sorted(result["after"], key=lambda item: item["id"])
                 assert result["dirty"] and result["structureDirty"]
                 assert result["buttons"] == 10
-                assert result["width"] == "30px" and result["height"] == "30px" and result["border"] == "1px"
+                assert result["width"] == "30px" and result["height"] == "30px"
+                assert result["border"] == "0px" and result["padding"] == "0px"
+                assert result["numbers"] == ["1", "2", "3", "4", "5"] and result["nextToTitle"], result
                 assert result["reopenedTargetOrder"] == ["praise", "offering", "scripture_reading", "sermon", "response_song"]
-                print(engine, "PASS whole-section order, content preservation, save dirtiness and shared dense stroke")
+                print(engine, "PASS section order, content preservation, flat icons and inline slide numbers")
             finally:
                 browser.close()
 finally:

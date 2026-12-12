@@ -122,6 +122,10 @@ function patchPresenterControlTree(current, next) {
     else current.appendChild(child.cloneNode(true));
   });
   previousChildren.slice(nextChildren.length).forEach((child) => child.remove());
+  if (current.matches('select[data-service-item-field="praise_input_mode"]') && current.value !== next.value) {
+    // Updating option attributes alone does not reset a user's selection.
+    current.value = next.value;
+  }
   return patched;
 }
 
@@ -289,6 +293,10 @@ function presenterLyricsSlidesForServiceItem({
     const chunks = splitFreeShowParagraphs(form.lyrics);
     const formId = form._localId || form.id || formIndex;
     const formKey = `${formId}:${formIndex}`;
+    const songStepLabel = presenterResolvedFormMarker(form) || "L";
+    const lastVerseNumber = canonicalServiceFormToken(songStepLabel) === "VL"
+      && (normalizePresenterFormPresetLabel(displayLabel(form)).number
+        || normalizePresenterFormPresetLabel(presenterFormDisplayLabel(form)).number);
     return chunks.map((chunk, chunkIndex) => ({
       id: `${item.id || index}:form:${formId}:seq:${formIndex}:chunk:${chunkIndex}`,
       ...section,
@@ -299,7 +307,8 @@ function presenterLyricsSlidesForServiceItem({
       title: presenterPraiseTitle(song, displayText),
       subtitle: versionDisplayName(song, version),
       marker: chunkIndex === 0 ? presenterFormMarker(form) : "",
-      songStepLabel: presenterResolvedFormMarker(form) || "L",
+      songStepLabel,
+      ...(lastVerseNumber ? { lastVerseNumber } : {}),
       formKey,
       segment: "",
       text: chunk,
@@ -946,7 +955,9 @@ function renderPresenterSongPosition(slide, options = {}) {
   if (position.index < 0 || position.labels.every(label => canonicalServiceFormToken(label) === "L")) return heading;
   const current = canonicalServiceFormToken(position.labels[position.index]);
   if (!current || current === "L") return heading;
-  const display = current === "T" ? "Title" : current === "VL" ? "Last Verse" : songFormPresetDisplayLabel(current);
+  const display = current === "T" ? "Title" : current === "VL"
+    ? (slide.lastVerseNumber ? `Verse ${slide.lastVerseNumber}` : "Verse")
+    : songFormPresetDisplayLabel(current);
   return heading + `<div class="presenter-lyric-song-steps" aria-label="현재 송폼"><span aria-current="step">${escapeHtml(display)}</span></div>`;
 }
 
@@ -960,6 +971,7 @@ function presenterControlBoardKey(service, slides = [], active = false, chromake
     presenterSlideLayout(slide),
     slide?.formKey || "",
     slide?.marker || "",
+    slide?.lastVerseNumber || "",
     slide?.imageSrc || "",
     slide?.videoSrc || "",
     slide?.audioSrc || "",
@@ -1291,6 +1303,7 @@ function patchPresenterSidebarOutlineUnscoped(service, slides, reuse) {
   const template = document.createElement("template");
   template.innerHTML = markup;
   const next = template.content.firstElementChild;
+  refreshIcons(next);
   // A focused inline editor defers its patch. Do not acknowledge markup that
   // has not reached the DOM; the same refresh must still apply after blur.
   if (!patchPresenterControlTree(current, next)) return;
@@ -1300,7 +1313,6 @@ function patchPresenterSidebarOutlineUnscoped(service, slides, reuse) {
     current.querySelector(`[data-service-outline-item-index="${CSS.escape(focusedIndex)}"]`)?.focus({ preventScroll: true });
   }
   refs.songList.scrollTop = scrollTop;
-  refreshIcons(next);
 }
 
 function patchPresenterOutlineSelection(outline, service, slides) {
@@ -1338,8 +1350,8 @@ function renderServiceOutlineGroup(service, group, groupIndex, selectedIndex, sl
         data-service-outline-slide="${escapeAttr(firstSlideIndex >= 0 ? firstSlideIndex : "")}" data-service-outline-item-index="${escapeAttr(firstSlideEntry.index)}"
         data-service-outline-item-id="${escapeAttr(firstSlideEntry.item?.id || "")}" data-service-outline-service="${escapeAttr(service.id)}"
         aria-label="${escapeAttr(interactionHint)}" title="${escapeAttr(interactionHint)}">
-        <span class="service-outline-main"><strong>${escapeHtml(title)}</strong></span>
-        <span class="service-outline-start">${escapeHtml(serviceOutlineStartLabel(firstSlideIndex))}</span>
+        <span class="service-outline-main"><strong>${escapeHtml(title)}</strong>${firstSlideIndex >= 0
+          ? `<span class="service-outline-start">${escapeHtml(serviceOutlineStartLabel(firstSlideIndex))}</span>` : ""}</span>
       </button>
       <span class="service-outline-section-order" aria-label="${escapeAttr(`${title} 순서 변경`)}">
         ${renderServiceOutlineSectionMoveButton(service.id, group.key, "up", groupIndex === 0, title)}

@@ -1247,7 +1247,6 @@ function bindStaticEvents() {
     visibleGlobalPlaybackTrigger()?.focus({ preventScroll: true });
   });
   refs.themeBtn.addEventListener("click", toggleTheme);
-  document.getElementById("returnLiveServiceBtn")?.addEventListener("click", returnToLiveService);
   refs.newSongBtn?.addEventListener("click", () => createPraiseSong());
   refs.saveAllBtn.addEventListener("click", saveAll);
   refs.sidebar?.addEventListener("click", handleSidebarPresenterActionClick);
@@ -2487,7 +2486,11 @@ async function handleBrowserHistoryPop(event) {
   await applyBrowserHistorySnapshot(snapshot);
 }
 
+let browserHistoryApplyToken = 0;
+
 async function applyBrowserHistorySnapshot(snapshot, { pageTab = false } = {}) {
+  const token = ++browserHistoryApplyToken;
+  const isCurrent = () => token === browserHistoryApplyToken;
   window.MINDEX_SERVICE_ENTRY?.invalidate();
   if (snapshot.module === "presenter" && snapshot.presenterBulletinServiceId) snapshot={...snapshot,module:"bulletin"};
   state.applyingBrowserHistory = true;
@@ -2523,54 +2526,70 @@ async function applyBrowserHistorySnapshot(snapshot, { pageTab = false } = {}) {
     state.bibleTextSearchQuery = snapshot.bibleTextSearchQuery || "";
     state.bibleTextSearchPage = Math.max(0, Number(snapshot.bibleTextSearchPage) || 0);
     await globalThis.MindexInstalledScripture?.restoreReader();
+    if (!isCurrent()) return;
     persistUiState();
     render();
     if (state.module === "scripture" && !state.scriptures.length && !state.scriptureError) {
       if (!state.scriptureBooks.length) await loadScriptureBooks({ silent: true });
+      if (!isCurrent()) return;
       await loadScriptures({ silent: true });
+      if (!isCurrent()) return;
     }
     if (state.module === "praise" && !songCatalogLoaded && !state.connectionError) {
       await loadSongs();
+      if (!isCurrent()) return;
     }
     if (isServiceDataModule() && !state.serviceTypes.length && !state.serviceError) {
       await loadServiceData({ silent: true });
+      if (!isCurrent()) return;
     }
     if (state.module === "presenter" && !state.presenterBulletinServiceId && !state.serviceError) {
       await loadWorshipPresenterSlides(presenterViewServiceId());
+      if (!isCurrent()) return;
     }
     if (state.module === "calendar" && !state.calendarLoaded && !state.calendarLoading && !state.calendarError) {
       await loadCalendarData({ silent: true });
+      if (!isCurrent()) return;
     }
     if (state.module === "references" && !state.referenceLinksLoaded && !state.referenceError) {
       await loadReferenceLinks({ silent: true });
+      if (!isCurrent()) return;
     }
-    if (state.module === "praise" && state.selectedVersionId) await loadForms(state.selectedVersionId);
+    if (state.module === "praise" && state.selectedVersionId) {
+      await loadForms(state.selectedVersionId);
+      if (!isCurrent()) return;
+    }
     if (state.module === "scripture" && state.bibleTextSearchQuery) {
       state.search = state.bibleTextSearchQuery;
       refs.searchInput.value = state.search;
       await runBibleTextSearch(state.bibleTextSearchQuery, { page: state.bibleTextSearchPage });
+      if (!isCurrent()) return;
     } else if (state.module === "scripture" && state.selectedBookCode) {
       await loadBibleBookVerses({ silent: true });
+      if (!isCurrent()) return;
       focusSelectedBibleVerseAfterRender();
     }
     if (isServiceDataModule() && state.module !== "bulletin" && state.selectedServiceId && !state.presenterBulletinServiceId) {
       const serviceId = state.selectedServiceId;
       markWorshipServiceExplicitlyRequested(serviceId);
       await loadServiceItems(serviceId);
+      if (!isCurrent()) return;
       if (state.selectedServiceId === serviceId) {
         if (pageTab) void window.MINDEX_SERVICE_ENTRY?.enter(serviceId, { background: true });
         else await window.MINDEX_SERVICE_ENTRY?.enter(serviceId);
       }
     }
-    if (snapshot.setlistArchive && isSetlistArchiveView()) {
+    if (isCurrent() && snapshot.setlistArchive && isSetlistArchiveView()) {
       // Rail width transitions reflow the archive and trigger scroll anchoring.
       // Restore the saved offset only after the shell reaches its final width.
       await Promise.allSettled(document.body.getAnimations().map(animation => animation.finished));
-      restoreDetailViewportSnapshot(snapshot.setlistArchive.viewport);
+      if (isCurrent()) restoreDetailViewportSnapshot(snapshot.setlistArchive.viewport);
     }
   } finally {
-    state.applyingBrowserHistory = false;
-    window.MINDEX_CONTENT_LIVE?.enter();
+    if (isCurrent()) {
+      state.applyingBrowserHistory = false;
+      window.MINDEX_CONTENT_LIVE?.enter();
+    }
   }
 }
 
@@ -7486,9 +7505,11 @@ async function saveWorshipServiceInstance(service, options = {}) {
   await requireFullServiceSourceRef(serviceId);
   const inputSignature = JSON.stringify(getServiceItems(serviceId));
   const metadataSignature = serviceSaveMetadataSignature(service);
+  const inputStillCurrent = () => inputSignature === JSON.stringify(getServiceItems(serviceId))
+    && metadataSignature === serviceSaveMetadataSignature(service);
   await captureWorshipRecoverySnapshot(service, "before-full-save");
+  if (!inputStillCurrent()) throw new Error("예배 입력이 변경되었습니다. 다시 저장해 주세요.");
   const canonicalTypeId = canonicalWorshipServiceTypeId(service.type_id);
-  const worshipLeader = "";
   const praiseLeader = serviceUsesPraiseLeader(service.type_id)
     ? cleanServiceAssignee(service.praiseLeader || service.leader)
     : "";
@@ -7505,7 +7526,6 @@ async function saveWorshipServiceInstance(service, options = {}) {
     service_date_end: service.date_end || null,
     title: normalizeWorshipServiceTitle(service.title || "", service),
     status: service._worshipStatus || "draft",
-    worship_leader: worshipLeader,
     praise_leader: praiseLeader,
     notes: service.raw_text || "",
   };
@@ -7578,6 +7598,7 @@ async function saveWorshipServiceInstance(service, options = {}) {
   validateWorshipPersistenceRows(rows, { serviceId });
 
   const atomic = await worshipAtomicClient();
+  if (!inputStillCurrent()) throw new Error("예배 입력이 변경되었습니다. 다시 저장해 주세요.");
   const committedItems = groupWorshipElements(rows.sections, rows.elements)[serviceId] || [];
   sourceRef = withServiceDocumentSnapshot(structuredClone(service), committedItems);
   const nextElementIds = new Set(rows.elements.map(element => element.id));
@@ -7593,8 +7614,7 @@ async function saveWorshipServiceInstance(service, options = {}) {
   sourceRef = committed.service.source_ref;
 
   service._worshipSourceRef = sourceRef;
-  const unchanged = inputSignature === JSON.stringify(getServiceItems(serviceId))
-    && metadataSignature === serviceSaveMetadataSignature(service);
+  const unchanged = inputStillCurrent();
   state.worshipSections = [
     ...state.worshipSections.filter((section) => section.service_id !== serviceId),
     ...rows.sections,
@@ -12020,6 +12040,7 @@ function preferredServiceSongVersion(song = null, item = {}, service = selectedS
 function serviceItemEditableAssigneeValue(item = {}, service = selectedServiceForEditor()) {
   const direct = String(item.assignee || "").trim();
   if (direct) return direct;
+  if (service && isAnnouncementTextInputItem(item)) return worshipAnnouncementDefaultAssignee(service);
   const rawTitleAssignee = serviceTitlePersonRawTitleAssignee(item);
   if (rawTitleAssignee) return rawTitleAssignee;
   const templateDefault = serviceItemDefaultAssignee(item, service);
@@ -14446,7 +14467,7 @@ function adventStartDate(churchYear) {
 }
 
 function renderModuleSwitcher() {
-  renderLiveServiceReturnControl();
+  renderGlobalPlaybackControls();
   const homeActive = state.module === "home";
   refs.brandNameHome?.setAttribute("aria-current", homeActive ? "page" : "false");
   renderPageTabTitle();
@@ -14918,24 +14939,24 @@ async function openNewPageTab(snapshot = defaultPageTabSnapshot(), { openerTabId
 }
 
 let pageTabClosePending = false;
+let pageTabApplyToken = 0;
 
 async function closePageTab(index) {
   if (pageTabClosePending || !Number.isInteger(index) || !state.pageTabs[index]) return;
   const tab = state.pageTabs[index];
-  const activeId = state.pageTabs[state.pageTabIndex]?.id;
-  const closingActive = tab.id === activeId;
+  let activeId = state.pageTabs[state.pageTabIndex]?.id;
   pageTabClosePending = true;
   try {
     if (state.pageTabs.length === 1) {
       if (tab.snapshot?.module !== "home") await goHome();
       return;
     }
-    if (!closingActive && window.MINDEX_PAGE_TAB_SESSION?.isDirty(tab.id)) {
-      pageTabClosePending = false;
+    if (tab.id !== activeId && window.MINDEX_PAGE_TAB_SESSION?.isDirty(tab.id)) {
       await activatePageTab(index);
-      await closePageTab(state.pageTabIndex);
-      return;
+      if (state.pageTabs[state.pageTabIndex]?.id !== tab.id) return;
+      activeId = tab.id;
     }
+    const closingActive = tab.id === activeId;
     if (closingActive && tab.snapshot?.module !== "bulletin" && !tab.snapshot?.presenterBulletinServiceId && !(await confirmSaveBeforeLeaving())) return;
     if (state.pageTabs[state.pageTabIndex]?.id !== activeId) return;
     index = state.pageTabs.findIndex((candidate) => candidate.id === tab.id);
@@ -14967,14 +14988,17 @@ async function activatePageTab(index, { force = false } = {}) {
 }
 
 async function applyPageTabSnapshot(index) {
+  const tab = state.pageTabs[index];
+  const token = ++pageTabApplyToken;
   state.applyingPageTab = true;
   try {
-    await applyBrowserHistorySnapshot(state.pageTabs[index].snapshot || defaultPageTabSnapshot(), { pageTab: true });
+    await applyBrowserHistorySnapshot(tab.snapshot || defaultPageTabSnapshot(), { pageTab: true });
   } finally {
-    state.applyingPageTab = false;
+    if (token === pageTabApplyToken) state.applyingPageTab = false;
   }
-  state.pageTabs[index].label = pageTabTitleForSnapshot(state.pageTabs[index].snapshot);
-  window.MINDEX_PAGE_TAB_SESSION?.restore(state.pageTabs[index]);
+  if (token !== pageTabApplyToken || state.pageTabs[state.pageTabIndex]?.id !== tab.id) return;
+  tab.label = pageTabTitleForSnapshot(tab.snapshot);
+  window.MINDEX_PAGE_TAB_SESSION?.restore(tab);
   persistPageTabsState();
   renderPageTabs();
   syncBrowserHistory({ replace: true });
@@ -15216,10 +15240,15 @@ function mountServiceBulletinWorkbench(service) {
       .map(({fileName,path}) => ({key:fileName,url:state.worshipBackgroundRegistry[fileName]?.dataUrl || path})),
     loadDraft: loadBulletinDraft,
     saveDraft: saveBulletinDraft,
-    saveMonthlySchedule: (...args) => window.MindexBulletin.writeMonthlySchedule(bulletinClient, ...args),
+    saveMonthlySchedule: async (month,...args) => {
+      const row = await window.MindexBulletin.writeMonthlySchedule(bulletinClient, month, ...args);
+      if (state.client === bulletinClient) window.MINDEX_CONTENT_LIVE?.publish("bulletin-monthly",month);
+      return row;
+    },
     loadTemplate: loadBulletinTemplate,
     saveTemplate: saveBulletinTemplate,
     loadSource: window.MindexBulletin.createSourceLoader(bulletinClient, loadServiceBulletinSource),
+    onEditWorship: openBulletinWorshipItem,
     onServiceChange: id => {
       const selected = state.services.find(candidate => candidate.id === id);
       if (!selected || !serviceSupportsBulletin(selected)) return false;
@@ -15232,6 +15261,32 @@ function mountServiceBulletinWorkbench(service) {
       syncBrowserHistory({replace:true});
     },
   });
+}
+
+async function openBulletinWorshipItem(serviceId, itemId, key) {
+  const service = state.services.find(row => row.id === serviceId);
+  if (!service) return;
+  const index = state.pageTabs.findIndex(({snapshot}) => snapshot?.module === "presenter"
+    && snapshot.selectedServiceId === serviceId && !snapshot.presenterBulletinServiceId);
+  if (index >= 0) await activatePageTab(index);
+  else await openNewPageTab({module:"presenter",selectedServiceId:serviceId,selectedServiceTypeId:service.type_id},
+    {openerTabId:state.pageTabs[state.pageTabIndex]?.id});
+  await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  if (state.module !== "presenter" || state.selectedServiceId !== serviceId) return;
+  const root = document.getElementById("servicePresenterControls");
+  if (root?.dataset.serviceId !== serviceId) return;
+  if (presenterFocusView) {
+    presenterFocusView = false;
+    syncPresenterFocusView();
+  }
+  resolveMountedPresenterViewportAnchor(root,{serviceId,elementId:itemId});
+  const row = root.querySelector(`.svc-board-subgroup-control-item[data-service-item-id="${cssEscape(itemId)}"]`);
+  const fieldName = key === "announcements" ? "announcement_news" : "raw_title";
+  const field = row?.querySelector(`[data-service-item-field="${fieldName}"]`) || row?.querySelector("input,textarea");
+  if (field) {
+    field.scrollIntoView({block:"center"});
+    field.focus({preventScroll:true});
+  } else showToast("예배를 열었습니다. 해당 항목은 예배 순서에서 확인해 주세요.");
 }
 
 function canCreatePraiseSong() {
@@ -24559,8 +24614,8 @@ function renderServiceReadyOutlineRow(service, slides = [], items = getServiceIt
       title="${escapeAttr(interactionHint)}">
       <span class="service-outline-main">
         <strong>준비</strong>
+        <span class="service-outline-start">${escapeHtml(serviceOutlineStartLabel(readyIndex))}</span>
       </span>
-      <span class="service-outline-start">${escapeHtml(serviceOutlineStartLabel(readyIndex))}</span>
     </button>`;
 }
 
@@ -24590,7 +24645,6 @@ function renderServiceOutlineChildRow(service, item, index, selectedIndex, slide
         ${titleParts.title ? `<strong>${escapeHtml(titleParts.title)}</strong>` : ""}
         ${showMissingBadge ? renderServiceOutlineMissingBadge(missing) : ""}
       </span>
-      <span class="service-outline-start"></span>
     </button>${editor.button}</div>${editor.panel}</div>`;
 }
 
@@ -29520,7 +29574,6 @@ function renderPresenterServiceTextInputs(item, index, model, memo) {
   const titleLabel = presenterServiceTitleInputLabel(item, memo, { manualPraise });
   const titlePlaceholder = presenterServiceTitleInputPlaceholder(item, memo, titleLabel);
   const assigneeLabel = presenterServiceAssigneeInputLabel(item);
-  const assigneePlaceholder = (announcementText && worshipAnnouncementDefaultAssignee(model?.service)) || assigneeLabel;
   const sermonTitle = String(item?._worshipSectionKey || item?.section_key || "") === "sermon"
     || ["설교", "설교제목"].includes(compactSearchValue(item?.label || ""));
   return `
@@ -29539,7 +29592,7 @@ function renderPresenterServiceTextInputs(item, index, model, memo) {
     ${needsAssignee || announcementText ? `
       <label class="svc-presenter-input-field">
         <input class="svc-presenter-input-control" type="text" data-service-item-field="assignee" data-service-item-index="${index}"
-          value="${escapeAttr(model.assigneeValue || "")}" placeholder="${escapeAttr(assigneePlaceholder)}" onkeydown="handleDetailKeydown(event)" aria-label="${escapeAttr(`${item.label || "항목"} 담당`)}" />
+          value="${escapeAttr(model.assigneeValue || "")}" placeholder="${escapeAttr(assigneeLabel)}" onkeydown="handleDetailKeydown(event)" aria-label="${escapeAttr(`${item.label || "항목"} 담당`)}" />
       </label>` : ""}
     ${announcementText ? renderServiceAnnouncementEditor(item,index,model?.service?.id,memo) : ""}`;
 }
@@ -29915,11 +29968,6 @@ function handleGlobalPlaybackAction(event) {
   if (!button) return;
   const action = button.dataset.globalPlaybackAction;
   if (action.startsWith("video-")) { void runPresenterManagedVideoAction(action.slice(6)); return; }
-  if (action === "return") { void returnToLiveService(); return; }
-  if (action === "output-stop") {
-    if (isPresenterOutputWindowOpen()) runPresenterAction("stop", state.presenter.serviceId);
-    return;
-  }
   if (!["toggle", "stop"].includes(action)) return;
   const music = state.serviceMusic;
   const binding = serviceMusicSourceIsSlotOwned() || music.sourceKey === DAWN_BGM.source ? {
@@ -29990,32 +30038,6 @@ function renderGlobalPlaybackControls() {
   } else root.append(template.content);
   if (root.querySelector(":popover-open")) positionGlobalPlaybackPanel();
   syncPresenterVideoTransport(video);
-}
-
-function renderLiveServiceReturnControl() {
-  const button = document.getElementById("returnLiveServiceBtn");
-  if (button) button.hidden = true;
-  renderGlobalPlaybackControls();
-}
-
-async function returnToLiveService() {
-  if (!isPresenterOutputWindowOpen() || !(await confirmSaveBeforeLeaving())) return;
-  const id = state.presenter.serviceId;
-  const service = state.services.find(item => item.id === id);
-  if (!service || !isPresenterOutputWindowOpen()) return;
-  saveCurrentListScroll();
-  markWorshipServiceExplicitlyRequested(id);
-  state.presenter.viewServiceId = id;
-  state.selectedServiceId = id;
-  state.selectedServiceTypeId = service.type_id;
-  state.presenterBulletinServiceId = null;
-  state.module = "presenter";
-  state.search = "";
-  refs.searchInput.value = "";
-  clearBibleTextSearch();
-  persistUiState();
-  render();
-  syncBrowserHistory();
 }
 
 // ─── end Service module ───────────────────────────────────────────────────────

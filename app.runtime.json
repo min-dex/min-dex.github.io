@@ -1,6 +1,6 @@
 {
   "generator": "terser@5.44.0",
-  "version": "20261211-ui-1214",
+  "version": "20261212-bulletin-flow-1215",
   "options": {
     "compress": false,
     "mangle": {
@@ -14,10 +14,10 @@
       "comments": "@license|@preserve|^!"
     }
   },
-  "source_sha256": "da4f0cf394da1322c3f78712c5906cab2a5ae878475d48468fb0cb6fa04550b7",
-  "runtime_sha256": "d10a8521d662df6f9d62be44464a6a4557519a8fc7ae12b5d0e24c957e5dc14b",
-  "source_bytes": 1357819,
-  "runtime_bytes": 968878,
-  "source_gzip": 312031,
-  "runtime_gzip": 244514
+  "source_sha256": "d7cd33336714d371b5dff849c61506af813738d21a48656df09599ae6c5e1807",
+  "runtime_sha256": "5bda578e60c134527243188123a48e436809dd46c1d390542556b36e1304a3ed",
+  "source_bytes": 1359329,
+  "runtime_bytes": 970034,
+  "source_gzip": 312341,
+  "runtime_gzip": 244806
 }

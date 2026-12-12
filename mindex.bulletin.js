@@ -483,6 +483,7 @@
     const source = {id:service.id, date, department, leader:clean(service.worship_leader), praiseLeader:clean(service.praise_leader), worshipLeader:clean(service.worship_leader)||({children:'박소영 전도사님',youth:'허호범 선생님','young-adult':'이재희 청년'})[department], liturgicalSeason:clean(today.liturgical), commemoration:clean(today.note), liturgical:[clean(today.liturgical),clean(today.note)].filter(Boolean).join(" / "),
       sermon:"", scripture:"", news:"", order:[], orderSummaryOnly:Object.create(null), linkedPraiseTitles:Object.create(null), prayers:[], events:"", loadedAt:new Date().toISOString()};
     source.offeringVideoRows=[];
+    source.editTargets={};
     const regions=[];
     const hasReading=elements.some(e=>sectionById.get(e.section_id)?.section_key==="scripture_reading");
     const ordered = elements.filter(e=>sectionById.has(e.section_id)).sort((a,b)=>
@@ -517,14 +518,19 @@
       }
       if (el.praise_record_id && linked && content) source.linkedPraiseTitles[el.id] = content;
       const reference = clean(el.scripture_reference||config.scriptureReference||config.scripture_reference||(Array.isArray(config.scriptureReferences)?config.scriptureReferences.map(clean).filter(Boolean).join(" / "):"")||scripture?.reference);
-      if(slot==="sermon.scripture") {if(reference)source.scripture=reference;if(hasReading&&compactOrder)continue;}
+      if(slot==="sermon.scripture") {
+        if(reference){source.scripture=reference;source.editTargets.scripture=el.id;}
+        else source.editTargets.scripture||=el.id;
+        if(hasReading&&compactOrder)continue;
+      }
       if (reference && /scripture|성경|본문/.test([type,slot,label].join(" "))) {
         content=reference;
-        if (!source.scripture&&!/^sermon\.citation(?:\.|$)/.test(slot)) source.scripture=reference;
+        if (!source.scripture&&!/^sermon\.citation(?:\.|$)/.test(slot)) {source.scripture=reference;source.editTargets.scripture=el.id;}
         if(compactOrder)label="성경봉독";
       }
-      if (slot==="sermon.title" || label==="설교") {source.sermon=content;label="설교";}
+      if (slot==="sermon.title" || label==="설교") {source.sermon=content;source.editTargets.sermon=el.id;label="설교";}
       if (/announcements/.test(section.section_key) && ["body","plain_text","editable"].includes(type)) {
+        source.editTargets.announcements||=el.id;
         const parts=config.announcementRegions;
         regions.push(parts && typeof parts === "object" && !Array.isArray(parts)
           ? {welcome:clean(parts.welcome),news:clean(parts.news),notices:clean(parts.footer)}
@@ -1251,6 +1257,7 @@
       if(Object.hasOwn(doc.inherited?.months||{},month))return doc.inherited.months[month];
     }
     if(Object.hasOwn(doc.fields,key))return doc.fields[key];
+    if(Object.hasOwn(doc.sharedCommon||{},key))return doc.sharedCommon[key];
     if(key==='leader'&&swissDesign(doc.settings?.design))return doc.source?.worshipLeader??doc.source?.leader??'';
     if(key==="coverTitle")return doc.source?.sermon||"";
     if(Object.hasOwn(doc.inherited?.common||{},key)){
@@ -1685,25 +1692,37 @@
     Object.assign(doc.settings,value.settings,{templateKey:row.template_key,templateRevision:row.revision});
     doc.frames=value.frames;
     doc.settings.editorFields=clone(value.settings.editorFields||{});
-    if(common)doc.inherited.common={...doc.inherited.common,...row.common};
+    if(common){
+      doc.sharedCommon={...row.common};doc.sharedCommonRevision=row.revision;
+      doc.inherited.common={...doc.inherited.common,...row.common};
+    }
     doc.settings.templateBaseline={settings:clone(value.settings),frames:clone(value.frames)};
   }
   function followTemplate(doc,row) {
     row=normalizeTemplate(row);
     if(doc.source?.department!==row.department)throw Error("다른 부서의 공통 양식은 적용할 수 없습니다.");
+    if((doc.sharedCommonRevision||0)>row.revision)return false;
     const incoming=normalizeSnapshot({settings:{...row.layout,theme:row.layout.background},frames:row.layout.frames});
     const sameDesign=doc.settings.design===incoming.settings.design;
     // A date chooses the initial design. Later edits belong to that design,
     // including already-issued weeks, never to a different saved design.
-    if(!sameDesign&&(doc.revision||doc.hasLocal||doc.source?.date<row.effective_from))return false;
+    const canFollowLayout=sameDesign||(!doc.revision&&!doc.hasLocal&&doc.source?.date>=row.effective_from);
+    const commonChanged=JSON.stringify(doc.sharedCommon)!==JSON.stringify(row.common);
+    if(!canFollowLayout){
+      if(doc.source?.date<row.effective_from)return false;
+      doc.sharedCommon={...row.common};doc.sharedCommonRevision=row.revision;
+      doc.inherited.common={...doc.inherited.common,...row.common};
+      return commonChanged;
+    }
     const before=JSON.stringify([doc.settings,doc.frames,doc.inherited.common]);
     const next=clone(incoming.settings);
     for(const key of ["eventsMonth","rosterMonth","archiveReference"])delete next[key];
     Object.assign(doc.settings,next,{templateKey:row.template_key,templateRevision:row.revision,
       templateBaseline:{settings:clone(incoming.settings),frames:clone(incoming.frames)}});
     doc.frames=clone(incoming.frames);
+    doc.sharedCommon={...row.common};doc.sharedCommonRevision=row.revision;
     doc.inherited.common={...doc.inherited.common,...row.common};
-    return before!==JSON.stringify([doc.settings,doc.frames,doc.inherited.common]);
+    return commonChanged||before!==JSON.stringify([doc.settings,doc.frames,doc.inherited.common]);
   }
   function storedValue(doc) {
     const {theme,compactOrder,eventsMonth,rosterMonth}=doc.settings;
@@ -1732,10 +1751,10 @@
     host.innerHTML=`<section class="bulletin-workbench" aria-label="주보 편집">
       <header class="bulletin-toolbar">
       <select aria-label="주보 예배" data-bulletin-service>${options.services.map(s=>`<option value="${escape(s.id)}">${escape(s.label)}</option>`).join("")}</select>
-      <button type="button" data-bulletin-template-edit hidden>공통 양식 편집</button><button type="button" data-bulletin-template-exit hidden>주보로 돌아가기</button><span class="bulletin-spacer"></span><div class="bulletin-history" role="group" aria-label="편집 기록">
+      <button type="button" data-bulletin-template-edit hidden>부서 기본값</button><button type="button" data-bulletin-template-exit hidden>주보로 돌아가기</button><span class="bulletin-spacer"></span><div class="bulletin-history" role="group" aria-label="편집 기록">
       <button type="button" data-bulletin-undo aria-label="주보 실행 취소" title="실행 취소"><i data-lucide="undo-2"></i></button><button type="button" data-bulletin-redo aria-label="주보 다시 실행" title="다시 실행"><i data-lucide="redo-2"></i></button></div>
       <button type="button" data-bulletin-save><span>저장</span></button><button class="bulletin-primary" type="button" data-bulletin-print disabled><span>인쇄 / PDF</span></button></header>
-      <div class="bulletin-meta"><div class="bulletin-status" role="status"></div><div class="bulletin-source-actions" role="group" aria-label="주보 자료"><button type="button" data-bulletin-local title="서버에 보관된 복구 초안을 불러옵니다">임시 초안</button><button type="button" data-bulletin-reload title="DB에 저장한 주보 내용과 양식을 다시 불러옵니다">저장본 불러오기</button><span class="bulletin-linked-status">예배 자료 자동 연동</span></div></div>
+      <div class="bulletin-meta"><div class="bulletin-status" role="status"></div><details class="bulletin-source-actions"><summary>복구</summary><button type="button" data-bulletin-local title="서버에 보관된 복구 초안을 불러옵니다">임시 초안</button><button type="button" data-bulletin-reload title="DB에 저장한 주보 내용과 양식을 다시 불러옵니다">저장본 불러오기</button></details></div>
       <div class="bulletin-body"><aside class="bulletin-inspector" aria-label="주보 편집 도구">
       <div class="bulletin-modes" role="group" aria-label="편집 방식"><button type="button" data-bulletin-mode="content">내용</button><button type="button" data-bulletin-mode="layout">양식</button></div>
       <div class="bulletin-properties"></div></aside><section class="bulletin-preview" aria-label="인쇄 미리보기"><div class="bulletin-preview-head"><strong>미리보기</strong><div class="bulletin-page-nav" role="group" aria-label="주보 면 이동"><button type="button" data-bulletin-page="0">겉면</button><button type="button" data-bulletin-page="1">안쪽</button></div><span>A4 가로 · 2쪽</span></div><div class="bulletin-canvas" tabindex="0" aria-label="주보 페이지"></div></section></div></section>`;
@@ -1859,13 +1878,16 @@
     async function saveTemplate(){
       const target=doc;if(!templateSession||target.saving||loading||error)return false;
       endDrag();const value=templateValue(target),before=JSON.stringify(snapshot(target));target.saving=true;saveError="";status();
+      if(templateRow?.effective_from)value.effective_from=templateRow.effective_from;
       try{
         await readyBackground({...target,...JSON.parse(before)});
         const row=normalizeTemplate(await options.saveTemplate(templateKey(),value,target.revision));
         templateRow=row;target.revision=row.revision;target.settings.templateRevision=row.revision;
         // Revision metadata is not an edit; preserve any edits made while saving.
         const current=snapshot(target);current.settings.templateRevision=JSON.parse(before).settings.templateRevision;
-        target.dirty=JSON.stringify(current)!==before;target.saveError="";backup(target);return !target.dirty;
+        target.dirty=JSON.stringify(current)!==before;target.saveError="";backup(target);
+        for(const weekly of documents.values())if(weekly.source?.department===row.department)followTemplate(weekly,row);
+        return !target.dirty;
       }catch(e){target.dirty=true;target.saveError=e.message;saveError=e.message;return false;}
       finally{target.saving=false;if(!signal.aborted&&doc===target)status();}
     }
@@ -1902,7 +1924,10 @@
       try{
         const row=await options.saveMonthlySchedule(month,draft.events,draft.revision);
         target.scheduleDrafts.delete(month);
-        if(target.source.eventsMonth===month)target.source={...target.source,monthlySchedule:row};
+        for(const weekly of documents.values()){
+          if(weekly.source?.eventsMonth===month&&(weekly.source.monthlySchedule?.revision||0)<=row.revision)
+            weekly.source={...weekly.source,monthlySchedule:row};
+        }
       }catch(e){target.scheduleError=e.message;}
       finally{
         target.scheduleSaving=false;
@@ -1937,6 +1962,8 @@
       q("[data-bulletin-template-edit]").disabled=loading||!!doc?.saving;
       q("[data-bulletin-template-exit]").hidden=!templateSession;
       q("[data-bulletin-template-exit]").disabled=loading||!!doc?.saving;
+      q(".bulletin-source-actions").hidden=!!templateSession;
+      if(error||saveError)q(".bulletin-source-actions").open=true;
       pageNavigation();
       q("[data-bulletin-local]").hidden=!!templateSession||!recoveryChoices().length;
       q("[data-bulletin-local]").disabled=loading||!!doc?.saving;
@@ -1946,6 +1973,7 @@
         scheduleInput.disabled||=!!doc.scheduleSaving;
         scheduleSave.disabled=loading||!!doc.scheduleSaving||!monthlyScheduleDraft();
         q("[data-bulletin-shared-schedule-reset]").disabled=loading||!!doc.scheduleSaving||!monthlyScheduleDraft();
+        q("[data-bulletin-shared-schedule-reset]").hidden=!monthlyScheduleDraft();
         q("[data-bulletin-shared-schedule-status]").textContent=doc.scheduleError||(doc.scheduleSaving?"공통 일정 저장 중…":monthlyScheduleDraft()?"공통 일정 수정 중":doc.source?.monthlySchedule?.revision?"공통 일정 저장됨":"공통 일정 미등록");
       }
       options.onStateChange?.();
@@ -1965,32 +1993,41 @@
     const inputResize=new ResizeObserver(()=>fitInputs());inputResize.observe(q('.bulletin-inspector'));
     root.addEventListener('toggle',fitInputs,{capture:true,signal});
     function properties(){
+      const followsLayout=!!(!templateSession&&options.loadTemplate&&doc?.settings.templateKey&&templateRow?.layout.design===doc.settings.design);
+      q(".bulletin-modes").hidden=followsLayout;
+      if(followsLayout)mode="content";
       root.querySelectorAll("[data-bulletin-mode]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.bulletinMode===mode)));
       const p=q(".bulletin-properties"),sections=[...p.querySelectorAll("details[data-bulletin-section]")];
       if(sections.length&&p.dataset.documentId&&p.dataset.sectionsReady==="true")disclosureState.set(p.dataset.documentId,{...disclosureState.get(p.dataset.documentId),...Object.fromEntries(sections.map(el=>[el.dataset.bulletinSection,el.open]))});
       if(!doc){p.replaceChildren();return;}
       if(mode==="content") {
         const child=doc.source?.department==="children",tov=["youth-tov","swiss-youth"].includes(doc.settings.design);
-        const field=key=>key==="issue"?`<div class="bulletin-connected" data-bulletin-auto-issue><span>호수 · 자동 계수</span><strong>${escape(fieldValue(doc,key)||"—")}</strong></div>`:doc.settings.editorFields?.[key]?.visible===false?"":linkedWorshipField(doc,key)?`<div class="bulletin-connected" data-bulletin-linked="${key}"><span>${escape(fields[key]||key)} · 예배 연동</span><strong>${escape(fieldValue(doc,key)||"예배에서 미입력")}</strong></div>`:`<label ${["news","outline","notices","welcome"].includes(key)?'data-inline-bold-editor':''}><span class="bulletin-field-label">${escape(doc.settings.editorFields?.[key]?.label||(key==="leader"&&swissDesign(doc.settings.design)?"예배 인도자":tov&&key==="staff"?"섬김이 · 임원진":fields[key]))}</span>${["issue","church","website","memoryReference"].includes(key)?
+        const field=key=>key==="issue"?`<div class="bulletin-connected" data-bulletin-auto-issue><span>호수 · 자동 계수</span><strong>${escape(fieldValue(doc,key)||"—")}</strong></div>`:doc.settings.editorFields?.[key]?.visible===false||linkedWorshipField(doc,key)?"":`<label ${["news","outline","notices","welcome"].includes(key)?'data-inline-bold-editor':''}><span class="bulletin-field-label">${escape(doc.settings.editorFields?.[key]?.label||(key==="leader"&&swissDesign(doc.settings.design)?"예배 인도자":tov&&key==="staff"?"섬김이 · 임원진":fields[key]))}</span>${["issue","church","website","memoryReference"].includes(key)?
           `<input data-bulletin-field="${key}" value="${escape(fieldValue(doc,key))}" ${key==="issue"?'inputmode="numeric"':''}>`:
           `${["news","outline","notices","welcome"].includes(key)?'<button type="button" data-inline-bold-button aria-label="선택한 문구 굵게" title="굵게 (⌘B / Ctrl+B)"><b>B</b></button>':''}<textarea ${["news","outline","notices","welcome"].includes(key)?'data-inline-bold':''} data-bulletin-field="${key}" ${key==="news"?'data-announcement-numbered aria-describedby="bulletin-news-help"':''} rows="1">${escape(fieldValue(doc,key))}</textarea>`}${key==='leader'&&swissDesign(doc.settings.design)?`<small class="bulletin-input-help">찬양 인도자: ${escape(doc.source?.praiseLeader||'미입력')} · 운영 탭에서 연동</small>`:''}${key==="news"?'<small id="bulletin-news-help" class="bulletin-input-help">Enter 다음 번호 · Shift+Enter 이어 쓰기</small>':''}</label>`;
-        const modern=swissDesign(doc.settings.design)||["editorial","simple"].includes(doc.settings.design);
         if(templateSession){
-          p.innerHTML=`<section class="bulletin-property-section"><h3>${escape(templateTitle(doc))} · 문구</h3><p class="bulletin-help">새 주보에 사용할 문구입니다.</p>${profileKeys.map(field).join("")}</section>`;
+          p.innerHTML=`<section class="bulletin-property-section"><h3>${escape(departmentName(doc.source.department))} 기본 문구</h3><p class="bulletin-help">같은 부서의 주보에 공통으로 적용됩니다.</p>${profileKeys.filter(key=>!linkedWorshipField(templateSession.weekly,key)).map(field).join("")}</section>`;
           fitInputs();return;
         }
-        p.innerHTML=`${!swissDesign(doc.settings.design)?'<button type="button" data-bulletin-use-swiss title="문구와 연결 자료를 유지하고 공통 그리드를 적용합니다.">공통 그리드 양식 적용</button>':""}${options.loadTemplate&&TEMPLATE_KEYS[doc.source?.department]?`<div class="bulletin-connected"><strong>${escape(templateTitle(doc))}</strong><small>예배 날짜에 맞춰 자동 적용</small></div>`:""}${doc.source?.department==="youth"&&!tov?'<button type="button" data-bulletin-use-tov title="작성한 내용은 유지하고 배치만 바꿉니다.">토브 양식 적용</button>':""}${modern?`<div class="bulletin-connected"><span>예배에서 연결됨</span><strong>${escape(doc.source?.sermon||"설교 제목 미입력")}</strong><small>${escape(doc.source?.scripture||"본문 미입력")}</small></div>`:""}<section class="bulletin-property-section" aria-label="이번 주 내용">${doc.source?.hasArchiveReference?`<label><input type="checkbox" data-bulletin-setting="archiveReference" ${doc.settings.archiveReference!==false?"checked":""}> 발행 원본의 담당·요점·위원표 사용</label>`:""}${(child?[...(["children-forest","swiss-children"].includes(doc.settings.design)?["coverTitle"]:[]),"news","memoryVerse","memoryReference","readingPlan","leader","issue"]:tov?["news","leader","outline",...(!swissDesign(doc.settings.design)||!doc.frames.find(f=>f.id==="reflection")?.hidden?["reflection"]:[]),"issue"]:modern?["news","outline"]:["news","outline","leader","issue"]).map(field).join("")}<details class="bulletin-property-section" data-bulletin-section="weekly" ${window.MindexDisclosure?.attrs(["bulletin",doc.id,"weekly"])||""}><summary>담당·발행 정보</summary>${(child?["announcer"]:modern?["leader","issue","announcer","sermonReference","outlineTitle"]:["announcer","sermonReference","outlineTitle"]).map(field).join("")}</details></section>
-          ${modern?`<details class="bulletin-property-section" data-bulletin-section="greetings" ${window.MindexDisclosure?.attrs(["bulletin",doc.id,"greetings"])||""}><summary>환영 문구 · 정기 안내</summary><p class="bulletin-help">${doc.settings.templateKey?"이번 주에만 적용됩니다.":"새 주보에도 이어지는 문구입니다."}</p>${field("welcome")}${field("notices")}</details>`:""}
-          <details class="bulletin-property-section" data-bulletin-section="monthly" ${window.MindexDisclosure?.attrs(["bulletin",doc.id,"monthly"])||""}><summary>이번 달 · ${child?"일정과 주제":"일정과 위원"}</summary>
-          ${child?field("monthlyTheme"):""}${doc.source?.monthlySchedule&&options.saveMonthlySchedule
+        const shared=options.loadTemplate&&TEMPLATE_KEYS[doc.source?.department];
+        const linked=doc.source?.linkedWorship;
+        const targets=doc.source?.editTargets||{};
+        const linkedRow=(key,label,value)=>`<div class="bulletin-linked-row" data-bulletin-linked="${key}"><div><span>${label}</span><strong>${escape(value||"미입력")}</strong></div>${options.onEditWorship&&targets[key]?`<button type="button" data-bulletin-edit-worship="${key}" aria-label="${label} 예배에서 편집">예배에서 편집</button>`:""}</div>`;
+        const detail=(id,label,body)=>body?`<details class="bulletin-property-section" data-bulletin-section="${id}" ${id==="common"?"data-bulletin-common ":""}${window.MindexDisclosure?.attrs(["bulletin",doc.id,id])||""}><summary>${label}</summary>${body}</details>`:"";
+        const weekly=(child?["coverTitle","news","monthlyTheme","memoryVerse","memoryReference","readingPlan"]:tov?["news","outline",...(!swissDesign(doc.settings.design)||!doc.frames.find(f=>f.id==="reflection")?.hidden?["reflection"]:[])]:["news","outline"]).map(field).join("");
+        const common=profileKeys.filter(key=>(!child||key!=="brand")&&(!shared||Object.hasOwn(doc.fields,key))).map(field).join("");
+        p.innerHTML=`<section class="bulletin-property-section" aria-label="이번 주 내용"><h3>이번 주</h3>${doc.source?.hasArchiveReference?`<label><input type="checkbox" data-bulletin-setting="archiveReference" ${doc.settings.archiveReference!==false?"checked":""}> 발행 원본의 담당·요점·위원표 사용</label>`:""}${weekly}${detail("weekly","담당·발행 정보",linked?field("issue")+linkedRow("leader","예배 인도자",fieldValue(doc,"leader")):["leader","issue","announcer",...(!child?["sermonReference","outlineTitle"]:[])].map(field).join(""))}</section>
+          ${linked?`<section class="bulletin-property-section bulletin-linked-fields"><h3>예배 연동</h3>${linkedRow("announcements","광고·안내",doc.source.announcer)}${linkedRow("sermon","설교",doc.source.sermon)}${linkedRow("scripture","성경 본문",doc.source.scripture)}</section>`:""}
+          <details class="bulletin-property-section" data-bulletin-section="monthly" ${window.MindexDisclosure?.attrs(["bulletin",doc.id,"monthly"])||""}><summary>${child?"월별 교회 일정":"월별 일정·예배 위원"}</summary>
+          ${doc.source?.monthlySchedule&&options.saveMonthlySchedule
             ?`<label>교회 일정 (세 부서 공통)<textarea data-bulletin-shared-schedule maxlength="12000" placeholder="20일 (주일) 3부 예배 이후 | 제56회 사무총회">${escape(monthlyScheduleDraft()?.events??fieldValue(doc,"eventsText"))}</textarea></label>
               <button type="button" data-bulletin-shared-schedule-save>공통 일정 저장</button>
-              <button type="button" data-bulletin-shared-schedule-reset>공통 일정 다시 불러오기</button>
+              <button type="button" data-bulletin-shared-schedule-reset hidden>공통 일정 다시 불러오기</button>
               <p class="bulletin-help" role="status" data-bulletin-shared-schedule-status></p>`
-            :field("eventsText")+'<button type="button" data-bulletin-calendar-events>교회력 일정 불러오기</button>'}<div class="bulletin-number-grid">
+            :field("eventsText")}<div class="bulletin-number-grid">
           <label>교회 일정<input type="month" data-bulletin-setting="eventsMonth" value="${escape(doc.settings.eventsMonth||doc.source?.eventsMonth||"")}"></label>
           ${child?"":`<label>예배 위원<input type="month" data-bulletin-setting="rosterMonth" value="${escape(doc.settings.rosterMonth||doc.source?.rosterMonth||"")}"></label>`}</div></details>
-          <details class="bulletin-property-section" data-bulletin-common data-bulletin-section="common" ${window.MindexDisclosure?.attrs(["bulletin",doc.id,"common"])||""}><summary>공동체 · 공통 정보</summary><p class="bulletin-help">${doc.settings.templateKey?"이번 주에만 적용됩니다.":"새 주보에도 이어지는 정보입니다."}</p>${doc.settings.templateKey?"":'<button type="button" data-bulletin-common-reset>공통 내용 다시 연결</button>'}${profileKeys.filter(key=>(!child||key!=="brand")&&(!modern||!["welcome","notices"].includes(key))).map(field).join("")}</details>`;
+          ${detail("common",shared?"이번 주 별도 문구":"공동체 문구",common&&`${common}${shared?'<button type="button" data-bulletin-common-reset>부서 기본값 사용</button>':""}`)}`;
 
       } else {
         const editableFrames=doc.frames;
@@ -2172,19 +2209,19 @@
         }
       }
       const b=event.target.closest("button");if(!b)return;
+      if(b.dataset.bulletinEditWorship){
+        const key=b.dataset.bulletinEditWorship;
+        const itemId=doc.source?.editTargets?.[key];
+        if(itemId)await options.onEditWorship?.(doc.id,itemId,key);
+        return;
+      }
       if(b.hasAttribute("data-bulletin-design-image-reset")){const key=b.dataset.bulletinDesignImageReset;changeAppearance(value=>{value.assets[key]=appearanceFor({...doc,settings:{...doc.settings,appearance:undefined}}).assets[key];});void designImages();return;}
       if(b.hasAttribute("data-bulletin-template-edit")){void editTemplate();return;}
       if(b.hasAttribute("data-bulletin-template-reload")){
         if(templateSession){try{const target=doc,before=JSON.stringify(snapshot(target));await retainRecovery(target,snapshot(target));if(doc!==target||JSON.stringify(snapshot(target))!==before)throw Error("입력이 바뀌어 현재 초안을 유지했습니다.");await writeLocal(target,target.key,{version:3,...snapshot(target),templateDirty:false,templateRevision:target.revision,savedAt:Date.now()});if(doc!==target||JSON.stringify(snapshot(target))!==before)throw Error("입력이 바뀌어 현재 초안을 유지했습니다.");exitTemplate();templateDrafts.delete(templateKey());templateDraft=null;void editTemplate();}catch(e){saveError=e.message;status();}}return;
       }
       if(b.hasAttribute("data-bulletin-template-exit")){exitTemplate();return;}
-      if(b.hasAttribute("data-bulletin-use-swiss")){remember();const logo=doc.settings.appearance?.assets?.logo;doc.settings.design="swiss-"+doc.source.department;doc.frames=defaultFrames(doc.settings.design);delete doc.settings.appearance;if(logo)doc.settings.appearance={assets:{logo}};persist();properties();void designImages();return;}
-      if(b.hasAttribute("data-bulletin-use-tov")&&doc.source?.department==="youth"){remember();doc.settings.design="youth-tov";delete doc.settings.appearance;doc.frames=defaultFrames("youth-tov");persist();properties();void designImages();return;}
       if(b.hasAttribute("data-bulletin-reset-layout")){remember();doc.frames=defaultFrames(doc.settings.design);persist();properties();preview();return;}
-      if(b.hasAttribute("data-bulletin-calendar-events")){
-        remember();doc.months[doc.source.eventsMonth]=doc.source.calendarEvents||"";delete doc.fields.eventsText;
-        persist();properties();preview();return;
-      }
       if(b.hasAttribute("data-bulletin-shared-schedule-save")){void saveMonthlySchedule();return;}
       if(b.hasAttribute("data-bulletin-shared-schedule-reset")){
         if(monthlyScheduleDraft()&&window.confirm("공통 일정의 미저장 입력을 버리고 서버 값을 불러올까요?")){
@@ -2193,8 +2230,7 @@
         return;
       }
       if(b.hasAttribute("data-bulletin-common-reset")){
-        if(doc.settings.templateKey){saveError="공통 양식 문구는 최신 공통 양식 가져오기로 다시 연결해 주세요.";status();return;}
-        remember();for(const key of profileKeys)delete doc.fields[key];doc.inherited.common={};
+        remember();for(const key of profileKeys)if(!linkedWorshipField(doc,key))delete doc.fields[key];
         persist();properties();preview();return;
       }
       if(b.hasAttribute("data-bulletin-save")){void save();return;}
@@ -2320,6 +2356,7 @@
     const projectionBlocked=()=>signal.aborted||!root.isConnected||!doc||loading||printing||printSession||drag||doc.saving||doc.scheduleSaving||!!error||!!(options.projectionBlocked||options.remoteBlocked)?.();
     async function refreshRemote(kind,id){
       if(kind==="worship"&&id===doc?.id||kind==="calendar"||kind==="praise")return refreshSourceRemote();
+      if(kind==="bulletin-monthly")return id===doc?.source?.eventsMonth?refreshSourceRemote():true;
       if(kind==="bulletin-template"&&!templateSession)return refreshTemplateRemote(id);
       if(remoteBusy||remoteBlocked())return false;
       const isTemplate=!!templateSession;

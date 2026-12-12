@@ -19,6 +19,12 @@ assert.match(src,/const formHint = normalizeServiceFormHint\(value.formHint/);
 console.log('PASS input/save normalization, numbered parts, repeats, Korean hymn aliases, unknown labels, idempotence');
 c.document={};c.compactSearchValue=x=>String(x).replace(/\s+/g,'').toLowerCase();vm.runInContext(readRuntimeSource('mindex.presenter.js'),c);
 for(const token of ['1절','2절','후렴','마지막 절','간주','v1a','pc','c2','b','tags'])assert.equal(JSON.stringify(c.normalizePresenterFormPresetLabel(token)),JSON.stringify(c.normalizePresenterFormPresetLabel(c.canonicalServiceFormToken(token))),token+' must keep playback meaning');
+for (const alias of ['VL', 'LV', 'lv', ' lV ', 'ＬＶ']) {
+  assert.equal(c.normalizeServiceFormHint(`V1-${alias}-C`), 'V1-VL-C');
+  assert.equal(c.normalizeSongFormPresetLabel(alias).key, 'last-verse');
+  assert.equal(c.normalizePresenterFormPresetLabel(alias).key, 'last-verse');
+}
+assert.equal(c.canonicalServiceFormToken('LV2'), 'LV2');
 for(const [label,expected] of [['Verse 2 A','verse:2:a'],['Chorus 1 B','chorus:1:b'],['Bridge A','bridge:a']])assert.equal(c.normalizePresenterFormPresetLabel(label).key,expected,label+' must resolve as a stable presenter target');
 for(const [label,expected] of [['Verse 1@','verse:1:@'],['Chorus@','chorus:@'],['Chorus@A','chorus:@:a'],['Coda@','coda:@']])assert.equal(c.normalizePresenterFormPresetLabel(label).key,expected,label+' must keep variant identity');
 

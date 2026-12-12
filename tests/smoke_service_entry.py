@@ -92,6 +92,23 @@ try:
     check(backgroundCheck&&typeof finishTabCheck==='function'&&!state.applyingBrowserHistory,'tab waited for optional refresh');
     finishTabCheck(false);MINDEX_SERVICE_ENTRY.enter=originalEntry;loadServiceItems=originalLoad;state.serviceTypes=originalTypes;
 
+    const restoreReader=MindexInstalledScripture.restoreReader, previousRender=render;
+    const beforeRouteTest={module:state.module,selectedServiceId:state.selectedServiceId};
+    let releaseOld, releaseNew, routeReads=0;
+    MindexInstalledScripture.restoreReader=()=>new Promise(resolve=>{
+      if(state.module==='scripture')releaseOld=resolve;
+      else releaseNew=resolve;
+    });
+    render=()=>{routeReads++;};
+    const oldRoute=applyBrowserHistorySnapshot({module:'scripture'},{pageTab:true});
+    const newRoute=applyBrowserHistorySnapshot({module:'manuals'},{pageTab:true});
+    releaseOld();await oldRoute;
+    check(state.applyingBrowserHistory&&routeReads===0,'obsolete tab rendered or unlocked the new route');
+    releaseNew();await newRoute;
+    check(!state.applyingBrowserHistory&&routeReads===1,'latest route did not finish');
+    MindexInstalledScripture.restoreReader=restoreReader;render=previousRender;
+    Object.assign(state,beforeRouteTest);
+
     // Exercise actual tab activation with an isolated route renderer, no save or network writes.
     confirmSaveBeforeLeaving=async()=>true;syncActivePageTabState=()=>{};
     state.pageTabs=[{id:'tab-a',snapshot:{selectedServiceId:sid}},{id:'tab-b',snapshot:{selectedServiceId:'other'}}];state.pageTabIndex=0;

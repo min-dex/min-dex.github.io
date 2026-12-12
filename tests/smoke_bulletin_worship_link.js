@@ -68,12 +68,28 @@ async () => {
  doc.source=await loadServiceBulletinSource(id,{});
  if(B.fieldValue(doc,'outlineTitle')!=='바뀐 설교'||B.fieldValue(doc,'news')!=='')throw Error('Update/delete not followed');
  if(JSON.stringify(doc.fields)!==authored)throw Error('Authored fields changed');
+ const proof=document.createElement('section');
+ proof.id='servicePresenterControls';proof.dataset.serviceId=id;
+ proof.innerHTML=`<div class="svc-board-subgroup-control-item" data-service-item-id="${doc.source.editTargets.announcements}"><textarea data-service-item-field="announcement_news"></textarea></div>`;
+ document.body.append(proof);
+ const navigate=openNewPageTab, oldModule=state.module, oldSelection=state.selectedServiceId, oldLiveIndex=state.presenter.index;
+ let destination;
+ openNewPageTab=async snapshot=>{destination=snapshot;state.module=snapshot.module;state.selectedServiceId=snapshot.selectedServiceId;};
+ state.services=[normalizeWorshipService(aggregate.service)];
+ try{
+   await openBulletinWorshipItem(id,doc.source.editTargets.announcements,'announcements');
+   if(destination?.module!=='presenter'||destination.selectedServiceId!==id||document.activeElement!==proof.querySelector('textarea')||state.presenter.index!==oldLiveIndex)
+     throw Error('Bulletin link did not focus the exact editor without moving live output');
+ }finally{openNewPageTab=navigate;state.module=oldModule;state.selectedServiceId=oldSelection;proof.remove();}
  const host=document.createElement('div');document.body.replaceChildren(host);
  const cache=new Map();window.MINDEX_SERVER_STORAGE={ready:true,getItem:(_,k)=>cache.get(k),keys:()=>[...cache.keys()],setItem:async(_,k,v)=>cache.set(k,v),queue:(_,k,v)=>{cache.set(k,v);return true}};
- window.linkDocuments=new Map();window.linkSource=doc.source;
+ window.linkDocuments=new Map();window.linkSource=doc.source;window.editNavigation=[];
+ window.linkDocuments.set('same-month',{source:{department:'children',eventsMonth:'2026-11',monthlySchedule:structuredClone(monthlySchedule)}});
+ window.linkDocuments.set('other-month',{source:{department:'young-adult',eventsMonth:'2026-12',monthlySchedule:{month:'2026-12',revision:1,events:'12월 원본'}}});
  window.linkEditor=B.mount(host,{serviceId:id,scope:'linked-fixture',documents:linkDocuments,services:[{id,label:'청소년부'}],
    loadSource:async()=>({...structuredClone(window.linkSource),monthlySchedule:structuredClone(window.monthlySchedule)}),
    loadDraft:async()=>({revision:1,...B.storedValue(doc)}),saveDraft:async()=>{throw Error('Unexpected weekly write')},
+   onEditWorship:(...target)=>window.editNavigation.push(target),
    saveMonthlySchedule:async(month,events,revision)=>{
      if(month!==window.monthlySchedule.month||revision!==window.monthlySchedule.revision)throw Error('공통 일정이 변경되었습니다.');
      return window.monthlySchedule={month,events,revision:revision+1};

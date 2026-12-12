@@ -89,6 +89,7 @@
   }
   // The caller measures the output. Preserve authored line breaks and emphasis
   // inside each fragment and carry the item number across page boundaries.
+  const announcementSubitem = line => /^[^\S\r\n]*-[^\S\r\n]+\S/u.test(line);
   function announcementPages(items, fits) {
     const pages=[];
     let page=[];
@@ -121,7 +122,9 @@
           styled+=run.bold?`**${body}**`:body;
           cursor=right;
         }
-        return {...item,lines:(styled+text.slice(cursor,end)).split("\n")};
+        const lineStart = start ? text.lastIndexOf("\n", start - 1) + 1 : 0;
+        const continuedSubitem = start > lineStart && announcementSubitem(text.slice(lineStart));
+        return {...item,continuedSubitem,lines:(styled+text.slice(cursor,end)).split("\n")};
       };
       for(let first=0;first<words.length;){
         let low=first,high=words.length-1,last=first-1;
@@ -151,7 +154,7 @@
     return pages;
   }
 
-  window.MindexInlineText=Object.freeze({runs,plain:value=>runs(value).map(r=>r.text).join(''),toggle,numbered,listLine,footerLine,announcementPages});
+  window.MindexInlineText=Object.freeze({runs,plain:value=>runs(value).map(r=>r.text).join(''),toggle,numbered,listLine,footerLine,announcementPages,announcementSubitem});
   if(typeof document==='undefined')return;
   const numberedInput=input=>input.matches?.('[data-announcement-numbered],[data-announcement-footer]')&&!input.disabled&&!input.readOnly;
   const histories=new WeakMap(),pending=new WeakMap(),composing=new WeakSet();

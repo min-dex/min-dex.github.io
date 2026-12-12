@@ -443,13 +443,11 @@ async function appendPresenterCitationReference(input, options = {}) {
   if (!serviceId || !elementId || !rawValue) return { ok: false, message: "성구를 입력해 주세요." };
   const requestKey = `${serviceId}:${elementId}:${slotKey}`;
   if (pendingPresenterCitationRequests.has(requestKey)) return { ok: false, message: "말씀을 추가 중입니다. 잠시 후 다시 시도해 주세요." };
-
   const { service, items, index, item } = resolvePresenterCitationTarget(serviceId, elementId, slotKey);
   if (!service || !item || !isOptionalCitationScriptureServiceItem(item)) {
     showToast("인용 구절 항목을 찾지 못했습니다.", "error");
     return { ok: false, message: "인용 구절 항목을 찾지 못했습니다." };
   }
-
   const previousItem = { ...item };
   const previousServiceDirty = state.dirty.service;
   const previousElementDirtyIds = new Set(state.dirtyServiceElementIds.get(serviceId) || []);
@@ -466,7 +464,6 @@ async function appendPresenterCitationReference(input, options = {}) {
     renderPresenterControlState(serviceId);
     updateSaveState();
   };
-
   const addedReferences = normalizeServiceScriptureReferenceList(rawValue);
   if (!addedReferences.length || addedReferences.some((reference) => !parseBibleReference(reference))) {
     showToast("성경 주소를 확인해 주세요.", "error");
@@ -474,12 +471,12 @@ async function appendPresenterCitationReference(input, options = {}) {
   }
 
   const autoOutput = options.autoOutput ?? presenterCitationAutoOutput;
+  const outputOpening = () => state.presenter.outputPendingAt && state.presenter.outputAttemptServiceId === serviceId;
   // Reserve within the Enter gesture; navigate only after the verse resolves.
   let reservedWindow = null;
-  if (autoOutput && !isPresenterOutputWindowOpen() && !window.mindexElectron?.openPresenterOutput) {
-    reservedWindow = window.open("about:blank", "mindexPresenterOutput", presenterOutputWindowFeatures(resolvePresenterTargetScreenRect()));
+  if (autoOutput && !isPresenterOutputWindowOpen() && !outputOpening() && !window.mindexElectron?.openPresenterOutput) {
+    reservedWindow = window.open("about:blank", "_blank", presenterOutputWindowFeatures(resolvePresenterTargetScreenRect()));
   }
-
   const memo = clearGeneratedServiceScriptureSlides(item);
   const existingReferences = serviceItemScriptureReferences(item, memo, service);
   const references = uniqueList([...existingReferences, ...addedReferences]);
@@ -516,11 +513,14 @@ async function appendPresenterCitationReference(input, options = {}) {
     }
     if (input.value.trim() === rawValue) input.value = "";
     const outputStillCurrent = !options.canOutput || options.canOutput();
-    if (autoOutput && outputStillCurrent && state.selectedServiceId === serviceId) {
-      const shouldOpenOutput = !presenterControllerIsLive(serviceId);
+    const sendNow = autoOutput && !globalThis.MindexPresenterRefresh?.frozen(serviceId)
+      && (!isPresenterOutputWindowOpen() || presenterControllerIsLive(serviceId))
+      && (!state.presenter.outputPendingAt || outputOpening());
+    if (sendNow && outputStillCurrent && state.selectedServiceId === serviceId) {
+      const shouldOpenOutput = !isPresenterOutputWindowOpen() && !outputOpening();
       expectPresenterCitationOutput(feedback, slides[targetIndex]);
       runPresenterAction("jump", serviceId, { index: targetIndex, scroll: false, scrollOutline: false });
-      if (reservedWindow && !reservedWindow.closed) {
+      if (shouldOpenOutput && reservedWindow && !reservedWindow.closed) {
         const url = new URL(presenterOutputUrl());
         url.searchParams.set("fullscreen", "start");
         reservedWindow.location.replace(url.toString());
@@ -536,10 +536,10 @@ async function appendPresenterCitationReference(input, options = {}) {
     const saved = await saveServiceItemPatch(serviceId, index, {
       _itemId: targetElementId, renderAfterSave: false, silent: true,
     });
-    completePresenterCitationSave(feedback, saved, autoOutput, input, rawValue);
+    completePresenterCitationSave(feedback, saved, sendNow, input, rawValue);
     options.onSaveResult?.(saved);
     if (!saved) return { ok: false, message: "말씀 저장을 완료하지 못했습니다. PC의 저장 상태를 확인해 주세요." };
-    if (autoOutput && (!outputStillCurrent || state.selectedServiceId !== serviceId)) return { ok: false, message: "구절은 추가했지만 PC 화면이 바뀌어 송출하지 않았습니다." };
+    if (sendNow && (!outputStillCurrent || state.selectedServiceId !== serviceId)) return { ok: false, message: "구절은 추가했지만 PC 화면이 바뀌어 송출하지 않았습니다." };
     return { ok: true, index: targetIndex };
   } catch (error) {
     cancelPresenterCitationOutput(feedback);
@@ -688,13 +688,4 @@ function selectedPresenterBibleTranslation() {
     || state.bibleTranslations.find((translation) => isKoreanBibleTranslation(translation))
     || state.bibleTranslations[0]
     || null;
-}
-
-function formatLiveScriptureReference(reference, translation = selectedPresenterBibleTranslation()) {
-  const bookName = scriptureBookCopyName(reference.book, translation);
-  if (reference.verse === null) return isKoreanBibleTranslation(translation) ? `${bookName} ${bibleChapterDisplayLabel(reference.book,reference.chapter)}장` : `${bookName} ${bibleChapterDisplayLabel(reference.book,reference.chapter)}`;
-  const verseRange = reference.verseEnd && reference.verseEnd !== reference.verse
-    ? `${reference.verse}-${reference.verseEnd}`
-    : `${reference.verse}`;
-  return `${bookName} ${bibleChapterDisplayLabel(reference.book,reference.chapter)}:${verseRange}`;
 }

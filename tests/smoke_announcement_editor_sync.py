@@ -42,7 +42,7 @@ try:
               const news=host.querySelector('textarea[aria-label="주간 소식"]');
               if(!news?.value.includes('주간 소식 원문') || news.parentElement.querySelector('span')
                 || host.querySelector('header .svc-board-subgroup-head strong')) throw Error('광고 본문 제목 중복');
-              if(field.value || field.placeholder!=='허호범 선생님')throw Error('청소년부 담당 기본값');
+              if(field.value!=='허호범 선생님' || field.placeholder!=='담당' || item.assignee)throw Error('청소년부 담당 기본값');
               field.value='테스트 선생님';
               markServiceInputFeedbackChanged(field);
               if(host.querySelector('[data-service-input-status]').textContent!=='미저장') throw Error('저장 피드백');
@@ -68,6 +68,17 @@ try:
                 ['young-adult','2026-12-06','이슬 총무'],
               ];
               for(const [type,date,expected] of defaults){
+                const serviceForDefault={...service,type_id:type,date};
+                const unassigned={...item,assignee:''};
+                const fieldFor=(editable,svc)=>{
+                  const container=document.createElement('div');
+                  container.innerHTML=renderPresenterServiceTextInputs(editable,0,serviceItemEditorModel(editable,{service:svc}),parseServiceItemMemo(editable.memo));
+                  return container.querySelector('[data-service-item-field="assignee"]');
+                };
+                const input=fieldFor(unassigned,serviceForDefault);
+                if(input?.value!==expected || input.placeholder!=='담당' || unassigned.assignee)throw Error('기본값·placeholder 구분 '+type+' '+date);
+                if(fieldFor({...unassigned,assignee:'직접 입력'},serviceForDefault)?.value!=='직접 입력')throw Error('직접 입력 우선 '+type);
+                if(fieldFor(unassigned,{...serviceForDefault,type_id:'sunday-main'})?.value)throw Error('기본값 없는 예배에 담당을 채움');
                 const preview=MindexBulletin.resolveSource({service:{id:service.id,service_type_id:type,service_date:date},
                   sections:rows.sections,elements:[{...row,person:''}],linkedWorship:true});
                 if(preview.announcer!==expected)throw Error(type+' '+date+' '+preview.announcer);

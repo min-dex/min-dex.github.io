@@ -110,8 +110,10 @@ try:
     window.row={revision:3,...B.storedValue(original)};window.preserved=JSON.stringify(row.content);
     window.editor=B.mount(document.querySelector('#host'),{serviceId:'youth',scope:'swiss-fixture',documents,services:[{id:'youth',label:'청소년부'}],loadSource:async()=>{if(window.rejectSource)throw Error('source unavailable');if(window.holdSource)await new Promise(r=>window.releaseSource=r);return structuredClone(samples.youth.source)},loadDraft:async()=>structuredClone(row),saveDraft:async(id,value,revision)=>{if(id!=='youth'||revision!==row.revision)throw Error('CAS mismatch');saved.push(value);return row={revision:revision+1,...structuredClone(value)};}});
    }''')
-   page.wait_for_function("documents.get('youth')?.dbLoaded&&document.querySelector('[data-bulletin-use-swiss]')")
-   page.locator('[data-bulletin-use-swiss]').click()
+   page.wait_for_function("documents.get('youth')?.dbLoaded&&!document.querySelector('[data-bulletin-print]').disabled")
+   page.locator('[data-bulletin-mode=layout]').click()
+   page.locator('[data-bulletin-setting=design]').select_option('swiss-youth')
+   page.locator('[data-bulletin-mode=content]').click()
    page.wait_for_function("document.querySelectorAll('[data-bulletin-design=swiss-youth]').length===2&&document.querySelector('[data-bulletin-print]').disabled===false")
    assert page.locator('[data-bulletin-field=reflection]').count()==0
    page.locator('[data-bulletin-mode=layout]').click()

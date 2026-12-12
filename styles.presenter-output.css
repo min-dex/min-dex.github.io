@@ -651,6 +651,15 @@
   overflow-wrap: normal;
   font-size: inherit;
 }
+.presenter-announcement-copy > .presenter-announcement-subitem {
+  font-size: .8em;
+}
+.presenter-announcement-copy > :not(.presenter-announcement-subitem) + .presenter-announcement-subitem {
+  margin-block-start: .2em;
+}
+.presenter-announcement-subitem span.presenter-announcement-paren {
+  font-size: inherit;
+}
 .presenter-liturgical-body-heading {
   display: flex;
   width: max-content;
@@ -1806,10 +1815,8 @@ span.presenter-announcement-paren,
   justify-content: center;
   column-gap: 0;
   font-size: 1.65cqw;
+  font-weight: 400;
 }
-.presenter-lyric-song-steps > * { opacity: .55; }
-.presenter-lyric-song-steps i { font-style: normal; }
-.presenter-lyric-song-steps [aria-current="step"] { opacity: 1; font-weight: 750; }
 
 .presenter-output-root > .presenter-song-position-overlay {
   position: absolute; inset: 0; z-index: 5; pointer-events: none;

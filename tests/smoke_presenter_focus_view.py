@@ -40,6 +40,7 @@ try:
         const toggle=document.querySelector('[data-presenter-inline-toggle]');
         const body=document.getElementById(toggle.getAttribute('aria-controls'));
         if(body.hidden)toggle.click();
+        checkOpenEditor(toggle);
         const field=body.querySelector('input,textarea');
         const before=field.value;field.value='접어도 유지되는 입력';
         toggle.click();
@@ -47,9 +48,20 @@ try:
         if(presenterInlineInputViews.get(presenterInlineInputKey(toggle.dataset.serviceId,toggle.dataset.presenterInlineToggle))!==false)throw Error('rerender lost collapse state');
         toggle.click();
         if(body.hidden || body.querySelector('input,textarea')!==field || field.value!=='접어도 유지되는 입력')throw Error('disclosure lost draft');
+        checkOpenEditor(toggle);
         if(writes.length)throw Error('view-only disclosure wrote server preference');
         field.value=before;
       } finally {window.MINDEX_SERVER_STORAGE=original;}
+      function checkOpenEditor(toggle){
+        if(!toggle.querySelector('svg[data-lucide="pencil"]'))throw Error('outline edit icon missing');
+        toggle.style.transition='none';
+        const open=getComputedStyle(toggle).color;
+        toggle.setAttribute('aria-expanded','false');
+        const closed=getComputedStyle(toggle).color;
+        toggle.setAttribute('aria-expanded','true');
+        toggle.style.removeProperty('transition');
+        if(open===closed)throw Error('no visual distinction for the open editor');
+      }
     }""")
     page.evaluate('renderGlobalPlaybackControls()')
     page.wait_for_selector('#remotePanelBtn',state='attached')

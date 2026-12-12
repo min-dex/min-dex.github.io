@@ -399,7 +399,7 @@ function canonicalServiceFormToken(value = "") {
   if (instrumental) return "Int" + instrumental[2].toUpperCase();
   if (/^(?:t|title)$/i.test(raw)) return "T";
   if (/^(?:l|lyrics)$/i.test(raw)) return "L";
-  if (/^vl$/i.test(raw)) return "VL";
+  if (/^(vl|lv)$/i.test(raw)) return "VL";
   if (/^tags$/i.test(raw)) return "Tags";
   const ending = raw.match(/^(coda|ending)\s*(\d*)\s*([a-z]?)$/i);
   if (ending) return "Coda" + ending[2] + ending[3].toUpperCase();

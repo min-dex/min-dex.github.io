@@ -29,6 +29,7 @@ try:
     };
    }''')
    page.wait_for_function("docs.get('bulletin-fixture')?.dbLoaded && !document.querySelector('[data-bulletin-reload]').disabled")
+   page.locator('.bulletin-source-actions summary').click()
    page.evaluate("()=>{const d=docs.get('bulletin-fixture');d.fields.news='Unsaved';d.dirty=true;window.failRecovery=true}")
    reads=page.evaluate('draftReads');page.locator('[data-bulletin-reload]').click()
    page.wait_for_function("document.querySelector('.bulletin-status').textContent.includes('Recovery unavailable')")
@@ -136,6 +137,7 @@ try:
    page.wait_for_function("readDocs.get('read-only')?.dbLoaded&&document.querySelector('[data-bulletin-reload]')?.disabled===false")
    assert page.evaluate("readWrites.length===2&&readQueues.length===0&&readPublications.length===0&&!readDocs.get('read-only').dirty&&JSON.parse(readCache.get(readKey+':recovery')).fields.news==='Different preserved draft'")
    assert page.locator('[data-bulletin-field=news]').input_value()=='Remote saved weekly'
+   page.locator('.bulletin-source-actions summary').click()
    page.locator('[data-bulletin-local]').click()
    assert 'Different preserved draft' in page.get_by_label('복구할 내용',exact=True).input_value()
    page.get_by_role('button',name='닫기',exact=True).click()

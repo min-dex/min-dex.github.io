@@ -57,9 +57,9 @@ def main():
                       state.presenter.outputWindow.closed=false;renderGlobalPlaybackControls();
                       check(!host.querySelector('[data-service-music-volume]').disabled,'restart did not unlock slider');
                       inline.remove();
-                      renderLiveServiceReturnControl();check(!host.querySelector('[data-global-playback-action="output-stop"]'),'output controls leaked into music panel');
-                      confirmSaveBeforeLeaving=async()=>false;
-                      await returnToLiveService();check(state.module==='home'&&state.selectedServiceId==='other','return bypassed dirty guard');
+                      renderGlobalPlaybackControls();
+                      check(!document.getElementById('returnLiveServiceBtn')&&!host.querySelector('[data-global-playback-action="output-stop"]'),
+                        'retired output controls leaked into the shell or media panel');
                       await runPresenterAction('stop','owner');check(!isPresenterOutputWindowOpen()&&!audio.paused,'output stop affected music');
                       await click('stop');check(audio.paused&&audio.currentTime===0&&host.textContent.includes('음악 정지'),'global stop');
                       await click('toggle');check(!audio.paused,'restart missing');

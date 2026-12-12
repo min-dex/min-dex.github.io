@@ -1060,7 +1060,7 @@ Small visual polish that does not alter behavior does not need an entry.
 
 ## Song Form Input Normalization
 - 송폼 입력·저장 시 알려진 영문 토큰을 `V`, `PC`, `C`, `B`, `Int`, `Tag`, `Tags`, `Coda`, `VL`로 정규화하고 구분자 앞뒤 공백을 제거한다. 예: `v1a - pc - c - 간주` → `V1A-PC-C-Int`.
-- 절 번호·부분 구분·반복 순서·빈 입력은 유지한다. 한글 표기도 `1절 → V1`, `후렴 → C`, `마지막 절 → VL`, `간주 → Int`로 통일한다. 알 수 없는 토큰은 임의로 바꾸거나 삭제하지 않는다.
+- 절 번호·부분 구분·반복 순서·빈 입력은 유지한다. `LV`도 마지막 절로 인식해 `VL`로 저장한다. 한글 표기는 `1절 → V1`, `후렴 → C`, `마지막 절 → VL`, `간주 → Int`로 통일한다. 알 수 없는 토큰은 임의로 바꾸거나 삭제하지 않는다.
 
 ## Calendar Assignees at Service Creation
 - 자동·수동 예배 생성 시 교회력을 먼저 읽고 담당을 실제 `mindex_worship_elements.person`에 저장한다. 어린이부·청소년부·청년부 대표기도 및 어린이부·청소년부 봉헌기도에 동일한 규칙을 적용한다.
@@ -5970,6 +5970,12 @@ to15 seconds; late results never adopt. Existing image decode gates keep the old
 frame until replacement assets are ready. A physical browser reload remains a
 separate lifecycle and may recreate controller-owned media.
 
+Releasing a freeze updates the output session in place. The mounted frame stays
+when the same slide merely moves to another index after a citation is inserted.
+Resume automatic navigation without seeking the already playing video again.
+Video metadata received after the freeze cannot seek or trigger catch-up for
+the held frame.
+
 Freeze and refresh controls occupy their own two-button row. The existing four
 window/safety icons retain their single row in both presenter views.
 
@@ -6116,6 +6122,8 @@ SHA-256: `60496e152d48de5dcf269c0f9ab0fdd857381978d83eb5cdabc7a3c835415f05`.
 ### 1.2.1 하단 송폼 표기
 
 전체 화면 찬양 하단은 현재 구간만 Verse 1, Chorus, Bridge처럼 풀어 쓴다.
+하단 표기는 일반 굵기이며, `VL`은 선택된 원본 절 번호를 사용해 `Verse 4`처럼 표시한다.
+원본 절 번호가 없는 경우에는 `Verse`로 표시한다.
 입력 약어, 저장 송폼 순서·타이밍, 음원 동기화 중 송폼 숨김 및 크로마키 규칙은 유지한다.
 
 ## 2026-12-05 예배의 부름 담당 입력
@@ -6126,6 +6134,7 @@ SHA-256: `60496e152d48de5dcf269c0f9ab0fdd857381978d83eb5cdabc7a3c835415f05`.
 부서 예배의 본문형 광고 담당자는 컨트롤러에서 다른 엘리멘트와 같은 인라인 담당자 입력칸에 입력한다. 보드의 광고 머리글은 엘리멘트 이름만 표시하며 주간 소식은 별도 제목 없이 본문 입력칸에 표시한다. 기존 엘리멘트 저장 경로로 `person`을 저장하며, 연결된 주보의 광고 순서에도 이 값이 반영된다. 광고 본문과 예배 인도자 기본값은 각각 기존 경로를 사용한다.
 
 광고 담당자가 비어 있으면 어린이부는 인도자, 청소년부는 허호범 선생님, 청년부는 예배일 기준 2026-12-05까지 박지훈 서기, 2026-12-06부터 이슬 총무를 사용한다. 직접 입력한 담당자와 발행 원본 담당자 설정이 우선한다.
+예배 입력칸은 적용된 담당자를 편집 가능한 값으로 표시한다. 빈 입력칸에는 담당 입력 안내만 표시하고, 화면을 열었다는 이유로 기존 서버 기록을 저장하지 않는다.
 
 ## 2026-12-06 표시 공간 기준 광고 페이지
 

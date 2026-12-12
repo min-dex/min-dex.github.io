@@ -687,7 +687,6 @@ function renderPresenterControlState(serviceId = state.selectedServiceId, naviga
 
 function renderPresenterControlStateUnscoped(serviceId, navigation) {
   updateServiceMusicTransportControls();
-  renderLiveServiceReturnControl();
   if (state.module === "presenter" && state.selectedServiceId === serviceId) {
     const root = document.getElementById("servicePresenterControls");
     const sideRoot = refs.rightSidebar?.querySelector("[data-presenter-right-sidebar]");
@@ -713,9 +712,6 @@ function renderPresenterControlStateUnscoped(serviceId, navigation) {
         updateSaveState();
         return;
       }
-      // Connection controls are lightweight and must reflect start/stop
-      // immediately even while a hovered thumbnail delays the board swap.
-      if (sideRoot) patchPresenterControlsTop(sideRoot, service, slides, active, index);
       const sameService = root.dataset.serviceId === serviceId;
       const interactionAt = Number(root.dataset.presenterInteractionAt) || 0;
       const interactionDelay = 150 - (Date.now() - interactionAt);
@@ -723,6 +719,9 @@ function renderPresenterControlStateUnscoped(serviceId, navigation) {
       const patchQueuedAt = Number(root.dataset.presenterBoardPatchQueuedAt) || Date.now();
       const hoverDelay = hoveredThumbnail && Date.now() - patchQueuedAt < 600;
       if (sameService && (interactionDelay > 0 || hoverDelay)) {
+        // Reflect connection changes immediately while the board swap waits.
+        if (sideRoot) patchPresenterControlsTop(sideRoot, service, slides, active, index);
+        else setRightSidebarContent(renderPresenterRightSidebar(service, slides, active, index));
         root.dataset.presenterBoardPatchQueuedAt = String(patchQueuedAt);
         if (root.dataset.presenterBoardPatchPending !== "true") {
           root.dataset.presenterBoardPatchPending = "true";
@@ -2183,30 +2182,6 @@ function presenterOptionalCitationLiveControlSlide(item = {}, section = {}, inde
     text: "",
     liveScriptureControl: true,
     citationQuickInsert: true,
-    skipTrailingBlank: true,
-    sort: index,
-  };
-}
-
-function presenterReferenceMediaPendingSlide(item = {}, section = {}, index = 0) {
-  // Keep a newly added reference screen reachable in the controller before its
-  // first file is attached. It remains hidden from the live output until then.
-  const label = String(item.label || "참고 화면").trim() || "참고 화면";
-  return {
-    id: `${item.id || index}:reference-media-pending`,
-    ...section,
-    elementId: item.id || section.elementId || "",
-    elementLabel: label,
-    elementTitle: label,
-    elementType: PRESENTER_ELEMENT_TYPES.BLANK,
-    layout: PRESENTER_SLIDE_LAYOUTS.BLANK,
-    type: "blank",
-    label,
-    title: label,
-    marker: "",
-    text: "",
-    referenceMediaPending: true,
-    hiddenInPresentation: true,
     skipTrailingBlank: true,
     sort: index,
   };

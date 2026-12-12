@@ -14,11 +14,14 @@ try:
    page.goto(url);page.wait_for_function("typeof state!=='undefined' && window.MindexBulletin && typeof loadServiceBulletinSource==='function'")
    result=page.evaluate(Path(__file__).with_suffix('.js').read_text())
    try:
-    page.wait_for_function("document.querySelector('[data-bulletin-linked=news]') && document.querySelector('[data-bulletin-print]')?.disabled===false")
+    page.wait_for_function("document.querySelector('[data-bulletin-edit-worship=announcements]') && document.querySelector('[data-bulletin-print]')?.disabled===false")
    except Exception as error:
     raise AssertionError(page.locator('.bulletin-status').text_content()) from error
    assert page.locator('[data-bulletin-field=news]').count()==0
-   assert page.locator('[data-bulletin-linked=sermonReference] strong').text_content()=='요한복음 1:9',page.locator('[data-bulletin-linked=sermonReference]').inner_text()
+   assert page.locator('[data-bulletin-linked=scripture] strong').text_content()=='요한복음 1:9'
+   for key in ('announcements','sermon','scripture'):
+    page.locator(f'[data-bulletin-edit-worship={key}]').click()
+   assert page.evaluate('editNavigation.length===3 && editNavigation.every(([id,item,key])=>id===linkSource.id&&item===linkSource.editTargets[key])')
    field=page.locator('[data-bulletin-field=outline]');field.fill('1. 작성 중 대지');field.focus()
    field.evaluate('(el)=>el.setSelectionRange(4,4)')
    page.evaluate("window.linkSource.news='① 변경된 소식';window.linkSource.sermon='자동 갱신 설교';window.dispatchEvent(new Event('focus'))")
@@ -33,6 +36,7 @@ try:
    schedule.fill('29일 세 부서 공통 일정')
    page.get_by_role('button',name='공통 일정 저장',exact=True).click()
    page.wait_for_function("window.monthlySchedule.revision===2 && document.querySelector('.bulletin-canvas').textContent.includes('세 부서 공통 일정')")
+   assert page.evaluate("linkDocuments.get('same-month').source.monthlySchedule.revision===2 && linkDocuments.get('other-month').source.monthlySchedule.events==='12월 원본'")
    assert field.input_value()=='1. 작성 중 대지'
    schedule.fill('충돌 뒤에도 남는 초안')
    page.evaluate("window.monthlySchedule = {month:'2026-11',events:'29일 다른 기기 수정',revision:3}")

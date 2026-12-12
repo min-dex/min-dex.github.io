@@ -20,6 +20,32 @@ try:
     state.songs=[native];
     const nativeItem={id:'native',service_id:service.id,song_id:native.id,label:'찬양 1',raw_title:native.title,memo:serializeServiceItemMemo({elementType:'praise',inputMode:'lyrics_db'})};
     const nativeBefore=JSON.stringify({native,nativeItem});
+    const modeRow=(inputMode)=>{
+      const host=document.createElement('div');
+      const item={...nativeItem,memo:serializeServiceItemMemo({elementType:'praise',inputMode})};
+      host.innerHTML=renderServiceEditorTitleControl(item,0,{service},serviceItemEditorModel(item,{service}));
+      return host.firstElementChild;
+    };
+    const mounted=modeRow('lyrics_db');
+    const mode=mounted.querySelector('[data-service-item-field="praise_input_mode"]');
+    mode.value='children_audio';
+    mode.value='lyrics_db';
+    patchPresenterControlTree(mounted,modeRow('children_audio'));
+    check(mode.value==='children_audio' && mounted.textContent.includes('음원 세트에 저장된 송폼'),
+      'mounted DB mode shows lyrics next to the audio-set form');
+    patchPresenterControlTree(mounted,modeRow('lyrics_db'));
+    check(mode.value==='lyrics_db' && mounted.querySelector('.svc-form-hint')
+      && !mounted.textContent.includes('음원 세트에 저장된 송폼'),'lyrics mode did not restore editable form');
+    const board=document.createElement('div');
+    board.id='servicePresenterControls';board.dataset.serviceId=service.id;board.dataset.boardKey='same-slides';
+    document.body.append(board);
+    state.serviceItems[service.id]=[structuredClone(nativeItem)];
+    const refresh=refreshPresenterForService;
+    refreshPresenterForService=()=>{};
+    updateServiceItemField({value:'children_audio',dataset:{serviceId:service.id,serviceItemIndex:'0',serviceItemField:'praise_input_mode'}});
+    check(!board.dataset.boardKey,'mode change with identical slides left the input row cached');
+    state.serviceItems[service.id]=[];
+    refreshPresenterForService=refresh;board.remove();
     check(serviceItemLinkedVersion(nativeItem)===native.versions[0],'native content resolves without legacy version id');
     check(input(nativeItem).placeholder==='T-V-C','native inferred form must include lyrics, not only T');
     const picker=document.createElement('div');picker.innerHTML=renderServiceSongVersionPicker(nativeItem,0,serviceItemEditorModel(nativeItem,{service}));
@@ -29,6 +55,20 @@ try:
     check(input(authored).value==='C-V1-C','authored native form remains authoritative');
     const repeated=buildPresenterSlidesForServiceItem({...authored,memo:serializeServiceItemMemo({elementType:'praise',inputMode:'lyrics_db',formPreset:{forms:['C','V1','C','C'],strength:'manual'}})},service,0).filter(s=>s.type==='lyrics');
     check(repeated.length===4,'repeated lyric sequence');
+    native.versions[0].forms.push({id:'verse-4',part_type:'Verse',part_number:4,lyrics:'넷째 절 첫 장\\n\\n넷째 절 둘째 장'});
+    const last={...authored,id:'last-verse',memo:serializeServiceItemMemo({elementType:'praise',inputMode:'lyrics_db',formHint:'LV'})};
+    check(input(last).value==='VL','LV normalizes to VL in the editor');
+    const lastSlides=buildPresenterSlidesForServiceItem(last,service,0,{allowHydration:false}).filter(s=>s.type==='lyrics');
+    check(lastSlides.length===2,'VL resolves only to the last verse');
+    const lastFrame=document.createElement('div');document.body.append(lastFrame);
+    for(const slide of lastSlides){
+      lastFrame.innerHTML=renderPresenterSlideFrame(slide,{noChromakey:true});
+      const label=lastFrame.querySelector('.presenter-lyric-song-steps [aria-current="step"]');
+      check(label?.textContent==='Verse 4' && getComputedStyle(label).fontWeight==='400','VL number and regular weight');
+      check(!renderPresenterSlideFrame(slide,{noChromakey:false}).includes('presenter-lyric-song-steps'),'VL stays hidden on chromakey');
+    }
+    lastFrame.remove();
+    native.versions[0].forms.pop();
     repeated.forEach((s,i)=>{
       const host=document.createElement('div');host.innerHTML=renderPresenterSlideFrame(s,{noChromakey:true});
       check(host.querySelector('.presenter-lyric-song-name')?.textContent==='♬ '+native.title,'lyric heading');

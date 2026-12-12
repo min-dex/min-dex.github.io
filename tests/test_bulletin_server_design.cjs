@@ -80,11 +80,16 @@ console.log('PASS frame vertical alignment enum, issue/template roundtrip and un
  assert.equal(B.followTemplate(old,{...next,revision:3}),true);
  assert.equal(JSON.stringify(old.fields),before);
  const other={...B.normalizeSnapshot({settings:{design:'simple'}}),revision:2,source};
- const preserved=JSON.stringify(other);
+ const preserved=JSON.stringify([other.settings,other.frames,other.fields,other.months]);
+ assert.equal(B.followTemplate(other,next),true);
+ assert.equal(JSON.stringify([other.settings,other.frames,other.fields,other.months]),preserved);
+ assert.equal(JSON.stringify(other.inherited.common),JSON.stringify(next.common));
  assert.equal(B.followTemplate(other,next),false);
- assert.equal(JSON.stringify(other),preserved);
+ assert.equal(B.followTemplate(other,{...next,revision:4,common:{...next.common,welcome:''}}),true);
+ assert.equal(B.fieldValue(other,'welcome'),'','explicit shared blank must not fall back to generated text');
+ assert.equal(B.followTemplate(other,next),false,'older template receipt must not replace a shared edit');
 }
-console.log('PASS live template metadata, same-design historical layout propagation, typed text preservation, other-design isolation and persistence');
+console.log('PASS shared department copy, same-design layout propagation and stored issue preservation');
 
 assert.equal(B.normalizeSnapshot({settings:{design:'youth-tov',appearance:{labels:{tovOutlineTitle:'말씀 이해'}}}}).settings.appearance.labels.tovOutlineTitle,'설교 요점');
 assert.equal(B.normalizeSnapshot({settings:{design:'youth-tov',appearance:{labels:{tovOutlineTitle:'직접 쓴 제목'}}}}).settings.appearance.labels.tovOutlineTitle,'직접 쓴 제목');

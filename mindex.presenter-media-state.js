@@ -46,7 +46,7 @@ function readPresenterStoredPayload() {
 
 function publishPresenterPayload(payload, options = {}) {
   if (globalThis.MindexPresenterLifetime && !MindexPresenterLifetime.owns(payload.outputSessionId)) return;
-  const { index, slideAnchor, pptxProgress, safetyBlank, safetyBlankMode, liveScripture, livePraise, updatedAt,
+  const { index, slideAnchor, pptxProgress, safetyBlank, safetyBlankMode, liveScripture, livePraise, outputFrozen, updatedAt,
     snapshotId: previousSnapshotId, messageId: previousMessageId, transportIssuedAt: previousTransportIssuedAt,
     ...content } = payload;
   const contentKey = JSON.stringify(content);
@@ -57,7 +57,7 @@ function publishPresenterPayload(payload, options = {}) {
     && presenterTransportSnapshot?.contentKey === contentKey;
   if (compact) {
     const navigation = { snapshotId: presenterTransportSnapshot.id, messageId, transportIssuedAt,
-      index, slideAnchor, pptxProgress, safetyBlank, safetyBlankMode, liveScripture, livePraise, updatedAt };
+      index, slideAnchor, pptxProgress, safetyBlank, safetyBlankMode, liveScripture, livePraise, outputFrozen, updatedAt };
     presenterTransportLatest = { payload: { ...payload, ...navigation }, sentAt: Date.now(), retriedAt: 0 };
     safeStorageSet("local", PRESENTER_NAVIGATION_STORAGE_KEY, JSON.stringify(navigation));
     try { state.presenter.outputWindow?.postMessage({type:"presenter-navigation",payload:navigation},window.location.origin); } catch {}

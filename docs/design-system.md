@@ -48,9 +48,9 @@ shell, navigation, buttons, labels, and shared UI copy.
   should stay visually quiet.
 - Danger buttons must remain visually distinct from primary actions.
 - Worship outline edit and section-order controls share the dense `30px` target,
-  neutral field surface, visible `1px` stroke, stronger neutral hover and the
-  standard `2px` accent keyboard focus. Disabled boundary arrows become quiet
-  without removing their reserved space, so section labels do not shift.
+  unpadded borderless faces, neutral hover and the standard `2px` accent
+  keyboard focus. An open editor gives its pencil the accent color. Disabled
+  boundary arrows retain their space so section labels do not shift.
 - On the worship slide board, save, move, and delete share one right-aligned
   item group. The section's add action and the sidebar editor's save action use the same 30px square target and
   16px icon. Named tools such as citation translations and file selection use
@@ -339,6 +339,7 @@ before hover or keyboard focus.
 ## 셸 로고, 탭바와 미리보기
 
 시작 화면, 홈 버튼, 원격 화면은 같은 Dawn 그라데이션과 십자가 모양을 사용한다.
+홈 버튼과 이웃 메뉴는 같은 버튼 크기, 포커스 링, 현재 메뉴 밑줄을 사용한다.
 웹과 macOS·Windows 설치 아이콘도 Dawn 계열을 사용한다. 날짜에 따라 앱 로고를
 바꾸거나 컨트롤러 배경에 눈 효과를 그리지 않는다.
 

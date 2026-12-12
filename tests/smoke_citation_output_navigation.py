@@ -158,6 +158,18 @@ def main():
               input.value='마 5:45';
               const remote=await appendPresenterCitationReference(input,{autoOutput:true,canOutput:()=>true});
               assert(remote.ok&&actions.length===1&&!presenterCitationAutoOutput,'remote send did not use shared jump or changed PC preference');
+              actions=[];live=false;input.value='마 5:45';
+              state.presenter.outputPendingAt=Date.now();state.presenter.outputAttemptServiceId=serviceId;
+              const openingCount=opens, reservationCount=reservations;
+              const pendingOutput=await appendPresenterCitationReference(input,{autoOutput:true});
+              assert(pendingOutput.ok&&actions.length===1&&opens===openingCount&&reservations===reservationCount,
+                'citation opened a second output during startup');
+              state.presenter.outputPendingAt=0;live=true;actions=[];input.value='마 5:45';
+              const originalFrozen=MindexPresenterRefresh.frozen;
+              MindexPresenterRefresh.frozen=()=>true;
+              const held=await appendPresenterCitationReference(input,{autoOutput:true});
+              MindexPresenterRefresh.frozen=originalFrozen;
+              assert(held.ok&&!actions.length&&status.textContent==='추가됨','citation changed frozen output or waited for a frame');
               actions=[];
               const checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.dataset.presenterCitationAutoOutput='';
               document.body.append(checkbox);checkbox.addEventListener('change',handleDetailChange);

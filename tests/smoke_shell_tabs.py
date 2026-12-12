@@ -26,6 +26,23 @@ def main():
                   if(!standardMark(document.querySelector('.topbar-brand-icon'))
                     || !standardMark(document.querySelector('.mindex-boot-cross'))
                     || !document.querySelector('link[rel="icon"]').href.endsWith('/favicon-dawn.png'))throw Error('Dawn mark mismatch');
+                  const box=selector=>{
+                    const {width,height}=document.querySelector(selector).getBoundingClientRect();
+                    return `${width}x${height}`;
+                  };
+                  if(box('.topbar-brand')!==box('.module-switcher-tab')
+                    || box('.topbar-brand-icon')!==box('.module-switcher-tab svg'))throw Error('Home slot or icon differs from its peers');
+                  const home=document.querySelector('.topbar-brand');
+                  const neighbor=document.querySelector('.module-switcher-tab');
+                  const current=home.getAttribute('aria-current'), active=neighbor.classList.contains('active');
+                  home.setAttribute('aria-current','page');
+                  neighbor.classList.add('active');
+                  const indicator=el=>getComputedStyle(el,'::after');
+                  if(indicator(home).content==='none' || indicator(home).height!==indicator(neighbor).height
+                    || indicator(home).backgroundColor!==indicator(neighbor).backgroundColor
+                    || getComputedStyle(home).cursor!==getComputedStyle(neighbor).cursor)throw Error('Home active and pointer treatment differs');
+                  if(current===null) home.removeAttribute('aria-current');else home.setAttribute('aria-current',current);
+                  neighbor.classList.toggle('active',active);
                   const body=document.body, priorModule=body.dataset.module, priorTheme=body.dataset.theme;
                   const track=document.querySelector('.primary-switcher'), pane=document.querySelector('.detail-pane');
                   const luminance=color=>{
@@ -150,6 +167,50 @@ def main():
                 page.evaluate('readPageTabsState();renderPageTabs()')
                 page.wait_for_function('typeof state !== "undefined" && state.pageTabs.length === 5 && state.pageTabIndex === 1')
                 page.locator('.page-tab.active').wait_for(state='visible')
+                page.evaluate('''async () => {
+                  const tabs = state.pageTabs.map(tab => tab.id);
+                  const dirtyTarget = tabs[0];
+                  const otherTarget = tabs[2];
+                  const session = window.MINDEX_PAGE_TAB_SESSION;
+                  const originalIsDirty = session.isDirty;
+                  const originalRestore = session.restore;
+                  const originalApply = applyBrowserHistorySnapshot;
+                  const originalConfirm = confirmSaveBeforeLeaving;
+                  const restored = [];
+                  let release, began;
+                  const suspended = new Promise(resolve => { release = resolve; });
+                  const started = new Promise(resolve => { began = resolve; });
+                  session.isDirty = id => id === dirtyTarget;
+                  session.restore = tab => { restored.push(tab.id); };
+                  state.pageTabs[0].snapshot = { module: 'praise' };
+                  applyBrowserHistorySnapshot = async snapshot => {
+                    if (snapshot.module === 'praise') { began(); await suspended; }
+                  };
+                  try {
+                    const closing = closePageTab(0);
+                    await started;
+                    await activatePageTab(2);
+                    release();
+                    await closing;
+                    if (state.pageTabs[state.pageTabIndex]?.id !== otherTarget
+                        || state.pageTabs.map(tab => tab.id).join() !== tabs.join()) {
+                      throw Error('Interrupted dirty-tab close removed a different tab');
+                    }
+                    if (restored.join() !== otherTarget) throw Error('Old tab applied its draft after the switch');
+                    confirmSaveBeforeLeaving = async () => false;
+                    await closePageTab(0);
+                    if (!state.pageTabs.some(tab => tab.id === dirtyTarget)) throw Error('Cancel lost the dirty tab');
+                    confirmSaveBeforeLeaving = async () => true;
+                    await closePageTab(0);
+                    if (state.pageTabs.map(tab => tab.id).join() !== tabs.slice(1).join()) throw Error('Confirmed close removed the wrong tab');
+                  } finally {
+                    release();
+                    session.isDirty = originalIsDirty;
+                    session.restore = originalRestore;
+                    applyBrowserHistorySnapshot = originalApply;
+                    confirmSaveBeforeLeaving = originalConfirm;
+                  }
+                }''')
                 print('PASS desktop tabs at 320/390/560, desktop resize, switch/close/add/reload', engine)
                 browser.close()
     finally:

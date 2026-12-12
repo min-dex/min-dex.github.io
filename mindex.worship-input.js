@@ -571,6 +571,11 @@ function updateServiceItemField(field, options = {}) {
   state.dirty.service = true;
   markServiceElementDirty(serviceId, item);
   if (connectedPraiseApplied) markServiceStructureDirty(serviceId);
+  if (key === "praise_input_mode") {
+    const board = document.getElementById("servicePresenterControls");
+    // The input type can change without changing any slide.
+    if (board?.dataset.serviceId === serviceId) delete board.dataset.boardKey;
+  }
   const presenterRefreshOptions = {
     publish: !options.livePreview,
     renderControls: !options.livePreview,

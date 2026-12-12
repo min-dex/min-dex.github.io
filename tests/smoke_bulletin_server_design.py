@@ -26,7 +26,7 @@ try:
     window.editor=B.mount(document.getElementById('host'),options);
    }''')
    page.wait_for_function("document.querySelector('[data-bulletin-template-edit]')?.disabled===false&&docs.get('old')?.dbLoaded")
-   page.evaluate("window.before=JSON.stringify(MindexBulletin.storedValue(docs.get('old')).content)")
+   page.evaluate("window.before=JSON.stringify(rows.old.content)")
    page.locator('[data-bulletin-template-edit]').click();page.wait_for_function("document.querySelector('[data-bulletin-design-color=cover]')?.disabled===false")
    assert '어린이부 공통 양식' in page.locator('#host').inner_text()
    page.get_by_text('색상',exact=True).click()
@@ -51,9 +51,12 @@ try:
    page.locator('[data-bulletin-undo]').click();page.wait_for_function("document.querySelector('[data-bulletin-print]')?.disabled===false")
    page.locator('[data-bulletin-design-image=logo]').set_input_files({'name':'logo.png','mimeType':'image/png','buffer':Path('assets/bulletin/children-mark-2026-11.png').read_bytes()})
    page.wait_for_function("document.querySelector('[data-bulletin-print]')?.disabled===false")
+   page.locator('[data-bulletin-mode=content]').click()
+   page.locator('[data-bulletin-field=motto]').fill('함께 자라는 공동체')
+   page.locator('[data-bulletin-mode=layout]').click()
    page.locator('[data-bulletin-save]').click();page.wait_for_function('template?.revision===1')
    assert page.evaluate("template.layout.appearance.assets.logo.startsWith('data:image/png;base64,')&&template.template_key==='children-forest'&&template.layout.appearance.palette.cover==='#dceafb'&&template.layout.appearance.labels.newsTitle==='우리의 소식'&&template.layout.appearance.visible.readingHelp===true&&template.layout.frames.find(f=>f.id==='newsTitle').size===20&&template.layout.frames.find(f=>f.id==='newsTitle').family==='MindexChildrenTheme'")
-   assert page.evaluate("!Object.hasOwn(template.common,'news')&&!Object.hasOwn(template.common,'memoryVerse')&&!Object.hasOwn(template.common,'coverTitle')&&sent.length===0&&JSON.stringify(MindexBulletin.storedValue(docs.get('old')).content)===before")
+   assert page.evaluate("!Object.hasOwn(template.common,'news')&&!Object.hasOwn(template.common,'memoryVerse')&&!Object.hasOwn(template.common,'coverTitle')&&sent.length===0&&JSON.stringify(rows.old.content)===before&&docs.get('old').settings.templateRevision===1")
    proof=Path('output/bulletin-server-design-20261102');proof.mkdir(parents=True,exist_ok=True)
    for index,name in [(0,'outside'),(1,'inside')]:page.locator('.bulletin-canvas svg').nth(index).screenshot(path=str(proof/(engine+'-'+name+'.png')))
    page.evaluate('''()=>{window.printCalls=0;
@@ -63,6 +66,9 @@ try:
    assert page.evaluate("(()=>{const d=window.printSheet||document.querySelector('iframe').contentDocument.body;return d.querySelectorAll('svg').length===2&&d.textContent.includes('우리의 소식')&&d.textContent.includes('함께 읽어요')&&d.querySelector('image').getAttribute('href').startsWith('data:image/png;base64,')})()")
    page.locator('[data-bulletin-template-exit]').click();page.wait_for_function("document.querySelector('[data-bulletin-field=news]')?.disabled===false")
    assert page.locator('[data-bulletin-field=news]').input_value()=='직접 작성한 소식'
+   assert page.locator('[data-bulletin-field=motto]').count()==0
+   assert page.locator('[data-bulletin-mode=layout]').is_hidden()
+   assert page.evaluate("MindexBulletin.fieldValue(docs.get('old'),'motto')==='함께 자라는 공동체'")
    # A clean editor follows the new presentation, without writing the saved issue.
    page.wait_for_function("docs.get('old').settings.appearance?.palette.cover==='#dceafb'")
    assert page.evaluate("sent.length===0&&docs.get('old').fields.news==='직접 작성한 소식'")
@@ -75,6 +81,7 @@ try:
    page.locator('[data-bulletin-service]').select_option('future');page.wait_for_function("docs.get('future')?.settings.appearance?.palette.cover==='#dceafb'")
    assert page.locator('[data-bulletin-field=news]').input_value()!='직접 작성한 소식'
    assert page.evaluate("docs.get('future').settings.templateKey==='children-forest'&&docs.get('future').settings.templateRevision===1")
+   assert page.evaluate("MindexBulletin.fieldValue(docs.get('future'),'motto')==='함께 자라는 공동체'")
    page.locator('[data-bulletin-save]').click();page.wait_for_function('sent.length===1')
    # Conflicts retain edits in the separate template draft and keep the issue untouched.
    page.locator('[data-bulletin-template-edit]').click();page.wait_for_function("document.querySelector('[data-bulletin-design-color=cover]')?.disabled===false")

@@ -50,7 +50,7 @@ def main():
                         sections:rows.sections.map(({id,service_id,created_at,updated_at,...patch})=>({id,patch})),
                         elements:rows.elements.map(({id,section_id,created_at,updated_at,...patch})=>({id,sectionId:section_id,patch})),
                         document:buildServiceDocumentSnapshot(service,state.serviceItems[sid])};
-                      let db={revision:'1',service:{id:sid,service_type_id:'fixture',service_date:service.date,title:'Fixture',source_ref:{mindexServiceDocument:initial.document}},
+                      let db={revision:'1',service:{id:sid,service_type_id:'fixture',service_date:service.date,title:'Fixture',worship_leader:'서버에서 지정한 인도자',source_ref:{mindexServiceDocument:initial.document}},
                         ...structuredClone(rows),slides:[]};
                       service._worshipSourceRef=structuredClone(db.service.source_ref);
                       const writes=[];let failure=false,duringSave=null;
@@ -87,8 +87,21 @@ def main():
                       try {await saveWorshipServiceInstance(service);throw Error('failure accepted')}catch(e){check(e.message==='INJECTED_FAILURE',e.message)}
                       check(before===JSON.stringify({sections:state.worshipSections,elements:state.worshipElements,source:service._worshipSourceRef}),'failed save changed baseline');
                       check(!client.pending(sid),'rolled-back request still pending');failure=false;
+                      const originalCapture=captureWorshipRecoverySnapshot, beforeRecoveryWrites=writes.length;
+                      captureWorshipRecoverySnapshot=async ()=>{
+                        state.serviceItems[sid].find(x=>x.id===second.id).raw_title='Typed during recovery';
+                      };
+                      let interrupted=false;
+                      try {await saveWorshipServiceInstance(service);}
+                      catch(error){interrupted=error.message.includes('다시 저장');}
+                      finally {captureWorshipRecoverySnapshot=originalCapture;}
+                      check(interrupted&&writes.length===beforeRecoveryWrites,'recovery delay wrote a newer draft');
+                      const pendingDraft=state.serviceItems[sid].find(x=>x.id===second.id);
+                      check(pendingDraft.raw_title==='Typed during recovery','recovery delay lost a newer draft');
+                      pendingDraft.raw_title='Sibling UNSAVED';
                       duringSave=()=>{state.serviceItems[sid].find(x=>x.id===second.id).raw_title='Newer local edit'};
                       const full=await saveWorshipServiceInstance(service);
+                      check(db.service.worship_leader==='서버에서 지정한 인도자','save cleared the server-managed worship leader');
                       check(!full.unchanged,'newer draft marked clean');
                       check(JSON.stringify(writes[1].document).includes('Sibling UNSAVED'),'full save omitted captured draft');
                       check(!JSON.stringify(writes[1].document).includes('Newer local edit'),'inflight edit leaked');

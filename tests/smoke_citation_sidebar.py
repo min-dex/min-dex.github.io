@@ -1,5 +1,8 @@
 """Offline live-scripture sidebar placement, focus, draft and scroll regression."""
+import os
 from pathlib import Path
+
+os.environ['MINDEX_SMOKE_OFFLINE'] = '1'
 from smoke_app import launch_chromium, start_local_app_server, sync_playwright
 
 server, url = start_local_app_server()

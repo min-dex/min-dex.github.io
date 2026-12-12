@@ -56,12 +56,65 @@ try:
     let loadStarts=0;video.addEventListener('loadstart',()=>loadStarts++);
     MindexPresenterRefresh.output(dom,{...frozen,outputFrozen:false});
     check(MindexPresenterRefresh.output(dom,frozen)&&dom.querySelector('video')===video,'freeze replaced running video node');
+    const loadingStage=document.createElement('main');
+    loadingStage.innerHTML='<div class="presenter-output-layer is-active"><video class="presenter-video"></video></div>';
+    let catchUpCalls=0;
+    const originalCatchUp=presenterVideoTimelineCatchUp;
+    presenterVideoTimelineCatchUp=()=>{catchUpCalls++;return null;};
+    const loadingVideo={elementType:'video',layout:'media'};
+    const loadingNode=loadingStage.querySelector('video');
+    MindexPresenterRefresh.output(loadingStage,{...frozen,outputFrozen:false});
+    bindPresenterVideoTimelineCatchUp(loadingStage,frozen,loadingVideo);
+    loadingNode.dispatchEvent(new Event('loadedmetadata'));
+    check(catchUpCalls===1,'video metadata fixture did not exercise the timeline');
+    bindPresenterVideoTimelineCatchUp(loadingStage,frozen,loadingVideo);
+    MindexPresenterRefresh.output(loadingStage,frozen);
+    loadingNode.dispatchEvent(new Event('loadedmetadata'));
+    presenterVideoTimelineCatchUp=originalCatchUp;
+    check(catchUpCalls===1,'late video metadata moved the frozen timeline');
     const stage=document.createElement('main');stage.id='presenterOutputRoot';stage.className='presenter-output-root';document.body.append(stage);
     const output={...frozen,outputFrozen:false,chromakey:false,backgroundImages:[],backgroundImage:'',slides:[{id:'held',type:'title-content',elementType:'title_content',layout:'center_text',title:'현재 송출',bodyText:'보존'}],index:0};
     renderPresenterOutput(output);await new Promise(requestAnimationFrame);await new Promise(requestAnimationFrame);
     const active=stage.querySelector('.presenter-output-layer.is-active');check(active,'fixture output not painted');
+    const content=active.firstElementChild;
+    presenterTools.receive({outputSessionId:output.outputSessionId,key:presenterTools.key(sid,0,output.slides[0],false),
+      model:{zoom:1.25,x:0,y:0,lines:[],spot:null}},output.outputSessionId);
+    check(stage.style.scale==='1.25','presenter tool fixture did not set zoom');
     renderPresenterOutput({...output,outputFrozen:true,slides:[{...output.slides[0],title:'다음 화면'}]});
     check(stage.querySelector('.is-active')===active && stage.textContent.includes('현재 송출') && !stage.textContent.includes('다음 화면'),'frozen output repainted');
+    const inserted={id:'added-citation',type:'scripture',elementType:'scripture_text',layout:'lower_bar_text',
+      title:'마태복음 5:45',text:'추가한 말씀',citationQuickInsert:true};
+    const updated={...output,index:1,slides:[inserted,output.slides[0]]};
+    renderPresenterOutput(updated);
+    check(stage.querySelector('.is-active')===active && active.firstElementChild===content && stage.style.scale==='1.25',
+      'releasing freeze after citation insertion rebuilt the unchanged mounted slide');
+    let shown;
+    renderPresenterOutput({...updated,index:0},{onCitationDisplayed:receipt=>{shown=receipt}});
+    await new Promise(requestAnimationFrame);await new Promise(requestAnimationFrame);
+    check(document.getElementById('presenterOutputRoot')===stage && shown?.slideId==='added-citation'
+      && stage.querySelector('.is-active').textContent.includes('추가한 말씀'),'citation did not update the existing output');
+    const frameText=async(selector)=>{
+      for(let i=0;i<30;i++){
+        await new Promise(requestAnimationFrame);
+        const node=stage.querySelector('.is-active '+selector);
+        if(node) return node.textContent;
+      }
+      return null;
+    };
+    const reading={...inserted,id:'reading',outputContext:'clean',scriptureContext:'reading',
+      citationQuickInsert:false,translationLabel:'개역개정'};
+    const readingOutput={...output,slides:[reading]};
+    renderPresenterOutput(readingOutput);
+    check(await frameText('.presenter-scripture-reading-version')==='개역개정','initial reading translation missing');
+    renderPresenterOutput({...readingOutput,slides:[{...reading,translationLabel:'새번역'}]});
+    check(await frameText('.presenter-scripture-reading-version')==='새번역','same-slide refresh kept a stale translation label');
+    const sermon={id:'sermon-heading',type:'title',elementType:'title_assignee',layout:'lower_bar_text',
+      outputContext:'clean',sectionKey:'sermon',title:'설교',contentTitle:'예배',sermonSubtitle:'이전 부제',assignee:'담당자'};
+    const sermonOutput={...output,slides:[sermon]};
+    renderPresenterOutput(sermonOutput);
+    check(await frameText('.presenter-sermon-subtitle')==='이전 부제','initial sermon subtitle missing');
+    renderPresenterOutput({...sermonOutput,slides:[{...sermon,sermonSubtitle:'새 부제'}]});
+    check(await frameText('.presenter-sermon-subtitle')==='새 부제','same-slide refresh kept a stale sermon subtitle');
     stage.remove();clearPresenterOutputAutoAdvanceTimer();
     // A successful refresh preserves a manually engaged freeze.
     remote.service.title='갱신한 예배명';

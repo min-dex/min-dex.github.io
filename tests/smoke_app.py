@@ -5208,7 +5208,7 @@ def main() -> int:
                             .map((row) => ({
                               slide: Number(row.dataset.serviceOutlineSlide),
                               start: row.querySelector('.service-outline-start')?.textContent.trim() || '',
-                              align: getComputedStyle(row.querySelector('.service-outline-start')).textAlign,
+                              align: row.querySelector('.service-outline-start') ? getComputedStyle(row.querySelector('.service-outline-start')).textAlign : '',
                               child: row.classList.contains('service-outline-row--child')
                             })),
                           outlineChildMetrics: (() => {
@@ -5516,7 +5516,7 @@ def main() -> int:
                         }
                         and all(
                             (
-                                item["start"] == ""
+                                item["start"] == "" and item["align"] == ""
                                 if item["child"]
                                 else item["start"] in ("", str(item["slide"] + 1)) and item["align"] == "right"
                             )

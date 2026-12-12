@@ -17,6 +17,10 @@ contract and its deployment receipts are authoritative.
   Card/archive listings and the read-only refresh module still use table reads.
 - Pending writes are tab-scoped and project-scoped. Unknown outcomes retain the
   exact request for retry; a conflict must not silently replace newer data.
+- The worship editor's full-save patch leaves server-managed `worship_leader`
+  out of its metadata. Existing values survive normal saves and retries.
+- If an edit arrives while a full save is preparing its recovery copy or RPC
+  payload, stop before writing and keep the newer input ready for retry.
 - An element patch serializes only its target, preserves other local drafts,
   and updates only the corresponding source block. Identical duplicate source
   blocks may be collapsed only for a single canonical item. Differing duplicates

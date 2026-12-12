@@ -250,7 +250,7 @@ function buildPresenterLiturgicalBodySlides(item, section, index, service, memo,
         const pageText=Object.values(announcementRegions).filter(Boolean).join("\n\n");
         return {...base,id:`${item.id || index}:liturgical-body${pageIndex?`:${pageIndex}`:''}`,
           layout:PRESENTER_SLIDE_LAYOUTS.CENTER_TEXT,type:"liturgical-body",
-          announcementRegions,announcementItems:presenterAnnouncementItems(pageText),
+          announcementRegions,announcementItems:presenterAnnouncementItems(pageText),...(page.some(entry=>entry.continuedSubitem)?{announcementNewsItems:page}:{}),
           text:pageText,bodyText:pageText,sort:index+pageIndex/100};
       });
     }
@@ -1697,7 +1697,7 @@ function restorePresenterControllerSession() {
   state.presenter.restorePayload = null;
 
   // Reattaching to the live output must not move the view: a reload while another service is open
-  // (e.g. preparing the next one) keeps that service; the return-to-live control covers the rest.
+  // (e.g. preparing the next one) keeps that service selected.
   if (state.module === "presenter" && (!state.selectedServiceId || state.selectedServiceId === service.id)) {
     state.selectedServiceId = service.id;
     state.selectedServiceTypeId = service.type_id;
@@ -2848,25 +2848,25 @@ function presenterOutputFrameBackgroundStyle(frameState = {}) {
 }
 
 function commitPresenterOutputFrame(root, payload, slide, frameState, token, options = {}) {
-  const html = slide ? renderPresenterSlideFrame(slide, { noChromakey: frameState.noChromakey, emergencyMode: frameState.emergencyMode, serviceId: payload.serviceId, transitionLogo: payload.transitionLogo, presentationDesign: payload.presentationDesign, backgroundImages: payload.backgroundImages, backgroundImage: payload.backgroundImage }) : "";
-  const activeImageSource = presenterSlideImageSource(slide);
+  const layers = presenterOutputLayers(root);
+  if (!layers) return;
   const frameKey = presenterOutputFrameKey(payload, slide, frameState);
   const reportCitation = () => {
     if (slide?.type !== "scripture" || !slide.citationQuickInsert) return;
     options.onCitationDisplayed?.({ serviceId: payload.serviceId, slideId: slide.id, transportIssuedAt: payload.transportIssuedAt });
   };
+  if (layers.active?.dataset?.presenterFrameKey === frameKey) {
+    if (!root._keynoteHtml && root._keynoteHeldHost) clearHeldPresenterKeynoteFrame(root);
+    applyPresenterOutputFrameState(root, frameState);
+    reportCitation();
+    bindPresenterOutputAutoAdvance(root, payload, slide, options, token, false);
+    warmPresenterOutputImages(payload, slide || null);
+    return;
+  }
+  const activeImageSource = presenterSlideImageSource(slide);
+  const html = slide ? renderPresenterSlideFrame(slide, { noChromakey: frameState.noChromakey, emergencyMode: frameState.emergencyMode, serviceId: payload.serviceId, transitionLogo: payload.transitionLogo, presentationDesign: payload.presentationDesign, backgroundImages: payload.backgroundImages, backgroundImage: payload.backgroundImage }) : "";
   const commit = () => {
     if (token !== presenterOutputRenderState.token) return;
-    const layers = presenterOutputLayers(root);
-    if (!layers) return;
-    if (layers.active?.dataset?.presenterFrameKey === frameKey) {
-      if (!root._keynoteHtml && root._keynoteHeldHost) clearHeldPresenterKeynoteFrame(root);
-      applyPresenterOutputFrameState(root, frameState);
-      reportCitation();
-      bindPresenterOutputAutoAdvance(root, payload, slide, options, token);
-      warmPresenterOutputImages(payload, slide || null);
-      return;
-    }
     const ended = root._presenterVideoEndFade;
     frameState = { ...frameState, videoEndFade: Boolean(ended && ended.serviceId === payload?.serviceId
       && ended.nextIndex === payload?.index && ended.frameKey === layers.active?.dataset.presenterFrameKey) };
@@ -2900,11 +2900,6 @@ function commitPresenterOutputFrame(root, payload, slide, frameState, token, opt
   }
   const commitToken = ++presenterOutputRenderState.commitToken;
   root.setAttribute("aria-busy", "true");
-  const layers = presenterOutputLayers(root);
-  if (!layers) {
-    root.removeAttribute("aria-busy");
-    return;
-  }
   populatePresenterOutputLayer(layers.next, html);
   layers.next.dataset.presenterFrameToken = String(token);
   layers.next.dataset.presenterFrameKey = frameKey;
@@ -3064,26 +3059,29 @@ function presenterMediaSourceIdentity(value) {
 
 function presenterOutputFrameKey(payload = {}, slide = null, frameState = {}) {
   if (!slide) return "empty";
-  return [
+  return JSON.stringify([
     payload?.serviceId || "",
-    payload?.index ?? "",
-    slide.id || "",
+    slide.id || payload?.index || "",
     slide.type || "",
     slide.layout || "",
     slide.elementType || "",
     slide.outputContext || slide.output_context || "",
-    frameState.noChromakey ? JSON.stringify(slide.songPosition || "clean") : "chromakey",
+    frameState.noChromakey ? [slide.songPosition, slide.lastVerseNumber] : "chromakey",
     frameState.blankOutput ? `blank:${slide.transitionBlankTone || (slide.praiseTransitionBlank ? "praise" : "service")}` : "",
     frameState.emergencyMode && !frameState.mediaOutput && !frameState.videoOutput && !frameState.scoreOutput ? "emergency" : "",
     frameState.backgroundImage || "",
     frameState.backgroundVideo || "",
     presenterMediaSourceIdentity(presenterSlideImageSource(slide)),
     presenterMediaSourceIdentity(slide.videoSrc || ""),
-    frameState.blankOutput ? JSON.stringify(normalizePresenterTransitionLogo(payload.transitionLogo)) : "",
-    JSON.stringify(normalizePresenterServiceDesign(payload.presentationDesign)),
-    slide.title || "",
-    slide.text || "",
-  ].map((value) => String(value ?? "")).join("|");
+    frameState.blankOutput ? normalizePresenterTransitionLogo(payload.transitionLogo) : "",
+    normalizePresenterServiceDesign(payload.presentationDesign),
+    [slide.title, slide.subtitle, slide.text, slide.bodyText, slide.marker, slide.label],
+    [slide.sectionKey || slide.section_key, slide.presenterRole, slide.sectionLabel, slide.sectionTitle, slide.sectionHeading],
+    [slide.assignee, slide.orderTitle, slide.contentTitle, slide.titlePresentation, slide.sermonSubtitle],
+    [slide.scriptureContext, slide.translationLabel, slide.scriptureReadingFinal, slide.referenceBook, slide.referenceRange,
+      slide.scriptureVerse, slide.scriptureVerseEnd, slide.citationBodyText],
+    frameState.videoOutput ? slide.playback : "",
+  ]);
 }
 
 function presenterOutputShouldAnimateFrameTransition(root, frameState = {}) {
@@ -3312,10 +3310,10 @@ function fitPresenterSermonTitlePreviews(host) {
     .forEach((preview) => fitPresenterSermonTitleText(preview));
 }
 
-function bindPresenterOutputAutoAdvance(root, payload, slide, options = {}, token = presenterOutputRenderState.token) {
+function bindPresenterOutputAutoAdvance(root, payload, slide, options = {}, token = presenterOutputRenderState.token, newFrame = true) {
   clearPresenterOutputAutoAdvanceTimer();
   if (payload?.outputFrozen) return;
-  bindPresenterVideoTimelineCatchUp(root, payload, slide, options, token);
+  if (newFrame) bindPresenterVideoTimelineCatchUp(root, payload, slide, options, token);
   bindPresenterOutputAutoAdvanceOnEnd(root, payload, slide, options);
   bindPresenterOutputAutoAdvanceAt(payload, slide, options, token);
 }
@@ -4624,7 +4622,7 @@ function renderPresenterLiturgicalBodySlide(slide) {
   const titleChars = presenterLineCharEstimate(title);
   const announcementItems = Array.isArray(slide?.announcementItems) ? slide.announcementItems.filter((item) => item?.lines?.length) : [];
   const explicit=normalizeAnnouncementRegions(slide.announcementRegions);
-  const regions=explicit?Object.fromEntries(Object.entries(explicit).map(([key,text])=>[key,presenterAnnouncementItems(text)])):presenterAnnouncementRegions(announcementItems);
+  const regions=explicit?Object.fromEntries(Object.entries(explicit).map(([key,text])=>[key,key==="news"&&slide.announcementNewsItems||presenterAnnouncementItems(text)])):presenterAnnouncementRegions(announcementItems);
   const anchored=explicit||regions.welcome.length||regions.footer.length;
   const body = announcementItems.length
     ? anchored

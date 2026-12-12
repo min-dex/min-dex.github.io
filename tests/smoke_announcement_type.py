@@ -14,7 +14,7 @@ try:
    print(engine,page.evaluate('''async()=>{
     await document.fonts.ready;
     const check=(ok,message)=>{if(!ok)throw Error(message)};
-    const regions={welcome:'오늘도 **환영**합니다.',news:'① **이번 주** 모임 안내',footer:'함께 기도해 주세요.'};
+    const regions={welcome:'오늘도 **환영**합니다.',news:'① **이번 주** 모임 안내\\n- **시간** (오후 2시)\\n- 장소 안내\\n그대로 표시\\n- 추가 문의',footer:'함께 기도해 주세요.'};
     const slide={type:'liturgical-body',layout:'center_text',elementType:'body_text',sectionKey:'announcements',title:'광고',announcementRegions:regions,announcementItems:presenterAnnouncementItems(regions.news)};
     refs.detailPane.innerHTML='<div id="type-stage" class="presenter-output-root no-chromakey" style="position:relative;width:1920px;height:1080px">'+renderPresenterSlideFrame(slide,{noChromakey:true})+'</div>';
     const stage=document.querySelector('#type-stage');
@@ -30,6 +30,13 @@ try:
       check(region.scrollHeight<=region.clientHeight+1&&region.scrollWidth<=region.clientWidth+1,'region clipped');
      }
      for(const strong of stage.querySelectorAll('strong'))check(getComputedStyle(strong).fontWeight==='800','emphasis weight');
+     const lines=[...stage.querySelectorAll('.presenter-announcement-region--news .presenter-announcement-copy > span')];
+     const rowSize=line=>parseFloat(getComputedStyle(line).fontSize);
+     const gap=line=>line.getBoundingClientRect().top-line.previousElementSibling.getBoundingClientRect().bottom;
+     check(lines.length===5 && lines[1].textContent==='- 시간 (오후 2시)','dash or emphasis content lost');
+     check([1,2,4].every(i=>Math.abs(rowSize(lines[i])-48*scale)<.1) && rowSize(lines[3])===rowSize(lines[0]),'subitem size or unmarked line regression');
+     check(gap(lines[1])>8*scale && gap(lines[4])>8*scale && Math.abs(gap(lines[2]))<.2,'main-to-subitem spacing');
+     check(rowSize(lines[1].querySelector('.presenter-announcement-paren'))===rowSize(lines[1]),'subitem aside shrank twice');
      check(Math.abs(parseFloat(getComputedStyle(stage.querySelector('.presenter-liturgical-body-heading span')).fontSize)-100*scale)<.1,'title size changed');
     }
     stage.style.width='1920px';stage.style.height='1080px';
@@ -61,6 +68,12 @@ try:
     check(longPages.slice(1).every(p=>read(p).every(x=>x.marker==='③')),'continued page changed number');
     const legacy=presenterAnnouncementRegions(presenterAnnouncementItems('① 첫 줄\\n\\n설명 줄'));
     check(legacy.news[0].lines[1]==='','legacy blank line lost');
+    const subitemPages=buildPresenterLiturgicalBodySlides(item,{sectionKey:'announcements'},0,{type_id:'youth'},
+      {announcementRegions:{...authored,news:'① 수련회\\n- '+('긴 하위 항목 설명 '.repeat(120))}},'');
+    check(subitemPages.length>1 && subitemPages[1].announcementNewsItems?.[0].continuedSubitem,'long subitem did not retain its continuation');
+    stage.innerHTML=renderPresenterSlideFrame(subitemPages[1],{noChromakey:true});
+    const continuation=stage.querySelector('.presenter-announcement-region--news .presenter-announcement-subitem');
+    check(continuation && Math.abs(parseFloat(getComputedStyle(continuation).fontSize)-48)<.1,'continued subitem lost its size');
     for(const width of [1920,960]) {
       stage.style.width=width+'px';stage.style.height=(width*9/16)+'px';
       for(const p of [...pages,...longPages]) {

@@ -775,13 +775,6 @@ function presenterServiceItemFormPreset(version = {}, item = {}, song = null, op
   return presenterFormPresetWithDefaultTitle(resolved, item, song, version, { inferred: true });
 }
 
-function presenterServiceItemBaseFormPreset(version = {}, item = {}, song = null, { includePlaybackFallback = true } = {}) {
-  const declared = presenterServiceItemDeclaredFormSource(item, song, version);
-  if (declared) return declared.preset;
-  const forms = normalizeForms(version?.forms || []).filter(form => normalizeLyricsForCopy(form.lyrics));
-  return includePlaybackFallback ? presenterDefaultVerseChorusFormPreset(forms, song, version) : null;
-}
-
 function presenterMissingFormWarnings(missing = [], forms = [], preset = null) {
   if (preset?.omitMissingForms) return [];
   const strength = String(preset?.strength || "").trim().toLowerCase();
@@ -855,11 +848,6 @@ function presenterFormsWithNoSourceOmissions(plannedForms = [], sourceForms = []
     present.add(id);
   });
   return merged;
-}
-
-function presenterExplicitNonHymnFormPreset(preset = null) {
-  if (!preset?.forms?.length && !preset?.titleSequence) return null;
-  return String(preset.strength || "").trim().toLowerCase() === "suggested" ? null : preset;
 }
 
 function presenterFormPresetWithAvailableForms(preset = null, forms = []) {

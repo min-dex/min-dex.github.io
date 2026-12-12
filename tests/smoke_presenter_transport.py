@@ -69,6 +69,15 @@ def run(browser, url):
     }''')
     renders = output.evaluate('window.renders')
     assert renders == sorted(set(renders)) and renders[-1] == 40, renders
+    controller.evaluate('''() => {
+      for (const outputFrozen of [true,false]) {
+        publishPresenterPayload({...fixture,index:40,outputFrozen,updatedAt:Date.now()});
+        const last=sent.at(-1);
+        if(last.type!=='presenter-navigation'||last.payload.outputFrozen!==outputFrozen
+          ||localStorage.getItem(PRESENTER_STORAGE_KEY)!==baseSnapshot
+          ||readPresenterStoredPayload().outputFrozen!==outputFrozen)throw Error('freeze wrote a new deck snapshot');
+      }
+    }''')
     # A retired controller can leave a packet in the event queue while a new
     # controller has already advanced. Its per-sender sequence is independent,
     # so the global issue clock must prevent the old frame from rolling back.

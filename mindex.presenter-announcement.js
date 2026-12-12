@@ -4,7 +4,11 @@ function renderPresenterAnnouncementItems(items,slide) {
     const marker=String(item.marker||"").trim();
     return `<div class="presenter-announcement-item${marker?"":" presenter-announcement-item--plain"}">
       ${marker?`<span class="presenter-announcement-marker">${escapeHtml(marker)}</span>`:""}
-      <span class="presenter-announcement-copy">${item.lines.map(line=>`<span style="--line-chars: ${presenterLineCharEstimate(window.MindexInlineText.plain(line))}">${line?escapePresenterSlideLine(line,slide):"<br>"}</span>`).join("")}</span>
+      <span class="presenter-announcement-copy">${item.lines.map((line,index)=>{
+        const plain=window.MindexInlineText.plain(line);
+        const subitem=window.MindexInlineText.announcementSubitem(plain)||index===0&&item.continuedSubitem;
+        return `<span${subitem?' class="presenter-announcement-subitem"':""} style="--line-chars: ${presenterLineCharEstimate(plain)}">${line?escapePresenterSlideLine(line,slide):"<br>"}</span>`;
+      }).join("")}</span>
     </div>`;
   }).join("");
 }

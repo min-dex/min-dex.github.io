@@ -610,6 +610,8 @@ No input values, song/version links, medley order or persistence behavior change
 DB: 악보 (찬송가), 직접 추가: 가사, 직접 추가: 음원이다.
 기존 내부 mode 값과 기본값 lyrics_db는 유지한다. 어린이 음원에는
 가사·송폼·음원·자동 넘김을 함께 불러온다는 안내를 표시한다.
+예배 찬양의 출력 유형을 바꾸면 슬라이드가 같아도 입력 행을 갱신한다.
+`DB: 가사`는 편집 가능한 송폼을, `DB: 음원`은 음원 세트 송폼 안내를 표시한다.
 
 ## Synchronous theme switching ·2026-10-18
 
@@ -656,6 +658,8 @@ and bulletin editor/preview in Chromium and WebKit; no service data is saved.
 - Timing dialogs constrain audio/photo file selectors to the available content width and wrap unbroken audio filenames. Labels, focus styles, multiline sizing and audio/playback/save behavior remain unchanged.
 
 - Worship sidebar section dividers stay attached to the heading and leave 15px before the list (10px heading margin plus 5px section gap). Preserve title padding and list-row spacing.
+- Show the starting slide number beside the section title. Outline reorder and edit controls use icon-only, unpadded, borderless faces with 30px targets and visible keyboard focus.
+- The Home cross uses the same icon size and button slot as the neighboring module buttons.
 
 - Manual table-of-contents activation (click or Enter) scrolls only the detail pane and focuses the target heading. Preserve the app hash route and browser history; never invoke fragment navigation.
 
@@ -1361,4 +1365,13 @@ template suppression and undo behavior.
 - 예배 좌측 순서에서 사용자가 섹션 단위로 이동한 순서는 해당 예배의 명시적 override다. 템플릿 예배를 다시 열거나 새로고침해도 기본 템플릿 순서로 되돌리지 않으며, 다른 날짜의 예배·기본 템플릿에는 전파하지 않는다.
 - 열린 Mindex 탭은 서로 독립된 작업 화면이다. 다른 탭으로 이동할 때 현재 탭의 미저장 편집값, 선택, 목록·본문·우측 패널 스크롤과 입력 포커스·caret을 메모리에 보존하고, 돌아오면 저장이나 실제 송출 상태를 바꾸지 않은 채 복원한다. 탭 전환 자체는 저장·폐기를 강요하지 않는다.
 - 가사 풀스크린 하단의 송폼 표시는 전체 순서를 반복하지 않고 현재 구간 토큰 하나만 표시한다. 이 표시는 presentation-only이며 저장 송폼, 슬라이드 순서, 음원 cue·자동 넘김에는 관여하지 않는다.
+- 송출 중 현재 장이 한 칸 밀려도 표시 내용이 같으면 기존 프레임을 유지한다. 같은 장의 역본, 성구 주소, 설교 부제 또는 담당자처럼 화면에 표시되는 정보가 바뀌면 프레임을 갱신한다.
+- 보드와 우측 패널을 함께 갱신하는 경로에서는 우측 미리보기를 한 번 갱신한다. 썸네일 조작 중 보드 갱신을 미루더라도 송출 상태는 우측 패널에 바로 표시한다.
 - 닫을 수 있는 활성 탭은 마우스 hover 없이도 닫기 버튼을 표시한다. 탭 이름은 닫기 영역을 비워 두며, 탭 이동·저장 확인·복원 순서는 기존과 같다.
+- 미저장 탭을 닫으려고 불러오는 중 다른 탭을 선택하면 진행 중인 닫기는 취소한다. 마지막에 선택한 탭에만 초안·포커스 복원을 적용한다.
+- 탭을 연속해서 전환할 때 느리게 완료된 이전 경로는 화면과 포커스, 새 경로의 로딩 상태를 변경하지 않는다.
+## 풀스크린 광고 하위 항목
+
+광고에서 `- `로 시작하는 줄은 원래 표시와 강조를 유지하고 본문 글자 크기의
+80%로 표시한다. 메인 줄에서 하위 항목으로 넘어갈 때만 간격을 조금 더 둔다.
+미리보기와 송출은 같은 크기로 계산하고 다음 장으로 이어지는 하위 항목에도 적용한다.
