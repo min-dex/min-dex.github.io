@@ -46,7 +46,9 @@ try:
                     }
                 });
             }""")
-            page.get_by_role("button", name="토브 양식 적용", exact=True).click()
+            page.locator("[data-bulletin-mode=layout]").click()
+            page.locator("[data-bulletin-setting=design]").select_option("youth-tov")
+            page.locator("[data-bulletin-mode=content]").click()
             page.wait_for_function("document.querySelector('[data-bulletin-design=youth-tov]')")
             assert page.locator("[data-bulletin-design=youth-tov]").count() == 2
             assert page.locator("[data-frame-id=tovArtwork] image").get_attribute("href").endswith("/tov-light-path.svg")

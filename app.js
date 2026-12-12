@@ -7503,11 +7503,16 @@ async function saveWorshipServiceInstance(service, options = {}) {
   const serviceId = service.id;
   await ensureWorshipServiceRowsLoadedForPersistence(serviceId);
   await requireFullServiceSourceRef(serviceId);
-  const inputSignature = JSON.stringify(getServiceItems(serviceId));
+  let inputSignature;
   const metadataSignature = serviceSaveMetadataSignature(service);
-  const inputStillCurrent = () => inputSignature === JSON.stringify(getServiceItems(serviceId))
+  const recovery = withServiceItemsScope(() => {
+    inputSignature = JSON.stringify(getServiceItems(serviceId));
+    return captureWorshipRecoverySnapshot(service, "before-full-save");
+  });
+  // Comparing must not reproject the same medley and rewrite its derived rows.
+  const inputStillCurrent = () => inputSignature === JSON.stringify(state.serviceItems[serviceId] || [])
     && metadataSignature === serviceSaveMetadataSignature(service);
-  await captureWorshipRecoverySnapshot(service, "before-full-save");
+  await recovery;
   if (!inputStillCurrent()) throw new Error("예배 입력이 변경되었습니다. 다시 저장해 주세요.");
   const canonicalTypeId = canonicalWorshipServiceTypeId(service.type_id);
   const praiseLeader = serviceUsesPraiseLeader(service.type_id)
@@ -7516,7 +7521,7 @@ async function saveWorshipServiceInstance(service, options = {}) {
   const items = ensureUniqueServiceItemPersistenceIds(collapseLegacyPresenterCitationItems(
     normalizeServiceItemsForTemplateHierarchy(
       service,
-      normalizeServiceItemsInCurrentOrder(getServiceItems(serviceId)),
+      normalizeServiceItemsInCurrentOrder(JSON.parse(inputSignature)),
     ),
   )).filter((item) => !isUnmodifiedTemplatePlaceholder(item));
   let sourceRef;
