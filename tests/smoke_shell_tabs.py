@@ -45,19 +45,37 @@ def main():
                   neighbor.classList.toggle('active',active);
                   const body=document.body, priorModule=body.dataset.module, priorTheme=body.dataset.theme;
                   const track=document.querySelector('.primary-switcher'), pane=document.querySelector('.detail-pane');
-                  const luminance=color=>{
+                  const channels=color=>{
                     const canvas=document.createElement('canvas');canvas.width=canvas.height=1;
                     const ctx=canvas.getContext('2d');ctx.fillStyle=color;ctx.fillRect(0,0,1,1);
-                    const [r,g,b]=ctx.getImageData(0,0,1,1).data;
-                    return .2126*r+.7152*g+.0722*b;
+                    return ctx.getImageData(0,0,1,1).data;
                   };
+                  const luminance=color=>{const [r,g,b]=channels(color);return .2126*r+.7152*g+.0722*b;};
+                  let lightBoundary;
                   for(const theme of ['light','dark']){
                     body.dataset.theme=theme;
-                    const trackL=luminance(getComputedStyle(track).backgroundColor);
+                    const lane=getComputedStyle(track), topbar=getComputedStyle(document.querySelector('.topbar'));
+                    const trackL=luminance(lane.backgroundColor);
                     const paneL=luminance(getComputedStyle(pane).backgroundColor);
                     if(paneL-trackL<(theme==='dark'?10:24))throw Error('Empty tab lane contrast');
-                    if(!getComputedStyle(track).boxShadow.includes('inset'))throw Error('Empty tab lane stroke missing');
+                    if(lane.boxShadow!=='none'||lane.backgroundImage!=='none'||topbar.boxShadow!=='none'||topbar.backgroundImage!=='none')throw Error('Extra tab lane stroke');
+                    const edge=getComputedStyle(document.querySelector('.app-shell'),'::after');
+                    if(edge.width!=='1px')throw Error('Left panel boundary width');
+                    const edgeL=luminance(edge.backgroundColor);
+                    if(theme==='light')lightBoundary=edgeL;
+                    else if(edgeL>=lightBoundary || edgeL>paneL+60)throw Error('Dark panel boundary uses light tone');
+                    for(const card of document.querySelectorAll('.home-module')){
+                      const style=getComputedStyle(card);
+                      if(style.borderTopWidth!=='1px'||style.borderTopColor!==edge.backgroundColor)throw Error('Panel/card edge differs');
+                    }
+                    for(const heading of document.querySelectorAll('.sidebar .service-sidebar-head')){
+                      if(getComputedStyle(heading).borderBottomWidth!=='0px')throw Error('Sidebar horizontal stroke');
+                    }
+                    home.setAttribute('aria-current','page');
+                    const [red,green,blue]=channels(indicator(home).backgroundColor);
+                    if(indicator(home).height!=='2px'||red<=blue||blue<=green)throw Error('Pink active module underline');
                   }
+                  if(current===null) home.removeAttribute('aria-current');else home.setAttribute('aria-current',current);
                   const workspace=document.querySelector('.workspace');
                   body.dataset.module='presenter';
                   for(const theme of ['light','dark']){
@@ -121,7 +139,7 @@ def main():
                 page.wait_for_function("typeof state !== 'undefined' && state.pageTabs.length===5")
                 assert page.locator('.page-tab span').all_text_contents() == ['홈'] * 5
                 assert page.locator('.page-tab.active').evaluate("e=>getComputedStyle(e).fontSize") == '14px'
-                assert page.locator('.page-tab.active').evaluate("e=>getComputedStyle(e).backgroundSize") == '1px 100%, 1px 100%'
+                assert page.locator('.page-tab.active').evaluate("e=>getComputedStyle(e).backgroundImage") == 'none'
                 assert page.evaluate("sanitizePageTab({label:'보존할 이름',snapshot:{module:'praise'}}).label") == '보존할 이름'
                 page.wait_for_function("!document.body.classList.contains('ui-booting')")
                 page.locator('#bootStatus').wait_for(state='hidden')

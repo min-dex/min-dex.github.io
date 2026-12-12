@@ -358,7 +358,6 @@
   --control-surface: var(--ui-surface-field); --control-line: color-mix(in srgb, var(--line) 70%, transparent); --control-line-strong: color-mix(in srgb, var(--line-2) 88%, transparent);
   --line-soft: color-mix(in srgb, var(--line) 36%, transparent);
   --line-faint: color-mix(in srgb, var(--line) 24%, transparent);
-  --shell-separator: color-mix(in srgb, var(--line) 16%, transparent);
   --accent: #0068aa; --accent-ink: #ffffff; --accent-soft: #e0f2ff; --warn: #8a4b00; --warn-bg: #fff0d6; --warning: var(--warn); --danger: #b42318; --info: #0068aa; --success: #247a4b; --success-bg:#e6f3eb; --danger-bg:#fce9e7;
   --placeholder-ink: var(--ink-4);
   --shadow: 0 1px 2px rgba(16, 16, 16, .04), 0 10px 30px rgba(16, 16, 16, .055);
@@ -416,6 +415,7 @@ body[data-theme="dark"] {
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body {
+  --shell-separator: color-mix(in srgb, var(--line) 75%, var(--ui-surface-panel));
   --shell-left-w: var(--rail-w);
   min-width: 320px;
   height: 100vh;
@@ -510,17 +510,12 @@ h1, h2, h3, p { margin: 0; }
   gap: 0;
   border-bottom: 0;
   background: var(--ui-surface-panel);
-  box-shadow: inset 0 -1px var(--shell-separator);
   padding: 0;
 }
 .topbar .topbar-module-strip,
 .topbar .primary-switcher,
 .topbar .topbar-actions { position: relative; z-index: 1; }
 body.right-sidebar-open { --shell-right-w: var(--shell-open-right-w); --topbar-right-w: var(--shell-open-right-w); }
-body.right-sidebar-open:not(:has(#servicePresenterControls[data-focus-view="true"])) .topbar {
-  box-shadow: none;
-  background: linear-gradient(var(--shell-separator), var(--shell-separator)) left bottom / calc(100% - var(--topbar-right-w)) 1px no-repeat var(--ui-surface-panel);
-}
 .primary-switcher {
   position: relative;
   display: flex;
@@ -573,28 +568,12 @@ body.right-sidebar-open:not(:has(#servicePresenterControls[data-focus-view="true
 .page-tab.dragging { cursor: grabbing; opacity: .55; }
 .page-tab.active {
   background-color: var(--tab-active-bg);
-  background-image:
-    linear-gradient(var(--page-tab-left-separator, var(--shell-separator)), var(--page-tab-left-separator, var(--shell-separator))),
-    linear-gradient(var(--shell-separator), var(--shell-separator));
-  background-position: left center, right center;
-  background-repeat: no-repeat;
-  background-size: 1px 100%, 1px 100%;
   color: var(--ink);
   font-weight: 700;
   box-shadow: none;
 }
 .page-tab.drag-before { box-shadow: inset 2px 0 0 var(--accent); }
 .page-tab.drag-after { box-shadow: inset -2px 0 0 var(--accent); }
-.page-tab.active::after {
-  position: absolute;
-  right: 1px;
-  bottom: 0;
-  left: 1px;
-  height: 1px;
-  background: var(--tab-active-bg);
-  content: "";
-  pointer-events: none;
-}
 .page-tab:not(.active):hover {
   background: var(--tab-hover-bg);
   color: var(--ink);
@@ -948,7 +927,6 @@ body[data-module="presenter"] #newSongBtn {
   min-height: 0;
   flex-direction: column;
   background: var(--ui-surface-panel);
-  box-shadow: 1px 0 var(--shell-separator);
   overflow: hidden;
   padding: var(--s1) 0 var(--s3);
   opacity: 1;

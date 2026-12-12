@@ -311,6 +311,15 @@ function serviceManualPraiseSeedSlides(item, service) {
   return parseServiceManualPraiseLyricsInput(forms.map(form => normalizeLyricsForCopy(form.lyrics)).filter(Boolean).join("\n\n"));
 }
 
+function worshipSaveTargetDirty(serviceId, { includeFlag = true } = {}) {
+  if (state.dirtyServiceTypeIds.size) return true;
+  if (!serviceId) return false;
+  if (state.dirtyServiceElementIds.get(serviceId)?.size || state.dirtyServiceStructureIds.has(serviceId)
+    || serviceHasPendingTextEdits(serviceId)) return true;
+  return includeFlag && serviceId === state.selectedServiceId && state.dirty.service
+    && (!state.cleanFingerprints.service || dirtyModuleFingerprint("service") !== state.cleanFingerprints.service);
+}
+
 function updateServiceItemField(field, options = {}) {
   const manualFields = ["manual_scripture_translation_label", "manual_scripture_text"];
   if (manualFields.includes(field.dataset.serviceItemField) && field.closest?.(".svc-presenter-scripture-manual")?.hidden) return;

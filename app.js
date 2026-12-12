@@ -6658,10 +6658,10 @@ async function saveAll() {
   if (state.module === "home" || state.module === "bulletin") return;
   const saveState = currentSaveButtonState();
   if (!saveState.available) return false;
+  if (!saveState.dirty) return true;
   if (isServiceDataModule()) {
     return await saveService(state.module === "presenter" ? presenterViewServiceId() : state.selectedServiceId);
   }
-  if (!saveState.dirty) return true;
   if (state.module === "references") {
     await saveReferenceLinks();
     return;
@@ -7443,7 +7443,7 @@ async function saveService(serviceId = state.selectedServiceId, options = {}) {
       state.dirtyServiceElementIds.delete(serviceId);
       state.dirtyServiceStructureIds.delete(serviceId);
     }
-    finishServiceSaveDirtyState(unchanged);
+    finishServiceSaveDirtyState(unchanged, serviceId);
     if (!options.silent) showToast("예배를 저장했습니다.");
     // The atomic save already refreshes the presenter board incrementally.
     // Keep the mounted editor and its media while saving the displayed service.
@@ -7679,11 +7679,12 @@ function serviceHasPendingTextEdits(serviceId) {
       && field.value !== field.dataset.initialValue);
 }
 
-function finishServiceSaveDirtyState(unchanged) {
-  state.dirty.service = !unchanged || state.dirtyServiceElementIds.size > 0
-    || state.dirtyServiceStructureIds.size > 0 || state.dirtyServiceTypeIds.size > 0
-    || serviceHasPendingTextEdits(state.selectedServiceId);
-  if (!state.dirty.service) captureCleanFingerprint("service");
+function finishServiceSaveDirtyState(unchanged, serviceId) {
+  const activeId = state.selectedServiceId;
+  const activeDraft = worshipSaveTargetDirty(activeId, {includeFlag:serviceId !== activeId});
+  state.dirty.service = !unchanged || activeDraft || state.dirtyServiceElementIds.size > 0
+    || state.dirtyServiceStructureIds.size > 0;
+  if (serviceId === activeId && unchanged && !activeDraft) captureCleanFingerprint("service");
 }
 
 async function saveServiceItemPatch(serviceId = state.selectedServiceId, index = -1, options = {}) {
@@ -7713,7 +7714,7 @@ async function saveServiceItemPatch(serviceId = state.selectedServiceId, index =
       return false;
     }
     if (saved.unchanged) clearServiceElementDirty(serviceId, item);
-    finishServiceSaveDirtyState(saved.unchanged);
+    finishServiceSaveDirtyState(saved.unchanged, serviceId);
     if (!options.silent) showToast("항목을 저장했습니다.");
     // The active editor already owns the saved value and the presenter has
     // refreshed incrementally. Avoid rebuilding the full detail pane after a
@@ -7918,6 +7919,10 @@ async function syncSharedSundayContentAfterSave(sourceService, sourceItems = [],
 
 const SUNDAY_EDIT_SYNC_STORAGE_KEY = "mindex.worship.edit-sync.v1";
 const pendingSundayEditSync = readPendingSundayEditSync();
+
+function hasPendingSundayEditSync(serviceId) {
+  return [...pendingSundayEditSync.values()].some((job) => job.sourceServiceId === serviceId);
+}
 
 function readPendingSundayEditSync() {
   try {
@@ -9557,6 +9562,7 @@ function handleDetailInput(event) {
     syncServiceFormInputError(serviceField);
     syncServiceScriptureInputError(serviceField);
     if (isDeferredServiceTextInput(serviceField)) {
+      syncSaveButtonChrome();
       if (isServiceSongTitleInputField(serviceField)) {
         scheduleServiceSongPickerPreview(serviceField, { composing: event.isComposing });
         return;
@@ -12293,16 +12299,12 @@ async function resolveServiceScriptureBodyReference(serviceId, index, options = 
     parsed.scriptureReferences = references;
     parsed.scriptureReference = references[0] || "";
     parsed.slides = [];
-    currentItem.raw_title = formatServiceScriptureReferenceList(references);
-    currentItem.memo = serializeServiceItemMemo(parsed);
-    state.serviceItems[serviceId] = normalizeServiceItemsInCurrentOrder(currentItems);
-    const shouldMarkDirty = options.markDirty !== false;
-    const wasDirty = Boolean(state.dirty.service);
-    if (shouldMarkDirty) {
-      state.dirty.service = true;
-    } else if (!wasDirty && state.selectedServiceId === serviceId) {
-      captureCleanFingerprint("service");
-      reconcileDirtyState();
+    const rawTitle = formatServiceScriptureReferenceList(references), nextMemo = serializeServiceItemMemo(parsed);
+    if (currentItem.raw_title !== rawTitle || currentItem.memo !== nextMemo) {
+      currentItem.raw_title = rawTitle; currentItem.memo = nextMemo;
+      state.serviceItems[serviceId] = normalizeServiceItemsInCurrentOrder(currentItems);
+      if (options.markDirty !== false) state.dirty.service = true;
+      else if (!state.dirty.service && state.selectedServiceId === serviceId) captureCleanFingerprint("service");
     }
     schedulePresenterRefreshForService(serviceId, { renderControls: options.renderControls !== false });
     if (options.renderDetail !== false) renderCurrentServiceModuleDetail();
@@ -20652,9 +20654,10 @@ function currentSaveButtonState() {
   if (state.module === "references") return { label: "참고자료 저장", dirty: state.dirty.references, available: true };
   if (isServiceDataModule()) {
     const serviceId = state.module === "presenter" ? presenterViewServiceId() : state.selectedServiceId;
+    const dirty = worshipSaveTargetDirty(serviceId), retry = !dirty && hasPendingSundayEditSync(serviceId);
     return {
-      label: "예배 저장",
-      dirty: state.dirty.service || [...pendingSundayEditSync.values()].some((job) => job.sourceServiceId === serviceId),
+      label: retry ? "연결 예배 재시도" : "예배 저장",
+      dirty: dirty || retry, retry,
       available: Boolean(state.services.find((svc) => svc.id === serviceId)),
     };
   }
@@ -20674,6 +20677,7 @@ function currentSaveButtonState() {
 function syncSaveButtonChrome(saveState = currentSaveButtonState()) {
   refs.saveAllBtn.hidden = false;
   refs.saveAllBtn.disabled = !saveState.available || !saveState.dirty || Boolean(saveState.busy);
+  refs.saveAllBtn.toggleAttribute("data-save-retry", Boolean(saveState.retry));
   refs.saveAllBtn.setAttribute("aria-label", saveState.label);
   refs.saveAllBtn.setAttribute("title", saveState.label);
 }

@@ -41,9 +41,8 @@ body[data-module="presenter"] .detail-pane {
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--s2);
-  border-bottom: 1px solid color-mix(in srgb, var(--line) 56%, transparent);
-  margin-bottom: var(--s2);
-  padding: 0 var(--sidebar-section-label-x) 7px;
+  margin-bottom: var(--s1);
+  padding: 0 var(--sidebar-section-label-x);
   color: var(--sidebar-label);
   font-size: var(--ui-label-size);
   font-weight: var(--ui-label-weight);
@@ -4876,9 +4875,10 @@ body.is-chromium .svc-slide-thumb.active:hover .svc-slide-thumb-frame {
   left: 11px;
   height: 2px;
   border-radius: 999px;
-  background: currentColor;
+  background: #b42b6d;
   content: "";
 }
+body[data-theme="dark"] :is(.topbar-brand[aria-current="page"], .module-switcher-tab.active)::after { background: var(--accent); }
 .module-switcher-tab svg { width: var(--ui-icon-size); height: var(--ui-icon-size); stroke-width: var(--ui-icon-stroke); }
 .topbar-leading .primary-switcher { grid-column: 2; min-width: 0; }
 .topbar-actions {
@@ -4902,8 +4902,6 @@ body.is-chromium .svc-slide-thumb.active:hover .svc-slide-thumb-frame {
   }
 }
 .topbar-module-strip { background: var(--ui-surface-panel); }
-.sidebar { box-shadow: none; }
-.page-tab:first-child { --page-tab-left-separator: transparent; }
 .app-shell::after {
   position: absolute;
   z-index: 4;
@@ -5667,7 +5665,7 @@ body[data-module="praise"] .praise-forms-panel .version-compare-column {
 .home-start-header p { margin:5px 0 0; color:var(--ink-2); font-size:var(--ui-meta-size); }
 .home-start-header time { color:var(--ink-3); font-size:var(--ui-meta-size); }
 .home-overview { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:15px; }
-.home-module { min-width:0; padding:15px 20px; border:1px solid var(--line); border-radius:5px; background:var(--ui-surface-panel); }
+.home-module { min-width:0; padding:15px 20px; border:1px solid var(--shell-separator); border-radius:5px; background:var(--ui-surface-panel); }
 .home-module h2 { margin:0 0 15px; font-size:var(--ui-row-size); }
 .home-module h2 button { width:100%; min-height:30px; display:flex; justify-content:space-between; align-items:center; gap:10px; color:var(--ink); background:transparent; border:0; padding:5px 0; cursor:pointer; font:inherit; font-weight:700; border-radius:var(--r); }
 .home-module h2 button > span { display:flex; align-items:center; gap:10px; }

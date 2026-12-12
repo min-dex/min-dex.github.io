@@ -63,11 +63,46 @@ def main():
                   state.dirty.service=false;
                   state.saving=false;
                   presenterViewServiceId=()=>state.selectedServiceId;
-                  let saved='';
-                  saveService=async id=>{saved=id;return true};
-                  check(await saveAll()===true && saved==='shortcut-fixture','clean flag skipped pending input commit');
-                  field.remove();
-                  return 'PASS capture routing, Korean key, Ctrl/Cmd, repeat guard, pending-input save routing';
+                  const id=state.selectedServiceId;
+                  state.serviceItems[id]=[];
+                  captureCleanFingerprint('service');
+                  const saves=[];
+                  saveService=async target=>{saves.push(target);return true};
+                  syncSaveButtonChrome();
+                  check(refs.saveAllBtn.disabled && await saveAll()===true && !saves.length,'clean editor requested save');
+                  state.dirtyServiceElementIds.set('other-worship',new Set(['unsaved-row']));
+                  finishServiceSaveDirtyState(true,id);
+                  syncSaveButtonChrome();
+                  check(state.dirty.service && refs.saveAllBtn.disabled && await saveAll()===true && !saves.length,
+                    'unrelated worship draft enabled the current save');
+                  check(state.dirtyServiceElementIds.get('other-worship').has('unsaved-row'),'other draft was cleared');
+                  pendingSundayEditSync.set('fixture-link',{sourceServiceId:id});
+                  syncSaveButtonChrome();
+                  check(!refs.saveAllBtn.disabled && refs.saveAllBtn.hasAttribute('data-save-retry')
+                    && refs.saveAllBtn.title==='연결 예배 재시도','linked retry indistinguishable from a draft');
+                  pendingSundayEditSync.delete('fixture-link');
+                  const draft=document.createElement('textarea');
+                  Object.assign(draft.dataset,{serviceItemField:'assignee',serviceItemIndex:'0',serviceId:id,initialValue:'기존 담당'});
+                  draft.value='수정 담당';refs.detailPane.append(draft);
+                  handleDetailInput({target:draft,stopPropagation(){}});
+                  check(!refs.saveAllBtn.disabled && !refs.saveAllBtn.hasAttribute('data-save-retry'), 'real pending input did not enable save');
+                  check(await saveAll()===true && saves[0]===id,'pending input did not use the existing save');
+                  draft.value=draft.dataset.initialValue;
+                  handleDetailInput({target:draft,stopPropagation(){}});
+                  check(refs.saveAllBtn.disabled && await saveAll()===true && saves.length===1,'reverted input still requested save');
+                  draft.remove();
+                  state.dirtyServiceElementIds.clear();state.dirty.service=false;
+                  const refsForReading=['요한복음 3:16'];
+                  const reading={id:'stable-reading',label:'성경봉독',raw_title:formatServiceScriptureReferenceList(refsForReading),
+                    _worshipSlotKey:'word.reading',memo:serializeServiceItemMemo({elementType:'scripture_body',scriptureReferences:refsForReading,scriptureReference:refsForReading[0],slides:[]})};
+                  state.serviceItems[id]=[reading];
+                  serviceItemScriptureReferences=()=>refsForReading;
+                  validateScriptureReferences=async()=>({references:[{}]});
+                  schedulePresenterRefreshForService=()=>{};renderPresenterControlState=()=>{};
+                  updateSaveState=syncSaveButtonChrome;
+                  await resolveServiceScriptureBodyReference(id,0,{renderDetail:false});
+                  check(!state.dirty.service && refs.saveAllBtn.disabled,'unchanged scripture verification marked the editor dirty');
+                  return 'PASS shortcuts, clean/cross-tab no-op, linked retry, edited and reverted input, unchanged scripture';
                 }'''))
                 browser.close()
     finally:

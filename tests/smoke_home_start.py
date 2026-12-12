@@ -24,6 +24,25 @@ try:
    }''')
    page.evaluate("()=>{state.module='home';state.selectedServiceTypeId=null;state.search='';render()}")
    assert page.locator('.home-module').count()==5
+   page.evaluate("""() => {
+    const nodes = [...document.querySelectorAll('.home-module')];
+    const headings = [...document.querySelectorAll('.sidebar .service-sidebar-head')];
+    const edge = document.querySelector('.app-shell'), lane = document.querySelector('.primary-switcher');
+    const theme = document.body.dataset.theme;
+    try {
+     for (const value of ['light','dark']) {
+      document.body.dataset.theme = value;
+      const line = getComputedStyle(edge, '::after');
+      if (line.width !== '1px' || nodes.some(card => {
+        const style = getComputedStyle(card);
+        return style.borderTopWidth !== '1px' || style.borderTopColor !== line.backgroundColor;
+      })) throw Error('Home card and panel strokes differ in '+value);
+      if (!headings.length || headings.some(node => getComputedStyle(node).borderBottomWidth !== '0px'))
+        throw Error('Sidebar headings must be separated by spacing');
+      if (getComputedStyle(lane).boxShadow !== 'none') throw Error('Empty tab lane has a stroke');
+     }
+    } finally { document.body.dataset.theme = theme; }
+   }""")
    assert page.locator('.home-next,.home-prep-outline,.service-week-board,.empty-verse').count()==0
    assert 'Ministry Index' in page.locator('.home-start').inner_text()
    assert page.locator('.home-start > .home-overview + .home-recent').count()==1

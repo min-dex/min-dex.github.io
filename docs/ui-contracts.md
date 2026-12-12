@@ -5,8 +5,8 @@
   storage keys and user-entered names are unchanged.
 - The worship output panel extends the top-right action column downward when
   a service is open. The vertical boundary continues along the shared column.
-  The horizontal header stroke stops at the panel edge. Header action slots
-  retain 40px controls and existing icon/spacing tokens.
+  The top bar uses surface contrast between the tab lane and the side panels.
+  Header action slots retain 40px controls and existing icon/spacing tokens.
 - BGM embedding review: existing two prayer audio files total 135,975,049 bytes
   (129.7 MiB). No per-BGM hard limit is configured. A 50–100 MB addition is
   a size-budget proposal, not an accepted maximum or new embedded audio. MP3
@@ -177,10 +177,11 @@ Inactive module tabs should stay visually quiet. Active tabs may show a clearer 
   between module navigation and search. Module controls and search remain fixed;
   only the list scrolls.
 
-- Desktop's left-panel right boundary is drawn once by the full-height shell,
-  one pixel outside the sidebar edge. Do not split it between header and list
-  shadows or duplicate it on the first tab. Active-tab bottom masking is inset
-  one pixel on each side so it never erases the vertical strokes at corners.
+- Draw the left panel's outer right boundary once in the full-height shell.
+  Left and right panel boundaries and home cards use the same 1px separator
+  tone. Left sidebar section headings use spacing without horizontal strokes.
+  The empty page-tab lane and active page tab are separated by surface color.
+  The selected module indicator is a pink underline in light and dark themes.
 - Sidebar width stays at 260px, independent of viewport orientation.
 - Sidebar row padding uses the shared sidebar spacing tokens.
 - Sidebar content should feel relaxed, not cramped.
@@ -250,6 +251,10 @@ Presenter details live in `docs/thread-worship-presenter.md`. Keep shell edits o
 
 ## Individual Save Draft Retention
 
+- The topbar save follows the visible worship service's changed fields, order
+  and text drafts, including text still waiting for Enter. A clean editor keeps
+  the button disabled and Cmd/Ctrl+S does no write. Other worship tabs keep
+  their drafts. A pending linked-service retry uses an amber icon and its own label.
 - The header save command must preserve the editor DOM, current draft, focus,
   and text selection while its response is pending and after failure. Failure
   re-enables retry; retry reads the current fields, not the previous snapshot.
