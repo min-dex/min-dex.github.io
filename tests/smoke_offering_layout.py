@@ -153,6 +153,20 @@ try:
    }''')
    for width in (1000,320):
     page.locator('#capture').evaluate('(node,w)=>node.style.width=w+"px"',width)
+    page.evaluate('''()=>{
+      const link=document.querySelector('#servicePresenterControls [data-service-db-song]');
+      const heading=link.previousElementSibling;
+      if(link.dataset.serviceDbSong!=='qa-timed-song' || !heading.matches('.svc-board-subgroup-head')
+         || !link.nextElementSibling.matches('.service-offering-modes'))throw Error('DB shortcut separated from song');
+      const title=heading.querySelector('strong'), original=title.textContent;
+      for(const value of [original,original.repeat(20)]){
+        title.textContent=value;
+        const song=title.getBoundingClientRect(),db=link.getBoundingClientRect();
+        if(db.left<song.right-1 || db.left-song.right>12 || db.top>=song.bottom || db.bottom<=song.top)
+          throw Error('Song and DB shortcut disconnected '+JSON.stringify({song,db}));
+      }
+      title.textContent=original;
+    }''')
     for live in (False,True):
      page.evaluate('''live=>{
        state.presenter.outputWindow.closed=!live;

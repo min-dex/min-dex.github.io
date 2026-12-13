@@ -84,7 +84,15 @@ try:
      page.evaluate("""()=>{const panel=document.querySelector('.svc-progression-media[open]');for(const e of panel.querySelectorAll('select,input:not([type=file]),button,label.btn')){const r=e.getBoundingClientRect();if(r.width&& (r.left<0||r.right>innerWidth))throw Error('background control overflow');}}""")
      page.screenshot(path=f'/tmp/mindex-unified-background-{engine}-{width}.png')
     page.evaluate('renderSingleSong()')
-    page.evaluate("""()=>{const row=document.querySelector('.svc-inline-song');for(const status of ['saving','error','modified','saved']){setServiceInputFeedback(row,status);const text=row.querySelector('[data-service-input-status]').textContent;if(status==='saved'&&text)throw Error('duplicate saved status');if(status!=='saved'&&!text)throw Error('missing pending/error status');}}""")
+    page.evaluate("""()=>{
+      const row=document.querySelector('.svc-inline-song');
+      const labels={saving:'저장 중',error:'저장 실패',modified:'미저장',saved:'저장됨'};
+      for(const [status,label] of Object.entries(labels)){
+        setServiceInputFeedback(row,status);
+        const feedback=row.querySelectorAll('[data-service-input-status]');
+        if(feedback.length!==1 || feedback[0].textContent!==label)throw Error('Incorrect save feedback '+status);
+      }
+    }""")
     for width in [1600,1200,1100,1000,800,600]:
      page.set_viewport_size({'width':width,'height':900})
      page.wait_for_timeout(100)
@@ -104,7 +112,11 @@ try:
      const fixture=document.querySelector('#fixture'),wrapper=document.createElement('div');wrapper.id='servicePresenterControls';fixture.replaceWith(wrapper);wrapper.append(fixture);
      const row=fixture.querySelector('.svc-inline-song');
      const actions=['.svc-progression-media > summary','.svc-board-subgroup-audio-upload','.svc-board-subgroup-commit'].map(selector=>row.querySelector(selector));
-     for(const e of actions){const r=e.getBoundingClientRect(),s=getComputedStyle(e);if(Math.abs(r.width-60)>1||Math.abs(r.height-30)>1||s.paddingLeft!=='10px'||s.paddingRight!=='10px')throw Error('action geometry mismatch');if(e.querySelector('[data-lucide],svg'))throw Error('redundant action icon');}
+     for(const e of actions){
+      const r=e.getBoundingClientRect(),s=getComputedStyle(e),save=e===actions[2],pad=save?'0px':'10px';
+      if(Math.abs(r.width-(save?30:60))>1||Math.abs(r.height-30)>1||s.paddingLeft!==pad||s.paddingRight!==pad)throw Error('action geometry mismatch');
+      if(!!e.querySelector('[data-lucide],svg')!==save)throw Error('expected icon only on save');
+     }
      const styles=actions.map(e=>{const s=getComputedStyle(e);return [s.backgroundColor,s.borderColor,s.borderRadius,s.fontSize,s.fontWeight].join('|')});if(new Set(styles).size!==1)throw Error('action style mismatch '+styles);
     }""")
     page.screenshot(path=f'/tmp/mindex-text-actions-{engine}.png')

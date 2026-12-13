@@ -995,8 +995,8 @@ function renderPresenterBoardSubgroup(subgroup, activeIndex, serviceId, options 
             <span data-live-form-warnings data-static-warnings="${escapeAttr(JSON.stringify(staticWarnings))}">${renderPresenterWarnings(warnings)}</span>
           </button>
           ${keynoteTitle}
-          ${headerChoices}
           ${headerDbContext ? renderServiceItemLinkControl(headerDbContext.item, headerDbContext.index) : ""}
+          ${headerChoices}
           ${headerActions}
           ${standaloneStructure}
         </header>` : ""}
@@ -1060,7 +1060,7 @@ function renderPresenterBoardSubgroupInputControls(serviceId, subgroup = {}, opt
     if (dbLink && (options.headerActions || options.headerDbLink || label)) controls = controls.replace(dbLink, "");
     return `
       <div class="svc-board-subgroup-control-item${offering ? " service-offering-editor" : ""}${!options.headerActions && !label && ["lyrics_db", "score_db"].includes(servicePraiseInputMode(context.item)) ? " svc-inline-song" : ""}" data-service-id="${escapeAttr(serviceId)}" data-service-item-id="${escapeAttr(context.item.id || "")}" data-service-item-index="${escapeAttr(String(context.index))}">
-        ${label ? `<div class="svc-board-subgroup-control-head${choices ? " has-item-choices" : ""}"><span class="svc-board-subgroup-control-label">${escapeHtml(label)}</span>${choices}${dbLink}${actions}</div>` : choices}
+        ${label ? `<div class="svc-board-subgroup-control-head${choices ? " has-item-choices" : ""}"><span class="svc-board-subgroup-control-label">${escapeHtml(label)}</span>${dbLink}${choices}${actions}</div>` : choices}
         ${audioLed ? audioManager : ""}
         ${controls}
         ${label ? "" : actions}
