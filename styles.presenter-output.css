@@ -1569,12 +1569,13 @@ span.presenter-announcement-paren,
 .presenter-announcement-copy strong{font-weight:800}
 
 /* Bulletin-like announcement zones: authored copy changes, anchors stay put. */
-.presenter-announcement-layout{position:absolute;inset:8cqh 0 10cqh;display:grid;grid-template-rows:10% minmax(0,1fr) 24%;gap:3cqh;font-weight:600;line-height:1.25}
+.presenter-announcement-layout{position:absolute;inset:8cqh 0 10cqh;display:grid;grid-template-rows:10% minmax(0,1fr) auto;gap:3cqh;font-weight:600;line-height:1.25}
 .presenter-announcement-region{display:flex;flex-direction:column;gap:.7em;min-width:0;min-height:0;font-size:calc(60 * var(--presenter-stage-unit))}
 .presenter-announcement-region--welcome{width:80%;font-size:calc(50 * var(--presenter-stage-unit))}
 .presenter-announcement-region--news{padding-top:1cqh}
 .presenter-slide--liturgical-body[data-section-key="announcements"] .presenter-announcement-items{font-size:calc(60 * var(--presenter-stage-unit))}
-.presenter-announcement-region--footer{font-size:calc(50 * var(--presenter-stage-unit))}
+/* Let short footers return unused room to the news while capping long footers at 24% of the 82cqh layout. */
+.presenter-announcement-region--footer{max-height:19.68cqh;font-size:calc(50 * var(--presenter-stage-unit))}
 .presenter-announcement-layout:has(>.presenter-announcement-region--footer:empty)>.presenter-announcement-region--news{grid-row:2 / -1}
 .presenter-announcement-region--footer:empty{display:none}
 .presenter-announcement-region--footer>.presenter-announcement-item:first-child{margin-top:auto}

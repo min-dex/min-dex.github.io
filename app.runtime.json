@@ -1,6 +1,6 @@
 {
   "generator": "terser@5.44.0",
-  "version": "20261213-worship-action-layout-web",
+  "version": "20261213-announcement-footer-web",
   "options": {
     "compress": false,
     "mangle": {

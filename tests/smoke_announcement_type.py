@@ -53,6 +53,15 @@ try:
     const memo={announcementRegions:authored};
     const item={id:'announcement-fixture',label:'청소년부 광고'};
     const before=JSON.stringify(memo);
+    const compact={welcome:authored.welcome,news:['① 이번 주 모임 안내','② 수요예배 안내',
+      '③ 성탄 예배 안내','④ 온세대 예배 안내','⑤ 송구영신예배 (오후 11시) 안내'].join('\\n'),
+      footer:'◇ 함께 기도해 주세요.\\n◇ 주보를 확인해 주세요.'};
+    const paginate=news=>buildPresenterLiturgicalBodySlides(item,{sectionKey:'announcements'},0,{type_id:'children'},
+      {announcementRegions:{...compact,news}},'');
+    const compactPages=paginate(compact.news);
+    check(compactPages.length===1 && compactPages[0].announcementRegions.news===compact.news,'short footer forced item ⑤ onto a second slide');
+    const crowded=paginate(compact.news+'\\n⑥ 다음 주 안내');
+    check(crowded.length===2 && crowded[1].announcementRegions.news==='⑥ 다음 주 안내','genuine overflow must still move the whole numbered item');
     const pages=buildPresenterLiturgicalBodySlides(item,{sectionKey:'announcements'},0,{type_id:'youth'},memo,'');
     check(pages.length===1,'short numbered announcements should share one slide: '+pages.length);
     check(pages[0].announcementRegions.news===authored.news.replace('　 ',''),'numbering or continuation changed');
@@ -76,7 +85,7 @@ try:
     check(continuation && Math.abs(parseFloat(getComputedStyle(continuation).fontSize)-48)<.1,'continued subitem lost its size');
     for(const width of [1920,960]) {
       stage.style.width=width+'px';stage.style.height=(width*9/16)+'px';
-      for(const p of [...pages,...longPages]) {
+      for(const p of [...pages,...longPages,...compactPages,...crowded]) {
         stage.innerHTML=renderPresenterSlideFrame(p,{noChromakey:true});
         const box=stage.querySelector('.presenter-announcement-region--news');
         check(box&&presenterAnnouncementRegionFits(box),'page overflow at base size: '+width);
