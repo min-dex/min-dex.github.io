@@ -170,10 +170,10 @@ def run(browser, url):
     previous_mode=mode.input_value()
     mode.select_option('offering_video')
     mode.select_option(previous_mode)
-    assert page.get_by_role('searchbox',name='봉헌 영상 곡명 검색').count()==0
+    assert page.get_by_role('searchbox',name='곡명',exact=True).count()==0
     assert page.evaluate('JSON.stringify(offeringState())===beforeOffering && videoSaveCount===0')
     mode.select_option('offering_video')
-    search=page.get_by_role('searchbox',name='봉헌 영상 곡명 검색')
+    search=page.get_by_role('searchbox',name='곡명',exact=True)
     assert page.evaluate('JSON.stringify(offeringState())===beforeOffering && videoSaveCount===0 && videoRequests===0')
     search.fill('히즈쇼')
     alias_result=page.get_by_role('option',name='문들아 머리 들어라 2026-11-29')
@@ -203,7 +203,7 @@ def run(browser, url):
     search.fill('감사 노래')
     search.press('Enter')
     page.wait_for_function('videoSaveCount===1 && !state.saving',timeout=5000)
-    assert page.get_by_role('textbox',name='봉헌특송 곡명').input_value()=='감사 노래'
+    assert search.input_value()=='감사 노래'
     assert page.locator('[data-service-item-field="asset_name"]').count()==0
     summary=page.evaluate("""() => {
       const service=state.services[0];
@@ -217,12 +217,12 @@ def run(browser, url):
       });
       return {label:reloaded.label,id:reloaded.id,originalId:JSON.parse(beforeOffering).id,
         choices:projected.filter(serviceItemCanToggleOfferingSpecial).length,
-        types:slides.map(s=>s.type),title:slides[0].title,url:slides[1].videoSrc,
+        types:slides.map(s=>s.type),title:slides[0].songTitleContent.title,url:slides[1].videoSrc,
         note:parseServiceItemMemo(reloaded.memo).note,bulletin:source.order.filter(row=>row.id===reloaded.id).map(row=>[row.label,row.content])};
     }""")
     assert summary['id']==summary.pop('originalId')
     summary.pop('id')
-    assert summary=={'label':'봉헌특송','choices':1,'types':['title-content','video','blank'],'title':'감사 노래',
+    assert summary=={'label':'봉헌특송','choices':1,'types':['song-title','video','blank'],'title':'감사 노래',
                      'url':'/fixture-1.mp4','note':'보존할 메모','bulletin':[['봉헌특송','감사 노래']]},summary
     undo=page.evaluate("""() => {
       const serviceId=state.selectedServiceId;
@@ -235,14 +235,19 @@ def run(browser, url):
     }""")
     assert undo["ok"],undo
     assert mode.input_value()=='offering_video'
-    page.get_by_role('button',name='봉헌찬송',exact=True).click()
+    search.fill('다듬은 곡명')
+    page.get_by_role('button',name='현재 영상 제목으로 사용').click()
     page.wait_for_function('videoSaveCount===2 && !state.saving')
+    assert search.input_value()=='다듬은 곡명'
+    assert page.evaluate("parseServiceItemMemo(offeringState().memo).asset.url==='/fixture-1.mp4'")
+    page.get_by_role('button',name='봉헌찬송',exact=True).click()
+    page.wait_for_function('videoSaveCount===3 && !state.saving')
     assert page.evaluate("offeringState().label==='봉헌찬송' && parseServiceItemMemo(offeringState().memo).asset.url==='/fixture-1.mp4'")
     assert mode.input_value()=='offering_video'
     mode.select_option('lyrics_db')
-    page.wait_for_function('videoSaveCount===3 && !state.saving')
+    page.wait_for_function('videoSaveCount===4 && !state.saving')
     assert page.evaluate("offeringState().label==='봉헌찬송' && servicePraiseInputMode(offeringState())==='lyrics_db'")
-    assert page.get_by_role('searchbox',name='봉헌 영상 곡명 검색').count()==0
+    assert page.get_by_role('searchbox',name='곡명',exact=True).count()==0
     assert not errors,errors
     print('PASS non-children video picker, one RPC per term, stale and failed lookups, no preselection write, one atomic save, same slot/title/output/bulletin',flush=True)
 

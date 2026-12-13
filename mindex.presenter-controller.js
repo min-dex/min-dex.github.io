@@ -594,6 +594,7 @@ function schedulePresenterOutputPublish(serviceId, generation, delay = 250) {
 }
 
 function hydratePresenterOutputInBackground(serviceId, outputWindow = null, generation = state.presenter.outputGeneration) {
+  if (window.MindexOfflineWorship?.has(serviceId)) return;
   void hydratePresenterServiceData(serviceId).then(() => {
     if (!isCurrentPresenterOutputGeneration(serviceId, generation)) return;
     preparePresenterService(serviceId);
@@ -690,7 +691,7 @@ function renderPresenterControlStateUnscoped(serviceId, navigation) {
   if (state.module === "presenter" && state.selectedServiceId === serviceId) {
     const root = document.getElementById("servicePresenterControls");
     const sideRoot = refs.rightSidebar?.querySelector("[data-presenter-right-sidebar]");
-    const service = state.services.find((svc) => svc.id === serviceId);
+    const service = window.MindexOfflineWorship?.service(serviceId) || state.services.find((svc) => svc.id === serviceId);
     if (root?.isConnected && root.parentNode && service) {
       const active = state.presenter.serviceId === serviceId;
       const slides = presenterSlidesForService(serviceId);
@@ -1093,7 +1094,7 @@ function preparePresenterNavigation(serviceId) {
 }
 
 function preparePresenterService(serviceId = state.selectedServiceId) {
-  if (!serviceId) return;
+  if (!serviceId || window.MindexOfflineWorship?.activate(serviceId)) return;
   state.presenter.viewServiceId = serviceId;
   const outputItems = getServiceOutputItems(serviceId);
   if (!songCatalogLoaded && !songLoadPromise && canUseClientData()) {
@@ -1306,6 +1307,8 @@ function reconcilePresenterIndexForSlides(previousSlides = [], previousIndex = 0
 }
 
 function presenterSlidesForService(serviceId) {
+  const offlineSlides = window.MindexOfflineWorship?.slides(serviceId);
+  if (offlineSlides) return offlineSlides;
   const sourceItems = state.serviceItems[serviceId] || null;
   const signature = presenterSlideBuildSourceSignature(serviceId);
   if (state.presenter.serviceId === serviceId
@@ -1406,6 +1409,8 @@ function presenterSlideBuildSourceSignature(serviceId) {
 }
 
 function buildServicePresenterSlides(serviceId, signatureOverride = "") {
+  const offlineSlides = window.MindexOfflineWorship?.slides(serviceId);
+  if (offlineSlides) return offlineSlides;
   const key = String(serviceId || "");
   if (!key) return [];
   const signature = signatureOverride || presenterSlideBuildSourceSignature(key);

@@ -3,6 +3,9 @@ const { contextBridge, ipcRenderer, webUtils } = require("electron");
 contextBridge.exposeInMainWorld("mindexElectron", {
   isDesktop: true,
   platform: process.platform,
+  listOfflineWorship: () => ipcRenderer.invoke("mindex:offline-worship-list"),
+  openOfflineWorship: id => ipcRenderer.invoke("mindex:offline-worship-open", id),
+  prepareOfflineWorship: snapshot => ipcRenderer.invoke("mindex:offline-worship-prepare", snapshot),
   getBuildInfo: () => ipcRenderer.invoke("mindex:get-build-info"),
   scripturePackCatalog: () => ipcRenderer.invoke("mindex:scripture-pack-catalog"),
   scripturePackChapter: (id, book, chapter) => ipcRenderer.invoke("mindex:scripture-pack-chapter", id, book, chapter),

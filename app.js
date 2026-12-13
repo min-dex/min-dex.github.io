@@ -741,8 +741,15 @@ async function init() {
   const legacyProject = safeStorageGet("local", STORAGE.url, "");
   connectClient();
   if (state.client) {
-    await (globalThis.MindexInstalledScripture?.initializeStorage(legacyProject)
-      || window.MINDEX_SERVER_STORAGE.initialize(state.client, state.config.url, {legacyProject, prepare: prepareLegacyServerValue}));
+    try {
+      await (globalThis.MindexInstalledScripture?.initializeStorage(legacyProject)
+        || window.MINDEX_SERVER_STORAGE.initialize(state.client, state.config.url, {legacyProject, prepare: prepareLegacyServerValue}));
+    } catch (error) {
+      const downloaded = await window.mindexElectron?.listOfflineWorship?.().catch(() => []);
+      if (!downloaded?.length) throw error;
+      state.client = null;
+      state.connectionError = "서버에 연결하지 못했어요. 내려받은 예배는 사용할 수 있어요.";
+    }
     applyTheme(readTheme());
     applyPresenterThumbLevel(readPresenterThumbLevel());
     pendingSundayEditSync.clear();
@@ -2529,6 +2536,7 @@ async function applyBrowserHistorySnapshot(snapshot, { pageTab = false } = {}) {
     if (!isCurrent()) return;
     persistUiState();
     render();
+    if (window.MindexOfflineWorship?.has(state.selectedServiceId)) return;
     if (state.module === "scripture" && !state.scriptures.length && !state.scriptureError) {
       if (!state.scriptureBooks.length) await loadScriptureBooks({ silent: true });
       if (!isCurrent()) return;
@@ -16576,6 +16584,7 @@ function renderHomeStart() {
           </div>
         </section>
       </div>
+      ${window.MindexOfflineWorship?.browseButton() || ""}
       ${renderHomeRecentWork()}
     </main>`;
   refreshIcons();
@@ -16720,6 +16729,7 @@ function renderConnectionEmptyDetail(message = DB_CONNECTION_EMPTY_MESSAGE) {
         <div class="empty-detail-inner">
           <p class="empty-verse">${renderHomeVerseText(verse.text)}</p>
           ${meta ? `<span>${escapeHtml(meta)}</span>` : ""}
+          ${window.MindexOfflineWorship?.browseButton() || ""}
         </div>
       </div>
     `;
@@ -16732,6 +16742,7 @@ function renderAuthRequiredDetail() {
         <form class="empty-detail-inner auth-panel" data-auth-form>
           <p class="empty-verse">로그인이 필요합니다</p>
           <span>관리자 계정으로 로그인해야 Mindex 데이터를 열 수 있습니다.</span>
+          ${window.MindexOfflineWorship?.browseButton() || ""}
           <label class="auth-field">
             <span>Email</span>
             <input type="email" data-auth-email value="${escapeAttr(email)}" autocomplete="email" placeholder="name@example.com" />
@@ -17084,6 +17095,7 @@ function scrollListItemIntoView(item) {
 
 function renderDetail() {
   if (state.module !== "presenter") setRightSidebarContent("");
+  if (window.MindexOfflineWorship?.render()) return;
   const localReader = state.module === "scripture" && globalThis.MindexInstalledScripture?.get();
   const needsSignIn = isAuthRequired() && !state.auth.session && !(localReader && !state.client);
   if (needsSignIn) {
@@ -27034,8 +27046,7 @@ function renderServiceEditorTitleControl(item, origIndex, attrs = {}, model = se
   if (!attrs.isDefault && serviceItemCanToggleOfferingSpecial(item)) {
     const video = isOfferingVideoItem(item, model.parsed);
     if (video || offeringVideoDrafts.get(model.service)?.has(item.id)) {
-      return renderOfferingVideoInput(item, origIndex, model, video)
-        + (video ? renderOfferingVideoTitle(item, origIndex, model.parsed, model.service?.id || item.service_id) : "");
+      return renderOfferingVideoInput(item, origIndex, model, video);
     }
   }
   if(fieldAttr==="data-service-item-field" && !attrs.isDefault && isAnnouncementTextInputItem(item))return renderServiceAnnouncementEditor(item,origIndex,attrs.service?.id||state.selectedServiceId,parseServiceItemMemo(item.memo));
@@ -29431,7 +29442,6 @@ function renderPresenterServiceAssetInput(item, index, memo, options = {}) {
   const offeringVideo = isOfferingVideoItem(item, memo);
   return `
     <div class="svc-reference-media-input${commonLayout ? ` svc-reference-media-input--asset svc-reference-media-input--${escapeAttr(kind)}` : ""}">
-      ${renderOfferingVideoTitle(item, index, memo, serviceId)}
       ${kind === "video" ? renderPresenterInputVideoControls(asset, [serviceId,item.id||index]) : ""}
       ${reference ? renderPresenterMediaPlacementInput(item, serviceId) : ""}
       <div class="svc-reference-media-toolbar${commonLayout ? " svc-reference-media-toolbar--asset" : ""}">
@@ -29651,6 +29661,7 @@ function renderPresenterControlsTop(service, slides, active, index) {
   const mode = presenterControllerMode(service, { active, count, current, outputOpen, outputOpenElsewhere, safeIndex });
   const warmup = presenterOutputWarmupUiState(service.id, { active, outputOpen });
   const previewSlide = presenterLiveStatusPreviewSlide(slides, safeIndex, { active, outputOpen });
+  const audioSyncStatus = presenterAudioSyncStatus(service.id);
   return `
       <div class="svc-presenter-top" data-output-live="${outputOpen}">
         <div class="svc-presenter-monitor">
@@ -29682,6 +29693,7 @@ function renderPresenterControlsTop(service, slides, active, index) {
           </div>
         </div>
         <div class="svc-presenter-actions">
+        <span class="svc-presenter-mode" role="status" data-audio-sync-status="${escapeAttr(service.id)}"${audioSyncStatus ? "" : " hidden"}>${escapeHtml(audioSyncStatus)}</span>
           <div class="svc-presenter-video-health" data-presenter-video-health data-service-id="${escapeAttr(service.id)}">${outputOpen ? renderPresenterVideoHealthControl(service.id) : ""}</div>
           <div class="svc-presenter-preview-media" ${previewSlide?.pptx ? "" : "hidden"}>${previewSlide?.pptx ? `
             <span>PPT 정지 미리보기 · 클릭 ${presenterPptxStep(state.presenter, previewSlide)}/${Number(previewSlide.pptx.clicks) || 0}</span>

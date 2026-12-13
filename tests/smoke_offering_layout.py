@@ -60,7 +60,7 @@ try:
        const types=editor.querySelectorAll('select[data-offering-video-mode]');
        if(types.length!==1 || !Array.from(types[0].options).some(option=>option.text==='DB: 영상'))throw Error('missing shared video source select');
        if(types[0].value==='offering_video' && !editor.querySelector('[data-offering-video-search]'))throw Error('missing video search');
-       if(editor.querySelector('[data-service-item-field="offering_video_title"]')&&editor.querySelector('[data-service-item-field="asset_name"]'))throw Error('video title fields duplicated');
+       if(types[0].value==='offering_video' && (editor.querySelectorAll('input[name=query]').length!==1 || editor.querySelector('[data-service-item-field="offering_video_title"],[data-service-item-field="asset_name"]')))throw Error('video editor must have only one title and search field');
        if(document.querySelectorAll('[data-service-item-commit]').length!==1)throw Error('duplicate save');
        if(editor.scrollWidth>editor.clientWidth+1)throw Error('editor overflow');
        for(const button of document.querySelectorAll('.service-offering-modes > button, .svc-board-subgroup-commit, .svc-reference-media-upload, .svc-board-subgroup-audio-upload, .svc-progression-media > summary')) {

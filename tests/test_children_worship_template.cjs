@@ -114,15 +114,17 @@ const items=groupWorshipElements(rows.sections,rows.elements)[service.id];
 const offeringVideo={id:'offering-media-fixture',label:'봉헌영상',service_id:service.id,_worshipSectionKey:'offering',_worshipSlotKey:'offering.media',
  memo:serializeServiceItemMemo({elementType:'video',inputMode:'asset',asset:{kind:'video',url:CHILDREN_OFFERING_VIDEO_URL,name:CHILDREN_OFFERING_VIDEO_NAME}})};
 const storedVideoMemo=offeringVideo.memo;
-assert.match(renderOfferingVideoTitle(offeringVideo,0,parseServiceItemMemo(storedVideoMemo),service.id),/봉헌찬양 곡명/);
+const videoEditor=renderOfferingVideoInput(offeringVideo,0,serviceItemEditorModel(offeringVideo,{service}),true);
+assert.match(videoEditor,/name="query" value="문들아 머리 들어라"/);
+assert.doesNotMatch(videoEditor,/offering_video_title/);
 const originalSlides=withPresenterElementTrailingBlanks(buildPresenterSlidesForServiceItem(offeringVideo,service,0,{allowHydration:false}),service);
-assert.deepEqual(Array.from(originalSlides,s=>s.type),['title-content','video','blank']);
-assert.equal(originalSlides[0].title,CHILDREN_OFFERING_VIDEO_TITLE);
+assert.deepEqual(Array.from(originalSlides,s=>s.type),['title-assignee','video','blank']);
+assert.equal(originalSlides[0].songTitleContent.title,CHILDREN_OFFERING_VIDEO_TITLE);
 assert.equal(originalSlides[1].videoSrc,CHILDREN_OFFERING_VIDEO_URL);
 assert.equal(offeringVideo.memo,storedVideoMemo);
 applyServiceItemMetadataField(offeringVideo,{dataset:{serviceItemField:'offering_video_title'},value:'직접 입력한 영상 곡명'},service);
 const slides=withPresenterElementTrailingBlanks(buildPresenterSlidesForServiceItem(offeringVideo,service,0,{allowHydration:false}),service);
-assert.equal(slides[0].title,'직접 입력한 영상 곡명');
+assert.equal(slides[0].songTitleContent.title,'직접 입력한 영상 곡명');
 assert.deepEqual(slides[1],{...originalSlides[1],elementTitle:'직접 입력한 영상 곡명'},
   'Title edit updates the element caption and preserves every video and playback field');
 const videoRow={id:offeringVideo.id,section_id:offering.id,sort_order:1,element_type:'video',source_ref:{label:'봉헌영상',slotKey:'offering.media'},config:{elementType:'video'}};

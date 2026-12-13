@@ -1618,7 +1618,7 @@ function presenterStatePayload(serviceId = state.presenter.serviceId) {
   const backgroundImages = presenterBackgroundSourcesForService(service, {
     includeChromakeyCleanSlides: hasCleanSlides,
   });
-  return {
+  const payload = {
     serviceId,
     outputSessionId: state.presenter.outputSessionId || "",
     serviceType: service?.type_id || "",
@@ -1640,6 +1640,7 @@ function presenterStatePayload(serviceId = state.presenter.serviceId) {
     livePraise: null,
     updatedAt: Date.now(),
   };
+  return window.MindexOfflineWorship?.outputPayload(payload) || payload;
 }
 
 function readPresenterControllerRestorePayload() {

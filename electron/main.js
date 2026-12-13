@@ -6,6 +6,8 @@ const { createUpdateController } = require("./updater");
 const { importKeynoteDeck } = require("./keynote-importer");
 const { pathToFileURL } = require('node:url');
 const { mediaPackRedirect, readMediaManifest } = require("./shared-media-pack");
+const { createOfflineWorship } = require("./offline-worship");
+const offlineWorship = createOfflineWorship(path.join(app.getPath("userData"), "offline-worship"), app.getAppPath());
 const { createScripturePackReader } = require("./scripture-packs");
 const scripturePacks = createScripturePackReader([
   path.join(app.getPath("userData"), "mindex-packs", "scripture"),
@@ -265,6 +267,14 @@ function scripturePackRequest(event, action, ...args) {
 ipcMain.handle("mindex:scripture-pack-catalog", event => scripturePackRequest(event, "catalog"));
 ipcMain.handle("mindex:scripture-pack-chapter", (event, ...args) => scripturePackRequest(event, "chapter", ...args));
 ipcMain.handle("mindex:scripture-pack-search", (event, ...args) => scripturePackRequest(event, "search", ...args));
+for (const action of ["list", "open", "prepare"]) {
+  ipcMain.handle(`mindex:offline-worship-${action}`, (event, data) => {
+    if (!isControllerRequest(event) || event.senderFrame.url.split(/[?#]/)[0] !== pathToFileURL(indexPath()).href
+      || (testIsolation && action === "prepare")) return null;
+    return offlineWorship[action](data);
+  });
+}
+
 
 function updateRequest(event, action) {
   if (!isControllerRequest(event)) return { ok: false, reason: "untrusted-window" };
@@ -354,7 +364,8 @@ ipcMain.handle('mindex:keynote-bridge-request',async(event,payload)=>{
 app.whenReady().then(() => {
   const installedMedia = path.join(app.getPath("userData"), "mindex-packs", "media");
   const bundledMedia = path.join(process.resourcesPath, "shared-media-pack");
-  const redirectMedia = mediaPackRedirect(appRoot(), [installedMedia, bundledMedia]);
+  const redirectPackMedia = mediaPackRedirect(appRoot(), [installedMedia, bundledMedia]);
+  const redirectMedia = url => offlineWorship.redirect(url) || redirectPackMedia(url);
   const target = session.defaultSession;
   if (testIsolation) {
     testIsolation.redirectLocalMedia = redirectMedia;

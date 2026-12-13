@@ -110,8 +110,8 @@ function patchPresenterControlTree(current, next) {
   for (const attr of [...next.attributes]) {
     if (current.getAttribute(attr.name) !== attr.value) current.setAttribute(attr.name, attr.value);
   }
-  const editingLiveScripture = current === document.activeElement && current.matches?.("[data-live-scripture-input]");
-  if (current instanceof HTMLInputElement && !editingLiveScripture && !preserveCitationDraft && !current._videoSeekOwner && current.value !== next.value) current.value = next.value;
+  const editingTransientInput = current === document.activeElement && current.matches?.("[data-live-scripture-input], [data-offering-video-search] input[name=query]");
+  if (current instanceof HTMLInputElement && !editingTransientInput && !preserveCitationDraft && !current._videoSeekOwner && current.value !== next.value) current.value = next.value;
   const previousChildren = [...current.childNodes];
   const nextChildren = [...next.childNodes];
   let patched = true;
@@ -333,6 +333,7 @@ function renderPresenterScreenManagement(serviceId, slides = []) {
       ${toggle('transparent', '투명', 'layers')}
     </div>
     ${globalThis.MindexPresenterRefresh?.controls(serviceId, slides) || ''}
+    ${window.MindexOfflineWorship?.controls(serviceId) || ''}
   </section>`;
 }
 
@@ -680,7 +681,28 @@ function syncPresenterFocusView() {
   schedulePresenterPreviewLayoutUpdate(panel);
 }
 
+function presenterAudioSyncStatus(serviceId) {
+  const music = state.serviceMusic;
+  const presenter = state.presenter;
+  if (music.ownerServiceId !== serviceId || music.mode !== "presenter-audio") return "";
+  const slide = presenter.slides[presenter.index];
+  const timeline = presenterSyncTimelineForSlide(slide);
+  if (music.pending) return "동기화 음원 준비 중";
+  if (music.fadeStop) return "동기화 음원 정지 중";
+  if (!music.playing) return music.audio?.currentTime > 0 ? "동기화 음원 일시정지" : music.sourceKey ? "동기화 음원 정지" : "";
+  if (music.autoSyncSuspended) return "자동 넘김 해제";
+  if (presenter.serviceId !== serviceId || presenter.safetyBlank || presenter.liveScripture?.active || window.MindexPresenterRefresh?.frozen(serviceId)
+    || !timeline || (slide.syncTimeline?.localTiming && music.timingGroupId !== timeline.groupId)
+    || normalizePresenterMediaSource(music.sourceKey) !== timeline.audioSrc) return "음원 재생 중 · 자동 넘김 대기";
+  return "음원 재생 중 · 자동 넘김";
+}
+
 function syncPresenterFocusMusic() {
+  for (const status of document.querySelectorAll("[data-audio-sync-status]")) {
+    const text = presenterAudioSyncStatus(status.dataset.audioSyncStatus);
+    if (status.textContent !== text) status.textContent = text;
+    status.hidden = !text;
+  }
   const panel = document.querySelector('[data-presenter-focus-panel]:not([hidden])');
   if (!panel) return;
   const music = state.serviceMusic;
@@ -691,7 +713,9 @@ function syncPresenterFocusMusic() {
     && !state.presenter.safetyBlank && !state.presenter.liveScripture?.active
     && slide?.songTimingEligible && slide.syncTimeline?.groupId === music.timingGroupId;
   const label = !music.sourceKey ? '연결된 음원 없음' : `${music.pending ? '음원 준비 중' : music.playing ? '음원 재생 중' : '음원 정지 / 일시정지'}${sync ? music.autoSyncSuspended ? ' · 자동 넘김 해제' : ' · 자동 넘김' : ''}${music.sourceKey && !own ? ' · 다른 예배 음원' : ''}`;
-  panel.querySelector('[data-focus-music-status]').textContent = label;
+  const status = panel.querySelector('[data-focus-music-status]');
+  const text = presenterAudioSyncStatus(state.selectedServiceId) || label;
+  if (status.textContent !== text) status.textContent = text;
   panel.querySelectorAll('[data-focus-music]').forEach(button => { button.disabled = !own || !music.sourceKey; });
   const toggle = panel.querySelector('[data-focus-music="toggle"]');
   if (toggle) {

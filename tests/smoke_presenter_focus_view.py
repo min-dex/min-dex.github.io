@@ -90,6 +90,24 @@ try:
     assert page.evaluate("focusDraft===document.querySelector('[data-service-item-field=raw_title]') && focusDraft.value==='아직 저장하지 않은 제목' && focusAudio===state.serviceMusic.audio && focusAudio.currentTime===42 && focusItems===JSON.stringify(state.serviceItems)")
     assert '자동 넘김 해제' in page.locator('[data-focus-music-status]').inner_text(), page.evaluate("({label:document.querySelector('[data-focus-music-status]').textContent,selected:state.selectedServiceId,owner:state.serviceMusic.ownerServiceId,source:state.serviceMusic.sourceKey,mode:state.serviceMusic.mode,group:state.serviceMusic.timingGroupId,suspended:state.serviceMusic.autoSyncSuspended})")
     assert page.locator('[data-focus-music-label]').inner_text() == '일시정지 · P'
+    assert page.locator('[data-audio-sync-status]').text_content() == '자동 넘김 해제'
+    states=page.evaluate('''()=>{
+      const music=state.serviceMusic, p=state.presenter;
+      const original=p.slides[p.index], previousServiceId=p.serviceId;
+      p.serviceId=state.selectedServiceId;
+      p.slides[p.index]={...original,syncTimeline:{localTiming:true,groupId:music.timingGroupId,audioSrc:music.sourceKey,start:0}};
+      music.autoSyncSuspended=false;
+      const status=()=>{syncPresenterFocusMusic();return document.querySelector('[data-audio-sync-status]').textContent;};
+      const following=status();
+      p.safetyBlank=true;
+      const blank=status();
+      p.safetyBlank=false;
+      music.playing=false;
+      const paused=status();
+      music.playing=true;music.autoSyncSuspended=true;p.slides[p.index]=original;p.serviceId=previousServiceId;syncPresenterFocusMusic();
+      return [following,blank,paused];
+    }''')
+    assert states == ['음원 재생 중 · 자동 넘김','음원 재생 중 · 자동 넘김 대기','동기화 음원 일시정지']
     assert page.evaluate('''()=>{const b=document.querySelector('[data-focus-music="toggle"]');const text=b.firstChild;syncPresenterFocusMusic();return text===b.firstChild}''')
     for playing,pending,icon in ((False,False,'play'),(True,False,'pause'),(False,True,'loader-circle')):
       page.evaluate('([playing,pending])=>{state.serviceMusic.playing=playing;state.serviceMusic.pending=pending;syncPresenterFocusMusic()}',[playing,pending])

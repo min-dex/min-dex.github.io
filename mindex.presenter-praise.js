@@ -1,7 +1,10 @@
 function presenterSlidesWithIntroSlide(item = {}, section = {}, index = 0, memo = emptyServiceItemMemo(), slides = []) {
   const list = Array.isArray(slides) ? slides.filter(Boolean) : [];
   if (!list.length) return list;
-  const introSlide = presenterIntroSlideFromMemo(item, section, index, memo);
+  const title = memo.introSlide?.title;
+  const introSlide = title && !memo.introSlide.body && isOfferingVideoItem(item, memo)
+    ? { ...presenterSongTitleSlide(item, section, null, null, title, index), _introSlide: true }
+    : presenterIntroSlideFromMemo(item, section, index, memo);
   if (!introSlide) return list;
   const introBody = presenterTitleContentBodyText(introSlide);
   const alreadyPresent = list.some((slide) =>

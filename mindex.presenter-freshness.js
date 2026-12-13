@@ -39,7 +39,7 @@
     const plan = presenterFormPlanForServiceItem(version, item, song);
     return !plan.warnings.length && plan.forms.length > 0 && plan.forms.every(form => form._presenterTitle);
   }
-  async function verify(serviceId, token = null, transition = false) {
+  async function verify(serviceId, token = null, transition = false, adoptSession = true) {
     const outputService = state.presenter.serviceId, outputSession = state.presenter.outputSessionId;
     const client = state.client, project = state.config.url, selected = state.selectedServiceId, generation = state.presenter.outputGeneration;
     if (!client) throw Error('DB에 연결한 뒤 송출을 시작해 주세요.');
@@ -74,7 +74,7 @@
     songs.forEach(s => map.set(s.id, s));state.songs = [...map.values()];clearSearchCaches();presenterSlideBuildCache.delete(serviceId);
     const verified = { serviceId, revision: after, songs: new Map(songs.map(s => [s.id, structuredClone(s)])), notified: false };
     if (transition) return () => { session = verified; };
-    session = verified;
+    if (adoptSession) session = verified;
     return true;
   }
   async function prepareNext(serviceId, transfer, currentRequest) {
@@ -99,6 +99,7 @@
       }
       return true;
     }
+    if (window.MindexOfflineWorship?.has(serviceId)) return true;
     if (pending) return false;
     // Reserve inside the click gesture, but never send slides before verification.
     const reserved = !window.mindexElectron?.openPresenterOutput ? window.open('about:blank', 'mindexPresenterOutput', presenterOutputWindowFeatures(resolvePresenterTargetScreenRect())) : null;
