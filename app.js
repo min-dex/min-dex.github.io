@@ -27063,6 +27063,8 @@ function renderServiceEditorTitleControl(item, origIndex, attrs = {}, model = se
   if (!model.showTitle) {
     return `<div class="svc-edit-title-wrap svc-edit-title-wrap--empty">${renderServiceItemLinkControl(item, origIndex)}</div>`;
   }
+  const link = renderServiceItemLinkControl(item, origIndex);
+  const medley = model.song && !attrs.isDefault && serviceItemConnectedPraise(item, model.parsed)?.groupId;
   return `
     <div class="svc-edit-title-wrap${model.strictSong ? " svc-edit-title-wrap--song" : ""}${invalidClass}">
       ${renderServicePraiseInputModeControl(item, origIndex, model)}
@@ -27080,9 +27082,10 @@ function renderServiceEditorTitleControl(item, origIndex, attrs = {}, model = se
         ${invalidAttr}
         aria-label="${escapeAttr(attrs.titleAriaLabel || (attrs.isDefault ? "기본 항목 내용" : "항목 내용"))}"
       />
+      ${medley ? link : ""}
       ${renderServiceSongPicker(item, origIndex, model)}
       ${attrs.hideFormControls ? "" : renderServiceEditorFormControls(item, origIndex, model, { compact: true, placeholder: "송폼", hideProgression: attrs.hideProgression })}
-      ${renderServiceItemLinkControl(item, origIndex)}
+      ${medley ? "" : link}
     </div>`;
 }
 

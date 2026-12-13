@@ -57,6 +57,33 @@ try:
      assert form.evaluate('e=>document.activeElement===e && e.selectionStart===2 && e.selectionEnd===5')
 
      assert page.evaluate("widthBefore===JSON.stringify({service:state.services[0],song:state.songs[0],item:state.serviceItems['width-fixture'][0]})")
+   page.evaluate('''()=>{
+     const service=state.services[0],item=state.serviceItems[service.id][0],host=document.querySelector('#width-host');
+     const contexts=[item,{...item,id:'second',label:'찬양 2'}].map((item,index)=>({item,index,service}));
+     presenterBoardSubgroupInputContexts=()=>contexts;
+     presenterBoardSubgroupItemContext=()=>contexts[0];
+     presenterBoardSubgroupDisplay=()=>({label:'찬양 1–2',title:''});
+     renderPresenterBoardStructureActions=()=>'<div class="svc-board-inline-structure-actions">관리</div>';
+     host.innerHTML=renderPresenterBoardSubgroup({slides:[],name:'찬양'},-1,service.id,{showHead:true});
+     if(!host.querySelector('header .svc-board-inline-structure-actions'))throw Error('group actions missing');
+     const rows=host.querySelectorAll('.svc-inline-song');
+     rows[1].querySelector('.svc-song-picker--linked').remove();
+     rows[1].querySelector('.svc-edit-title').value='긴 곡명 '.repeat(10);
+     setServiceInputFeedback(rows[0],'saving');setServiceInputFeedback(rows[1],'error');
+     for(const width of [288,320,520,560,800,890,959,960,1100,1500]){
+       host.style.width=width+'px';
+       const boxes=[...rows].map(row=>{
+         if(row.scrollWidth>row.clientWidth+1)throw Error('medley overflow '+width);
+         return ['.svc-edit-title + .svc-item-link','.svc-medley-unlink','.svc-progression-media > summary','.svc-board-subgroup-audio-upload','[data-service-item-commit]'].map(selector=>{
+           const r=row.querySelector(selector).getBoundingClientRect();
+           return [r.left,r.top-row.getBoundingClientRect().top];
+         });
+       });
+       if(boxes[0].some(([x,y],i)=>Math.abs(x-boxes[1][i][0])>1 || Math.abs(y-boxes[1][i][1])>1)
+         || boxes.some(row=>row.slice(1).some(([,y])=>Math.abs(y-row[1][1])>1)))
+         throw Error('medley buttons misaligned '+width+' '+JSON.stringify(boxes));
+     }
+   }''')
    for mode in ['lyrics_db','manual_praise','audio_praise']:
     for label in ['찬양 1','특송']:
      page.evaluate("""({mode,label})=>{

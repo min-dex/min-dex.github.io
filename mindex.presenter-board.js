@@ -963,7 +963,8 @@ function renderPresenterBoardSubgroup(subgroup, activeIndex, serviceId, options 
     ? renderPresenterAssetNameInput(keynoteAsset.name, headerContext.index, serviceId, "참고 화면 제목", "svc-reference-media-title--header")
     : "";
   const structureActions = context ? renderPresenterBoardStructureActions(serviceId, context) : "";
-  const structureIndex = inputContexts.some(({ index }) => index === context?.index) ? context.index : null;
+  const medleyHeader = options.showHead && inputContexts.length > 1 && inputContexts.every(({item}) => serviceItemConnectedPraise(item));
+  const structureIndex = !medleyHeader && inputContexts.some(({ index }) => index === context?.index) ? context.index : null;
   const inputControls = renderPresenterBoardSubgroupInputControls(serviceId, subgroup, {
     headerActions: Boolean(headerContext), headerDbLink: Boolean(headerDbContext), structureIndex, structureActions, hideAssetName: Boolean(keynoteTitle), headerChoices: Boolean(headerChoices),
   });

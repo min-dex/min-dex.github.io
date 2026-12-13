@@ -5622,6 +5622,38 @@ body[data-module="praise"] .praise-forms-panel .version-compare-column {
   }
   #servicePresenterControls .svc-board-subgroup-control-item,
   #servicePresenterControls .svc-board-subgroup-flow { gap: 5px; }
+  /* Keep medley commands together even when only some songs have a version picker. */
+  #servicePresenterControls .svc-board-subgroup-controls--stacked:has(.svc-medley-unlink) {
+    row-gap: 10px;
+  }
+  #servicePresenterControls .svc-board-subgroup-controls--stacked .svc-inline-song:has(.svc-medley-unlink) .svc-edit-title {
+    flex: 0 1 calc(50% - 300px);
+  }
+  @container (width < 960px) {
+    #servicePresenterControls .svc-board-subgroup-controls--stacked .svc-inline-song:has(.svc-medley-unlink) .svc-edit-title {
+      flex-basis: calc(50% - 140px);
+    }
+    #servicePresenterControls .svc-board-subgroup-controls--stacked .svc-board-subgroup-flow:has(> .svc-medley-unlink) {
+      flex-basis: 100%;
+    }
+  }
+  @container (width < 320px) {
+    #servicePresenterControls .svc-board-subgroup-controls--stacked .svc-medley-unlink { padding-inline: 2px; }
+    #servicePresenterControls .svc-board-subgroup-controls--stacked .svc-board-subgroup-flow:has(.svc-medley-unlink) .svc-input-status {
+      width: 50px;
+      flex-basis: 50px;
+      min-width: 50px;
+    }
+  }
+  @container (width < 560px) {
+    #servicePresenterControls .svc-board-subgroup-controls--stacked .svc-board-subgroup-control-item:has(.svc-medley-unlink) .svc-praise-input-mode-control {
+      flex-basis: 110px;
+    }
+    #servicePresenterControls .svc-board-subgroup-controls--stacked .svc-board-subgroup-control-item:has(.svc-medley-unlink) .svc-edit-title {
+      flex-basis: calc(100% - 145px);
+      min-width: min(100%, 105px);
+    }
+  }
   /* Validation changes color, never the text inset or border geometry. */
   #servicePresenterControls .svc-board-subgroup-controls :is(
     input:not([type]), input[type="text"], input[type="search"], input[type="url"], input[type="number"], select, textarea
