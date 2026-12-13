@@ -255,6 +255,10 @@ summary.svc-editor-action::-webkit-details-marker { display: none; }
 .svc-offering-video-search > .svc-song-picker[role="listbox"] { position: static; width: auto; box-shadow: none; }
 .svc-offering-video-search > .svc-song-picker[hidden] { display: none; }
 .svc-offering-video-search > .btn { justify-self: start; }
+.service-offering-editor:has(.svc-offering-video-search) > .svc-reference-media-input {
+  flex-basis: 100%;
+}
+
 .offline-worship-dialog { max-width:min(90vw,34rem); border:1px solid var(--line); border-radius:10px; background:var(--panel); color:var(--ink); padding:20px; }
 .offline-worship-dialog h2 { margin:0 0 12px; }
 .offline-worship-list { display:grid; gap:8px; max-height:55vh; overflow:auto; margin-bottom:12px; }

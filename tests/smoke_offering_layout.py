@@ -36,6 +36,13 @@ try:
       const item=state.serviceItems[service.id][index];
       if(!item)throw Error('Offering identity lost');
       if(!replaceServiceOfferingSpecial(item,mode))throw Error('transition failed');
+      if(mode==='video'&&innerWidth!==320){
+        const memo=parseServiceItemMemo(item.memo);
+        memo.asset={kind:'video',name:'fixture.mp4',url:'/fixture-offering.mp4'};
+        memo.introSlide={title:'문들아 머리 들어라'};
+        item.memo=serializeServiceItemMemo(memo);
+      }
+
       const context={item,index,service};
       presenterBoardSubgroupInputContexts=()=>[context];presenterBoardSubgroupItemContext=()=>context;
       presenterBoardSubgroupDisplay=()=>({label:item.label,title:item.raw_title});
@@ -61,6 +68,14 @@ try:
        if(types.length!==1 || !Array.from(types[0].options).some(option=>option.text==='DB: 영상'))throw Error('missing shared video source select');
        if(types[0].value==='offering_video' && !editor.querySelector('[data-offering-video-search]'))throw Error('missing video search');
        if(types[0].value==='offering_video' && (editor.querySelectorAll('input[name=query]').length!==1 || editor.querySelector('[data-service-item-field="offering_video_title"],[data-service-item-field="asset_name"]')))throw Error('video editor must have only one title and search field');
+       if(types[0].value==='offering_video'){
+         const search=editor.querySelector('[data-offering-video-search]');
+         const media=editor.querySelector('.svc-reference-media-input');
+         if(!media || box(media).y<box(search).y+box(search).h)throw Error('video controls must start below the song field');
+         if(innerWidth!==320 && (search.elements.query.value!=='문들아 머리 들어라' || !media.querySelector('[data-service-item-field="asset_url"][type=hidden]')))throw Error('connected title or video source was lost');
+
+       }
+
        if(document.querySelectorAll('[data-service-item-commit]').length!==1)throw Error('duplicate save');
        if(editor.scrollWidth>editor.clientWidth+1)throw Error('editor overflow');
        for(const button of document.querySelectorAll('.service-offering-modes > button, .svc-board-subgroup-commit, .svc-reference-media-upload, .svc-board-subgroup-audio-upload, .svc-progression-media > summary')) {

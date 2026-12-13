@@ -29456,7 +29456,7 @@ function renderPresenterServiceAssetInput(item, index, memo, options = {}) {
         ${options.headerActions ? "" : renderPresenterAssetUpload(item, index, memo, serviceId)}
       </div>
       ${offeringVideo || options.hideAssetName ? "" : renderPresenterAssetNameInput(asset.name, index, serviceId, nameLabel, "", commonLayout ? `${typeLabel} 이름` : nameLabel)}
-      ${renderPresenterServiceAssetUrlInput(asset, index, serviceId, reference ? "참고 화면 공개 링크" : `${item.label || "파일"} 링크`, reference ? "공개 링크" : "파일/링크", "파일을 선택하거나 공개 URL 입력")}
+      ${renderPresenterServiceAssetUrlInput(asset, index, serviceId, reference ? "참고 화면 공개 링크" : `${item.label || "파일"} 링크`, reference || offeringVideo ? "공개 링크" : "파일/링크", offeringVideo ? "영상 URL" : "파일을 선택하거나 공개 URL 입력")}
       ${renderPresenterReferenceMediaPreview(asset, kind, [serviceId,item.id||index])}
       ${reference ? renderPresenterMediaOrder(item, serviceId) : ""}
     </div>`;
