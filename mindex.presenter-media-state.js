@@ -241,6 +241,11 @@ function presenterInputVideoState(row, video = presenterManagedVideoState()) {
   return video;
 }
 
+function presenterMediaEditorToggle() {
+  return `<button type="button" class="btn subtle svc-media-editor-toggle" aria-expanded="false"
+    onclick="this.setAttribute('aria-expanded', this.getAttribute('aria-expanded') !== 'true')">편집</button>`;
+}
+
 function renderPresenterInlineMediaPlayer(binding, label, buttons, seek = "") {
   return `<span class="svc-music-player svc-music-player--inline" ${binding}>
     <span class="svc-music-label">${escapeHtml(label)}</span><span class="svc-music-transport">${buttons}</span>${seek}</span>`;
@@ -458,6 +463,7 @@ function renderPresenterBoardItemAudioControls(serviceId, context = {}, options 
     <div class="svc-board-subgroup-audio${source ? " has-audio svc-audio-manager" : ""}${childrenAudio ? " svc-children-audio" : ""}" aria-label="${escapeAttr(`${context.item.label || "찬양"} 음원 관리`)}">
       ${source ? `
         ${renderPresenterInputAudioControls(source, label, serviceId, context.item.id, entries.some(({slide}) => slide.syncTimeline?.localTiming))}` : ""}
+      ${childrenAudio && source ? presenterMediaEditorToggle() : ""}
       ${childrenAudio && source ? globalThis.MindexSongTiming?.statusMarkup(context, entries) || '<span class="svc-children-audio-hint">송출 중 제목에서 <kbd>P</kbd> 재생</span>' : ""}
       <div class="svc-board-subgroup-audio-actions">
         ${!source && childrenAudio ? `<button class="btn secondary svc-editor-action" type="button" data-song-timing-open data-service-id="${escapeAttr(serviceId)}" data-element-id="${escapeAttr(context.item.id)}" aria-label="등록된 음원이 없습니다. 버전 음원·타이밍 열기">음원 추가</button>` : ""}

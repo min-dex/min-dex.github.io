@@ -307,3 +307,61 @@ summary.svc-editor-action::-webkit-details-marker { display: none; }
   white-space: nowrap;
 }
 .svc-presenter-screen-caption > small:empty { display: none; }
+
+/* Connected DB media share the title row. The player stays mounted while editing. */
+.svc-media-editor-toggle.btn { display:none; }
+#servicePresenterControls .svc-board-subgroup-control-item:has(.svc-media-editor-toggle) {
+  align-items:center;
+  gap:5px 8px;
+}
+#servicePresenterControls .svc-audio-manager:has(> .svc-media-editor-toggle) {
+  flex:1.5 1 400px;
+  gap:5px;
+  padding:0;
+}
+#servicePresenterControls .svc-audio-manager:has(> .svc-media-editor-toggle) > .svc-music-player--inline {
+  flex:1 1 285px;
+  padding:0 5px 0 0;
+  gap:3px;
+  border:0;
+  background:transparent;
+}
+#servicePresenterControls .svc-audio-manager:has(> .svc-media-editor-toggle) .svc-music-label {
+  max-width:10em;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+#servicePresenterControls .svc-audio-manager:has(> .svc-media-editor-toggle) .song-timing-seek input {
+  min-width:0;
+  width:100%;
+}
+#servicePresenterControls .svc-board-subgroup-control-item:has(.svc-media-editor-toggle) :is(.svc-children-audio-hint,.svc-edit-title-wrap > .svc-song-picker-hint) {
+  position:absolute;
+  width:1px;
+  height:1px;
+  overflow:hidden;
+  clip-path:inset(50%);
+}
+#servicePresenterControls.is-media-live .svc-media-editor-toggle {
+  display:inline-flex;
+  order:2;
+  min-height:30px;
+}
+#servicePresenterControls.is-media-live .svc-media-editor-toggle[aria-expanded="true"] { color:var(--accent); }
+#servicePresenterControls.is-media-live .svc-board-subgroup-control-item:has(.svc-media-editor-toggle[aria-expanded="false"]):not(:has(.svc-presenter-input-field:focus-within)) > .svc-presenter-input-field,
+#servicePresenterControls.is-media-live .svc-audio-manager:has(.svc-media-editor-toggle[aria-expanded="false"]) > .svc-board-subgroup-audio-actions {
+  display:none;
+}
+#servicePresenterControls.is-media-live .svc-audio-manager:has(.svc-media-editor-toggle[aria-expanded="false"]) .svc-music-label {
+  max-width:40%;
+}
+
+/* Keep pending saves and retries reachable even with the editor folded. */
+#servicePresenterControls.is-media-live .svc-board-subgroup:has(
+  > .svc-board-subgroup-controls:not(.svc-board-subgroup-controls--stacked) .svc-media-editor-toggle[aria-expanded="false"]
+):not(:has(.svc-presenter-input-field:focus-within)) > .svc-board-subgroup-head-row > :not(
+  .svc-board-subgroup-head, [data-input-status="modified"], [data-input-status="saving"], [data-input-status="error"]
+) {
+  display:none;
+}

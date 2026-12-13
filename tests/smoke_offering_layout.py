@@ -140,6 +140,47 @@ try:
      }
    }''')
    page.locator('#capture').screenshot(path=str(out/f'{engine}-audio-video.png'))
+   page.evaluate('''()=>{
+     const capture=document.querySelector('#capture');
+     const root=document.createElement('section');
+     root.id='servicePresenterControls';
+     root.className=presenterControlsClassName(false,false);
+     root.append(...capture.children);
+     capture.append(root);
+     state.presenter.serviceId=state.selectedServiceId;
+     state.presenter.outputWindow={closed:false};
+   }''')
+   for width in (1000,320):
+    page.locator('#capture').evaluate('(node,w)=>node.style.width=w+"px"',width)
+    for live in (False,True):
+     page.evaluate('''live=>{
+       state.presenter.outputWindow.closed=!live;
+       document.querySelector('#servicePresenterControls').className=presenterControlsClassName(true,false);
+     }''',live)
+     for panel in page.locator('#servicePresenterControls .svc-board-subgroup-control-item').all():
+      title=panel.locator('.svc-edit-title')
+      toggle=panel.locator('.svc-media-editor-toggle')
+      assert title.is_visible()!=live and toggle.is_visible()==live
+      assert panel.locator('.svc-music-toggle').is_visible()
+      assert panel.evaluate('e=>e.scrollWidth<=e.clientWidth+1')
+      if width==1000:
+       assert panel.evaluate('e=>e.offsetHeight<=40')
+      if live:
+       for status in ('modified','saving','error','saved'):
+        panel.evaluate('(e,s)=>setServiceInputFeedback(e,s)',status)
+        assert panel.locator('..').locator('..').locator('[data-service-item-commit]').is_visible()==(status!='saved')
+       toggle.click()
+       assert title.is_visible()
+       title.fill('편집 중')
+       toggle.click()
+       assert not title.is_visible()
+       toggle.click()
+       assert title.input_value()=='편집 중'
+       toggle.click()
+   page.evaluate('''()=>{
+     state.presenter.outputWindow=null;
+     state.presenter.serviceId='';
+   }''')
    print('PASS shared DB audio and offering video editor',engine,flush=True)
    for theme in ['light','dark']:
     for width in [320,1100]:
