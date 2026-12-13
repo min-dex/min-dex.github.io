@@ -286,3 +286,7 @@ forwarding replies before ending its stdin. The relay must still drain outgoing
 trailer bytes and observe source EOF, successful encoder and muxer exits,
 transfer completion and TLS completion within the existing deadline.
 Keep forwarding replies during handshake and normal live operation.
+
+The isolated receiver flushes each packet and decodes partial files asynchronously
+so inspection cannot stop the Node TLS relay. Both decoders read the same bounded packet prefix. Require eight restored frames in the original
+30-second window, the same three phases and full packet hashes after stop.

@@ -6,6 +6,7 @@ function reportGateLocation(error) {
 }
 // Packaged, isolated desktop acceptance. The test build can connect only to loopback.
 const { _electron } = require('playwright');
+const execAsync = require('node:util').promisify(require('node:child_process').execFile);
 const {spawn,execFileSync} = require('node:child_process');
 const {once} = require('node:events');
 const {setTimeout:sleep} = require('node:timers/promises');
@@ -192,13 +193,18 @@ async function main() {
     await app.evaluate((_electron,destination)=>{ globalThis.__recordDialogFixture.destination=destination; },file('recording.mp4'));
     // Start the receiver's accept timeout only after app startup and the
     // cancelled-dialog check. On a slow runner those checks can exceed it.
-    sink = spawn(ffmpeg,['-loglevel','error','-listen','1','-timeout','45','-i','rtmp://127.0.0.1:'+port+'/live2/'+key,'-c','copy','-f','flv',file('received.flv')],{stdio:'ignore'});
+    sink = spawn(ffmpeg,['-loglevel','error','-listen','1','-timeout','45','-i','rtmp://127.0.0.1:'+port+'/live2/'+key,'-c','copy','-f','flv','-flush_packets','1',file('received.flv')],{stdio:'ignore'});
     const received = once(sink,'close');
     // Classify received.flv at 4 fps; partial files decode the packets already written.
-    const receivedPhases = () => {
-      const decode = args => execFileSync(ffmpeg,['-loglevel','error','-i',file('received.flv'),...args,'pipe:1'],{maxBuffer:40*1024*1024,stdio:['ignore','pipe','ignore']});
-      const frames = decode(['-an','-vf','fps=4,scale=160:90','-pix_fmt','rgb24','-f','rawvideo']);
-      const audio = decode(['-vn','-ac','1','-ar','8000','-f','s16le']);
+    const receivedPhases = async (partial=false) => {
+      // Both decoders must see the same bounded packet prefix.
+      const input = file(partial ? 'snapshot.flv' : 'received.flv');
+      if (partial) await fs.promises.copyFile(file('received.flv'),input);
+      // The same Node event loop forwards TLS payloads. Never block the relay
+      // while decoding a partial recording, especially on a slow Intel runner.
+      const decode = async args => (await execAsync(ffmpeg,['-loglevel','error','-threads','2','-filter_threads','1','-i',input,...args,'pipe:1'],{encoding:'buffer',maxBuffer:40*1024*1024})).stdout;
+      const frames = await decode(['-an','-vf','fps=4,scale=160:90','-pix_fmt','rgb24','-f','rawvideo']);
+      const audio = await decode(['-vn','-ac','1','-ar','8000','-f','s16le']);
       const phases=[];
       for(let i=0;i<Math.floor(frames.length/(160*90*3));i++){
         const frame=frames.subarray(i*160*90*3,(i+1)*160*90*3), blue=frame[2]>180&&frame[0]<60;
@@ -237,7 +243,7 @@ async function main() {
     const restoredAt = Date.now();
     for (;;) {
       let sequence = [];
-      try { sequence = receivedPhases().runs; } catch {}
+      try { sequence = (await receivedPhases(true)).runs; } catch {}
       const last = sequence.at(-1);
       if (sequence.length >= 3 && last.phase === 'caption+tone' && last.frames >= 8) break;
       if (Date.now() - restoredAt > 30000) throw new Error('Receiver did not hold the restored phase: '+JSON.stringify(sequence));
@@ -275,7 +281,7 @@ async function main() {
       assert.deepEqual(streamHashes(recorded,stream),streamHashes(transmitted,stream),'Recorded and transmitted packets differ for stream '+stream);
     }
     console.log('PASS packaged MP4 dialog cancellation and 1080p recording match local RTMPS packets');
-    const {phases,runs}=receivedPhases(), sequence=runs.map(run=>run.phase);
+    const {phases,runs}=await receivedPhases(), sequence=runs.map(run=>run.phase);
     assert.deepEqual(sequence,['caption+tone','slate+silent','caption+tone'],JSON.stringify(phases));
     sink = spawn(ffmpeg,['-loglevel','error','-listen','1','-timeout','30','-i','rtmp://127.0.0.1:'+port+'/live2/'+key,'-c','copy','-f','null','-'],{stdio:'ignore'});
     await panel.locator('#ytRecord').uncheck();
