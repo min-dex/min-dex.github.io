@@ -6250,3 +6250,13 @@ SHA-256: `60496e152d48de5dcf269c0f9ab0fdd857381978d83eb5cdabc7a3c835415f05`.
 - 오프라인 준비 시 변환된 Keynote의 재생 목록과 각 파일(분할 영상 포함)을 크기와 SHA-256으로 검증해 예배와 함께 저장한다. 동일 재생 목록은 한 번만 받는다. 실패하면 기존 준비본을 보존한다.
 - 재열기 시 해당 기기 안에서만 접근하는 임시 주소로 기존 격리 플레이어에 전달한다. 슬라이드 순서·빌드와 영상 탐색은 온라인과 같은 경로를 사용한다. 이전 세대는 갱신 성공 후 해제한다.
 - 이미지로 가져온 자료는 정지 화면으로 유지한다. 변환 전 .key 원본과 PPT 원본 애니메이션은 오프라인 재생 대상에서 제외한다. 원본과 서버 예배는 변경하지 않는다.
+
+### Render-local projections
+
+Share normalized order rows only for board structure buttons within one matching
+service projection. Edits always resolve fresh rows. Index selectable praise titles
+and aliases lazily within one synchronous sidebar render. Preserve exact title
+priority, format ranking, and catalog tie order. Drop the index even on exceptions.
+The custom praise picker needs no native datalist. Keep scripture suggestions.
+Slide navigation retains unchanged controller classes and sidebar summaries.
+Measure first frame and controller completion separately using the JSON frame key.

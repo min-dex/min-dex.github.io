@@ -7,7 +7,7 @@ const c = vm.createContext({console, Map, Set, WeakMap, state:{}, window:{}, doc
  writeStaticSupabaseCache:()=>{}, readStaticSupabaseCache:()=>null, readEmergencyWorshipServices:async()=>null,
  worshipServiceListQuery:q=>q});
 vm.runInContext(fs.readFileSync(require('node:path').join(__dirname, '../mindex.service-entry.js'), 'utf8'),c);
-for (const name of ['fetchWorshipServiceListRows','fetchWorshipRowsForServiceIds','loadServiceItems','loadPresenterHymnScoresForService','servicePraiseSongMatchesLookupName']) {
+for (const name of ['fetchWorshipServiceListRows','fetchWorshipRowsForServiceIds','loadServiceItems','loadPresenterHymnScoresForService','servicePraiseLookupNames','servicePraiseSongMatchesLookupName']) {
  const start=source.search(new RegExp('(?:async )?function '+name+'\\('));
  assert.ok(start>=0,name);vm.runInContext(source.slice(start,source.indexOf('\n}\n',start)+2),c);
 }

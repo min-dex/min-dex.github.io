@@ -23,6 +23,22 @@ def main():
               const DOC = MINDEX_SERVICE_DOCUMENT_SOURCE_REF_KEY;
               const doc = (text) => ({ kind: MINDEX_SERVICE_DOCUMENT_KIND, version: MINDEX_SERVICE_DOCUMENT_VERSION, serviceId: 's', sourceText: text });
 
+              const catalog = state.songs;
+              const a = { id:'a', title:'First Song', subtitle:'Other', versions:[] };
+              const b = { id:'b', title:'First Song', versions:[] };
+              state.songs = [a,b];
+              try {
+                withOutlinePraiseLookup(() => {
+                  check(findServicePraiseSong('FirstSong', s=>s===a?Infinity:0)===b,'rank / compact title');
+                  check(findServicePraiseSong('Other')===a,'subtitle fallback');
+                  check(!findServicePraiseSong('Unknown'),'missing title');
+                });
+                a.subtitle='Renamed';
+                withOutlinePraiseLookup(() => {
+                  check(!findServicePraiseSong('Other') && findServicePraiseSong('Renamed')===a,'stale sidebar index');
+                });
+              } finally { state.songs = catalog; }
+
               // --- serviceSourceRef cache
               const service = { id: 's', type_id: 'sunday-main', date: '2026-09-13', _worshipSourceRef: { friday_variant: 'x', [DOC]: doc('one') } };
               const first = serviceSourceRef(service);

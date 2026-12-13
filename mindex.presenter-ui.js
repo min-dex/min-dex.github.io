@@ -1444,10 +1444,12 @@ function moveServiceOutlineSection(serviceId, groupKey, direction) {
 }
 
 // Inline controller item controls share the section editor action owner.
-function presenterSectionItemActionContext(service, itemIndex) {
+function presenterSectionItemActionContext(service, itemIndex, renderOnly = false) {
   if (!service || !Number.isInteger(itemIndex)) return null;
-  const items = servicePrepEditorItems(service.id);
   const rawItems = getServiceItems(service.id);
+  const entry = renderOnly && serviceItemsScopeCache.get(service.id);
+  const items = entry && entry.service === service && entry.projected === rawItems
+    ? (entry.boardItems ||= servicePrepEditorItems(service.id)) : servicePrepEditorItems(service.id);
   const target = items.find((item) => Number(item._origIndex) === itemIndex) || null;
   if (!target) return null;
   const groupKey = presenterSectionEditorGroupKey(target);
@@ -1464,7 +1466,7 @@ function presenterSectionItemActionContext(service, itemIndex) {
 }
 
 function renderPresenterBoardStructureActions(serviceId, context) {
-  const actionContext = presenterSectionItemActionContext(context.service, context.index);
+  const actionContext = presenterSectionItemActionContext(context.service, context.index, true);
   const indexes = (actionContext?.sectionItems || [])
     .map((item) => Number(item._origIndex))
     .filter(Number.isInteger);

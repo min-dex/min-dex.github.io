@@ -113,6 +113,9 @@ def main():
                   confirmSaveBeforeLeaving=async()=>true;
                   state.pageTabs=Array.from({length:5},()=>newPageTab({module:'home'}));
                   state.pageTabIndex=4; renderPageTabs();
+                  const activeTab=refs.pageTabs.querySelector('.page-tab.active');
+                  renderPageTabs();
+                  if (!activeTab || activeTab!==refs.pageTabs.querySelector('.page-tab.active')) throw Error('unchanged tab replaced');
                 }''')
                 page.mouse.move(0, 800)
                 assert page.locator('.page-tab.active .page-tab-close').is_visible()

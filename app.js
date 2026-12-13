@@ -1562,6 +1562,7 @@ function bindStaticEvents() {
 function bindDetailInteractionRoot(root, options = {}) {
   if (!root) return;
   root.addEventListener("click", handleDetailClick);
+  root.addEventListener("toggle", populateSingleSongRelations, true);
   if (options.presenterBoard) root.addEventListener("dblclick", handlePresenterBoardDoubleClick);
   root.addEventListener("keydown", handleDetailKeydown, { capture: true });
   root.addEventListener("input", handleDetailInput);
@@ -14333,7 +14334,6 @@ function renderUnscoped() {
   const viewportSnapshot = captureDetailViewportSnapshot();
   document.body.dataset.module = state.module;
   renderModuleSwitcher();
-  renderConnectionStatus();
   renderSongList();
   renderDetail();
   restoreDetailViewportSnapshot(viewportSnapshot);
@@ -14511,8 +14511,6 @@ function renderModuleSwitcher() {
   refs.searchInput.placeholder = "검색...";
   refs.searchInput.setAttribute("aria-label", "검색");
   refs.searchInput.disabled = false;
-  syncPraiseCreateControls();
-  syncSaveButtonChrome();
   renderListFilter();
 }
 
@@ -14834,7 +14832,7 @@ function renderPageTabs() {
   }
   if (!state.pageTabs.length) normalizePageTabsState([], 0);
   const addButton = refs.pageTabAddBtn;
-  refs.pageTabs.innerHTML = state.pageTabs.map((tab, index) => {
+  const markup = state.pageTabs.map((tab, index) => {
     const active = index === state.pageTabIndex;
     const close = state.pageTabs.length > 1 || tab.snapshot?.module !== "home"
       ? `<button class="page-tab-close" type="button" data-page-tab-close="${escapeAttr(String(index))}" aria-label="${escapeAttr(tab.label)} 탭 닫기"><i data-lucide="x"></i></button>`
@@ -14846,8 +14844,12 @@ function renderPageTabs() {
       </div>
     `;
   }).join("");
-  if (addButton) refs.pageTabs.appendChild(addButton);
-  refreshIcons(refs.pageTabs);
+  if (refs.pageTabs._tabMarkup !== markup || !refs.pageTabs.firstElementChild || (addButton && addButton.parentNode !== refs.pageTabs)) {
+    refs.pageTabs.innerHTML = markup;
+    if (addButton) refs.pageTabs.appendChild(addButton);
+    refreshIcons(refs.pageTabs);
+    refs.pageTabs._tabMarkup = markup;
+  }
   if (pageTabVisibilityRaf) cancelAnimationFrame(pageTabVisibilityRaf);
   pageTabVisibilityRaf = requestAnimationFrame(() => {
     pageTabVisibilityRaf = 0;
@@ -15973,7 +15975,10 @@ function renderConnectionStatus() {
   syncPraiseCreateControls();
   renderLoadingStatus();
   function setStatusIcon(icon, cls, label) {
-    refs.connectionStatus.className = "status-icon" + (cls ? " " + cls : "");
+    const className = "status-icon" + (cls ? " " + cls : "");
+    if (refs.connectionStatus.className === className && refs.connectionStatus.getAttribute("aria-label") === label
+      && refs.connectionStatus.firstElementChild?.getAttribute("data-lucide") === icon) return;
+    refs.connectionStatus.className = className;
     refs.connectionStatus.setAttribute("aria-label", label);
     refs.connectionStatus.innerHTML = `<i data-lucide="${icon}"></i>`;
     refreshIcons(refs.connectionStatus);
@@ -16130,16 +16135,12 @@ function renderSongList() {
   }
 
   const filtered = getFilteredSongs();
-  const hasSearch = Boolean(normalizeSearchValue(state.search));
-  const filterBase = groupPraiseSongs(getSongsForPraiseFilter());
-  refs.songCount.textContent = hasSearch
-    ? `${formatCount(filterBase.length)}곡 중 ${formatCount(filtered.length)}곡`
-    : `${formatCount(filtered.length)}곡`;
+  // Nonempty search is handled by renderGlobalSearchList above.
+  refs.songCount.textContent = `${formatCount(filtered.length)}곡`;
 
   if (!filtered.length) {
     refs.songList.innerHTML = renderListEmptyState(
-      hasSearch ? "검색 결과 없음" : "찬양 없음",
-      hasSearch ? "다른 제목, 가사, 번호로 검색해 보세요." : "데이터베이스를 연결하면 찬양을 불러옵니다.",
+      "찬양 없음", "데이터베이스를 연결하면 찬양을 불러옵니다.",
     );
     return;
   }
@@ -16160,7 +16161,7 @@ function renderSongList() {
       const view = songListView(song);
       const hasMeta = view.meta ? " has-meta" : "";
       return `
-        <button class="song-item${active}${muted}${hasMeta}" type="button" data-song-id="${escapeAttr(praiseGroupIsSelected(song) ? state.selectedSongId : song.id)}">
+        <button class="song-item${active}${muted}${hasMeta}" type="button" data-song-id="${escapeAttr(active ? state.selectedSongId : song.id)}">
           <span class="song-title">
             ${view.showHymnMarker ? `<span class="song-hymn-no">${escapeHtml(formatHymnMarker(song.hymn_no))}</span>` : ""}
             <span class="song-title-text" title="${escapeAttr(view.title)}">${escapeHtml(view.title)}</span>
@@ -19720,10 +19721,15 @@ function songTitleMetaLine(song) {
   return joinMetaItems([...titles]);
 }
 
+function songListTitle(song) {
+  const row = song?._praiseGroupRepresentative || song;
+  return row?.hymn_no ? stripHymnNumber(row.title) : row?.title || "";
+}
+
 function songListView(song) {
   if (song?._praiseGroupRepresentative) return songListView(song._praiseGroupRepresentative);
   const listVersion = getPraiseFilterListVersion(song);
-  const title = song?.hymn_no ? stripHymnNumber(song.title) : song?.title || "";
+  const title = songListTitle(song);
   songTitlePeers ||= window.MindexSetlistLinks?.buildTitlePeers(state.songs);
   const hint = window.MindexSetlistLinks?.artistHint(song, songTitlePeers?.get(window.MindexSetlistLinks.titleKey(song?.title)) || []);
   const canonicalMeta = cleanList([songTitleMetaLine(song), hint]).join(" · ");
@@ -20645,7 +20651,7 @@ function sortSongsForCurrentList(a, b) {
     if (!isNaN(aNo)) return -1;
     if (!isNaN(bNo)) return 1;
   }
-  const titleCompare = TITLE_COLLATOR.compare(songListView(a).title, songListView(b).title);
+  const titleCompare = TITLE_COLLATOR.compare(songListTitle(a), songListTitle(b));
   return titleCompare || sortSongs(a, b);
 }
 
@@ -20814,30 +20820,11 @@ async function confirmSaveBeforeLeaving() {
 function updateSaveState() {
   if (!window.MINDEX_EDITOR_DRAFTS?.restoring) window.MINDEX_EDITOR_DRAFTS?.capture();
   syncSaveButtonChrome();
-  if (["home", "operations", "calendar", "manuals"].includes(state.module)) {
-    renderConnectionStatus();
-    return;
-  }
-
-  if (state.module === "references") {
-    renderConnectionStatus();
-    const dirtyPill = refs.detailPane.querySelector(".dirty-pill");
-    if (dirtyPill) dirtyPill.hidden = !state.dirty.references;
-    return;
-  }
-
-  if (isServiceDataModule()) {
-    renderConnectionStatus();
-    const dirtyPill = refs.detailPane.querySelector(".dirty-pill");
-    if (dirtyPill) dirtyPill.hidden = !state.dirty.service;
-    return;
-  }
   renderConnectionStatus();
-
+  if (["home", "operations", "calendar", "manuals"].includes(state.module)) return;
   const dirtyPill = refs.detailPane.querySelector(".dirty-pill");
-  if (dirtyPill) {
-    dirtyPill.hidden = !hasDirtyChanges();
-  }
+  if (dirtyPill) dirtyPill.hidden = !(state.module === "references" ? state.dirty.references
+    : isServiceDataModule() ? state.dirty.service : hasDirtyChanges());
 }
 
 function updateEditorTitle(song) {
@@ -24511,9 +24498,12 @@ function patchPresenterSidebarServiceSummary(serviceId = state.selectedServiceId
   const current = refs.sidebar.querySelector(".service-sidebar-section--presenter-context");
   if (!current) return;
   const template = document.createElement("template");
-  template.innerHTML = renderPresenterSidebarServiceSummary(service).trim();
+  const markup = renderPresenterSidebarServiceSummary(service).trim();
+  if (current._summaryMarkup === markup) return;
+  template.innerHTML = markup;
   const next = template.content.firstElementChild;
   if (!next) return;
+  next._summaryMarkup = markup;
   current.replaceWith(next);
   refreshIcons(next);
 }
@@ -24616,7 +24606,7 @@ function renderServiceCurrentSidebar(service, slides = presenterSlidesForService
   const outlineGroups = groupServiceSidebarOutlineItems(items);
   const inlineFields = presenterInlineInputFields(service, outlineGroups);
   const readyRow = renderServiceReadyOutlineRow(service, slides, items);
-  return `
+  return withOutlinePraiseLookup(() => `
     <section class="service-sidebar-section service-sidebar-section--current svc-presenter-input-rail" data-service-id="${escapeAttr(service.id)}" data-outline-editor-indexes="${escapeAttr(editorIndexes.join(" "))}">
       <div class="service-outline-list svc-presenter-preparation-input">
         ${readyRow}
@@ -24625,7 +24615,7 @@ function renderServiceCurrentSidebar(service, slides = presenterSlidesForService
           : `<p class="service-no-results">순서가 없습니다.</p>`}
       </div>
     </section>
-  `;
+  `);
 }
 
 function groupServiceSidebarOutlineItems(items = []) {
@@ -25993,7 +25983,6 @@ function renderPresenterDetailUnscoped() {
   setPresenterDetailContent(`
     <div class="service-viewer presenter-viewer">
       ${renderServicePresenterControls(svc, presenterSlides, presenterActive, presenterIndex)}
-      ${renderServicePraiseDatalist()}
       ${renderServiceScriptureDatalist()}
     </div>`, serviceId);
   refreshIcons();
@@ -26790,17 +26779,6 @@ function servicePrepEditorItems(serviceId) {
       _isDefault: false,
       _origIndex: Number.isInteger(item._serviceItemIndex) ? item._serviceItemIndex : index,
     }));
-}
-
-function renderServicePraiseDatalist() {
-  const options = state.songs
-    .filter(isSelectablePraiseSong)
-    .map((song) => songServiceOptionLabel(song))
-    .filter(Boolean)
-    .slice(0, 1200)
-    .map((label) => `<option value="${escapeAttr(label)}"></option>`)
-    .join("");
-  return `<datalist id="servicePraiseOptions">${options}</datalist>`;
 }
 
 function renderServiceScriptureDatalist() {
@@ -28195,7 +28173,7 @@ function servicePraiseExactTitlePriority(song = {}) {
 // Title normalization is shared by repeated template/render lookups. The name
 // signature also detects in-place title/version edits; retired songs can be GC'd.
 const servicePraiseLookupNamesCache = new WeakMap();
-function servicePraiseSongMatchesLookupName(song = {}, lookups = [], options = {}) {
+function servicePraiseLookupNames(song, options) {
   const names = options.titleOnly
     ? [song.title, stripHymnNumber(song.title || "")]
     : [
@@ -28222,7 +28200,11 @@ function servicePraiseSongMatchesLookupName(song = {}, lookups = [], options = {
       }),
     };
   }
-  return entry[kind].names.some((name) =>
+  return entry[kind].names;
+}
+
+function servicePraiseSongMatchesLookupName(song = {}, lookups = [], options = {}) {
+  return servicePraiseLookupNames(song, options).some((name) =>
     lookups.some((candidate) => name.lookup === candidate.lookup || name.compact === candidate.compact));
 }
 
@@ -28234,13 +28216,12 @@ function findServicePraiseSong(value, rank = () => 0) {
     }))
     .filter((candidate) => candidate.lookup || candidate.compact);
   if (!lookups.length) return null;
-  const candidates = state.songs.filter(song => isSelectablePraiseSong(song));
-  const exactTitleMatches = candidates.filter(song => servicePraiseSongMatchesLookupName(song, lookups, { titleOnly: true }) && Number.isFinite(rank(song)));
+  const exactTitleMatches = matchingPraiseCandidates(lookups, true).filter(song => Number.isFinite(rank(song)));
   if (exactTitleMatches.length) {
     return exactTitleMatches
       .sort((a, b) => rank(a) - rank(b) || servicePraiseExactTitlePriority(a) - servicePraiseExactTitlePriority(b) || sortSongsForCurrentList(a, b))[0];
   }
-  return candidates.filter(song => servicePraiseSongMatchesLookupName(song, lookups) && Number.isFinite(rank(song)))
+  return matchingPraiseCandidates(lookups, false).filter(song => Number.isFinite(rank(song)))
     .sort((a,b) => rank(a) - rank(b))[0] || null;
 }
 

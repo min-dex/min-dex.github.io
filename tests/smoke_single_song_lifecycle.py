@@ -42,6 +42,19 @@ try:
     check(a.id==='ccm-001'&&a.versions.length===1&&a.versions[0].id===a.id,'new song has dual identity');
     state.selectedSongId=a.id;state.selectedVersionId=a.id;state.forms=[];
     check(renderSingleSongRelations(a).includes('같은 곡으로 묶기'),'relationship UI missing');
+    refs.detailPane.insertAdjacentHTML('beforeend',renderSingleSongRelations(a));
+    const choices=refs.detailPane.querySelector('select[data-relation-source]');
+    const panel=choices.closest('details');
+    check(!choices.options.length,'closed relation panel built the catalog');
+    const togglePanel=()=>new Promise(resolve=>{
+      panel.addEventListener('toggle',resolve,{once:true});panel.open=!panel.open;
+    });
+    await togglePanel();
+    check(choices.options.length===1 && choices.value===b.id,'wrong relation candidates');
+    const originalOption=choices.options[0];
+    await togglePanel();await togglePanel();
+    check(choices.options[0]===originalOption,'reopened panel rebuilt the catalog');
+    panel.remove();
     await editSingleSongRelation(a,'same_song',b.id);check(a.same_song_ids.includes(b.id),'group edit not applied');
     check(linkedSongVersionEntries(a).some(entry=>entry.song.id===b.id),'same-song version comparison missing');
     await editSingleSongRelation(a,'same_song',b.id,true);check(!a.same_song_ids.includes(b.id),'split not applied');

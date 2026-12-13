@@ -1,7 +1,7 @@
 const { readRuntimeSource } = require('./helpers/runtime-source.cjs');
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const c={console,document:{addEventListener(){}},localStorage:{getItem(){return null}},setTimeout,clearTimeout,URL,URLSearchParams,crypto:require('node:crypto').webcrypto};c.window=c;c.__mindexRuntimeStarted=true;c.location={search:'',hash:'',pathname:'/'};vm.createContext(c);
-for(const f of ['mindex.constants.js','mindex.inline-text.js','mindex.worship-model.js','mindex.worship-persistence.js','mindex.presenter.js','mindex.worship-input.js','mindex.worship-source.js','mindex.setlist-links.js','mindex.bulletin.js','app.js'])vm.runInContext(readRuntimeSource(f),c,{filename:f});
+for(const f of ['mindex.constants.js','mindex.inline-text.js','mindex.worship-model.js','mindex.worship-persistence.js','mindex.presenter.js','mindex.worship-input.js','mindex.worship-source.js','mindex.setlist-links.js','mindex.bulletin.js','mindex.praise-storage.js','app.js'])vm.runInContext(readRuntimeSource(f),c,{filename:f});
 c.assert=assert;
 // The fixture DB enforces the production element_type check from the schema.
 const schema=fs.readFileSync(require('node:path').join(__dirname,'../scripts/worship-schema.sql'),'utf8');

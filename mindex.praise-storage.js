@@ -312,9 +312,8 @@ async function addSingleSongArrangement(song) {
 }
 function renderSingleSongRelations(song) {
   if (!song?._singleSongRecord) return "";
-  const options=state.songs.filter(row=>row.id!==song.id).map(row=>`<option value="${escapeAttr(row.id)}">${escapeHtml(row.title)} · ${escapeHtml(row.versions?.[0]?.name || "기본")} (${escapeHtml(row.id)})</option>`).join("");
   return `<details><summary>곡 관계 편집</summary><div data-single-relations>
-    <select aria-label="연결할 곡">${options}</select>
+    <select aria-label="연결할 곡" data-relation-source="${escapeAttr(song.id)}"></select>
     <button type="button" data-single-relation="same_song">같은 곡으로 묶기</button>
     <button type="button" data-single-relation="same_song" data-remove="true">같은 곡에서 분리</button>
     <button type="button" data-single-relation="related">관련 곡 연결</button>
@@ -560,4 +559,51 @@ function writeFormsToSelectedVersion() {
     }
     return row;
   });
+}
+
+function populateSingleSongRelations(event) {
+  const details = event.target;
+  if (!details.open) return;
+  const select = details.querySelector?.(':scope > [data-single-relations] > select[data-relation-source]');
+  if (!select || select.options.length) return;
+  select.innerHTML = state.songs.filter(row => row.id !== select.dataset.relationSource)
+    .map(row => `<option value="${escapeAttr(row.id)}">${escapeHtml(row.title)} · ${escapeHtml(row.versions?.[0]?.name || "기본")} (${escapeHtml(row.id)})</option>`).join("");
+}
+
+// A sidebar may resolve dozens of unlinked titles. Index only for this synchronous
+// pass, never across edits. Keep title and alias paths separate and ties in catalog order.
+let outlinePraiseLookup = null;
+function withOutlinePraiseLookup(renderRows) {
+  const previous = outlinePraiseLookup;
+  outlinePraiseLookup = {};
+  try { return renderRows(); }
+  finally { outlinePraiseLookup = previous; }
+}
+
+function matchingPraiseCandidates(lookups, titleOnly) {
+  const options = {titleOnly};
+  if (!outlinePraiseLookup) return state.songs.filter(song =>
+    isSelectablePraiseSong(song) && servicePraiseSongMatchesLookupName(song, lookups, options));
+  const cache = outlinePraiseLookup;
+  const songs = cache.songs ||= state.songs.filter(isSelectablePraiseSong);
+  const kind = titleOnly ? "title" : "all";
+  let index = cache[kind];
+  if (!index) {
+    index = cache[kind] = new Map();
+    songs.forEach((song, i) => {
+      for (const name of servicePraiseLookupNames(song, options)) {
+        for (const key of ["n:" + name.lookup, "c:" + name.compact]) {
+          if (!index.has(key)) index.set(key, []);
+          index.get(key).push(i);
+        }
+      }
+    });
+  }
+  const positions = new Set();
+  for (const query of lookups) {
+    for (const key of ["n:" + query.lookup, "c:" + query.compact]) {
+      for (const i of index.get(key) || []) positions.add(i);
+    }
+  }
+  return Array.from(positions).sort((a,b) => a-b).map(i => songs[i]);
 }

@@ -701,7 +701,8 @@ function renderPresenterControlStateUnscoped(serviceId, navigation) {
       patchPresenterSidebarOutline(service, slides, navigation && root.dataset.boardKey === boardKey);
       if (root.dataset.boardKey === boardKey) {
         delete root.dataset.presenterBoardPatchQueuedAt;
-        root.className = presenterControlsClassName(active, presenterServiceUsesChromakey(service));
+        const classes = presenterControlsClassName(active, presenterServiceUsesChromakey(service));
+        if (root.className !== classes) root.className = classes;
         if (sideRoot) patchPresenterControlsTop(sideRoot, service, slides, active, index, navigation);
         else setRightSidebarContent(renderPresenterRightSidebar(service, slides, active, index));
         if (navigation) patchPresenterBoardNavigation(root, serviceId, active, index);

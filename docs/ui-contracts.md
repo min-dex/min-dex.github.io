@@ -1401,3 +1401,13 @@ template suppression and undo behavior.
 예배가 성경 주소 여러 개를 저장하면 주보의 성경봉독과 설교 본문 표시에
 전체 주소를 순서대로 표시하고 `; `로 구분한다. 단일 주소와 발행본의
 보존 규칙은 같은 경로에서 적용한다.
+
+### Repeated workspace renders
+
+Keep mounted tabs and the connection icon when their rendered state is unchanged.
+Save state must still capture drafts and reflect the active module. Catalog sorting
+uses the representative display title with the same hymn numbering and tie rules.
+Build the relationship picker when its details open, preserving selection on reopen.
+Measure synchronous work separately from painted output with
+`python3 tests/benchmark_presenter_output.py --workspace` (1,400 synthetic songs,
+300 slides, eight tabs, warm median). This is a diagnostic, not a timing gate.

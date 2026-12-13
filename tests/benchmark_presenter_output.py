@@ -102,7 +102,8 @@ OBSERVE_FRAME = r'''() => {
  };
  const read=()=>{
    const frame=document.querySelector('#presenterOutputRoot .presenter-output-layer.is-active');
-   const index=frame?.dataset.presenterFrameKey?.match(/^fixture-300\|(\d+)\|frame-/)?.[1];
+   const key=JSON.parse(frame?.dataset.presenterFrameKey || '[]');
+   const index=key[0]==='fixture-300'?String(key[1]).match(/^frame-(\d+)$/)?.[1]:undefined;
    const mark=index===undefined?'':'BENCH_FRAME_'+index.padStart(3,'0');
    if(!mark||mark===last||!frame.getBoundingClientRect().width)return;
    last=mark;
@@ -170,11 +171,47 @@ MEASURE_RECEIPT = """() => {
  });
 }"""
 
+WORKSPACE = r"""() => {
+  const medianMs = {};
+  const time = (key, fn, count=9, batch=1) => {
+    const samples = [];
+    for (let i=0; i<=count; i++) {
+      const start = performance.now();
+      for (let k=0; k<batch; k++) fn();
+      if (i) samples.push((performance.now()-start)/batch);
+    }
+    medianMs[key] = +samples.sort((a,b)=>a-b)[count>>1].toFixed(3);
+  };
+  state.songs = Array.from({length:1400}, (_,i)=>({
+    id:'s'+i, title:'찬양 '+(i*613%1400), versions:[], _singleSongRecord:true, same_song_ids:[]
+  }));
+  clearSearchCaches();
+  time('board',renderPresenterDetail,7);
+  const options = document.querySelectorAll('#servicePraiseOptions option').length;
+  state.pageTabs = Array.from({length:8},()=>newPageTab({module:'home'}));
+  state.pageTabIndex = 2;
+  renderPageTabs();
+  const tab = refs.pageTabs.firstElementChild;
+  time('tabs',renderPageTabs,9,50);
+  const retained = tab === refs.pageTabs.firstElementChild;
+  time('status',renderConnectionStatus,9,100);
+  Object.assign(state,{module:'praise',search:'',praiseFilter:'all',selectedSongId:'s7'});
+  let views = 0;
+  const view = songListView;
+  songListView = (...args)=>{ views++; return view(...args); };
+  try { renderSongList(); } finally { songListView = view; }
+  time('list',renderSongList);
+  time('sort',getFilteredSongs);
+  time('relations',()=>renderSingleSongRelations(state.songs[2]),9,4);
+  return {medianMs, options, retained, views};
+}"""
+
+
 def p95(samples):
     return sorted(samples)[int((len(samples) - 1) * .95 + .5)]
 
 
-def measure(browser, engine, url, overrides, mixed=False, cold_jumps=False, auto_scroll=True, jump_via="number"):
+def measure(browser, engine, url, overrides, mixed=False, cold_jumps=False, auto_scroll=True, jump_via="number", workspace=False):
     context = browser.new_context(viewport={"width": 1440, "height": 900}, service_workers="block")
     origin = urlsplit(url).netloc
     requests = []
@@ -210,6 +247,8 @@ def measure(browser, engine, url, overrides, mixed=False, cold_jumps=False, auto
         controller.wait_for_function("!!window.MindexPresenterLifetime && !document.body.classList.contains('ui-booting')")
         prepare_server_state_fixture(controller)
         controller.evaluate(FIXTURE, {"mixed": mixed, "coldJumps": cold_jumps})
+        if workspace:
+            return {"engine": engine, **controller.evaluate(WORKSPACE)}
         with controller.expect_popup() as popup:
             controller.click("#bench-open")
         output = popup.value
@@ -420,6 +459,7 @@ def main():
     parser.add_argument("--jump-via", choices=("number", "remote", "outline"), default="number")
     parser.add_argument("--before-paths", type=Path, help="serve controller and remote scripts from this directory")
     parser.add_argument("--no-scroll", action="store_true", help="suppress controller board scrolling for comparison")
+    parser.add_argument("--workspace", action="store_true", help="measure synchronous UI work with 1400 songs instead of output latency")
     args = parser.parse_args()
     overrides = {name: path for name, path in {"/mindex.presenter-ui.js": args.presenter_ui,
                                               "/mindex.presenter.js": args.presenter}.items() if path is not None}
@@ -439,7 +479,7 @@ def main():
                 with launch() as browser:
                     print(json.dumps(measure(browser, name, url, overrides,
                                              args.mixed or args.cold_jumps, args.cold_jumps, not args.no_scroll,
-                                             args.jump_via)), flush=True)
+                                             args.jump_via, args.workspace)), flush=True)
     finally:
         server.shutdown()
         server.server_close()
