@@ -3,7 +3,11 @@ async () => {
  const aggregate={service:{id,service_type_id:'youth',service_date:'2026-11-29',title:'청소년부',worship_leader:'예배 인도',source_ref:{mindexServiceDocument:{sourceText:'STALE AUDIT'}}},sections:[],elements:[]};
  const add=(key,title,type,body,extra={})=>{const n=aggregate.sections.length+1,sid=`22222222-2222-4222-8222-${String(n).padStart(12,'0')}`,eid=`33333333-3333-4333-8333-${String(n).padStart(12,'0')}`;aggregate.sections.push({id:sid,service_id:id,section_key:key,title,sort_order:n});aggregate.elements.push({id:eid,section_id:sid,element_type:type,title:body,sort_order:1,...extra});};
  add('praise','찬양','praise','',{praise_record_id:'SONG-CONT-0001-0001',source_ref:{slotKey:'praise.1'}});
- add('scripture_reading','성경봉독','scripture_body','',{scripture_reference:'요한복음 1:9',source_ref:{slotKey:'scripture.reading'}});
+ const reference='요한복음 1:9; 마가복음 2:1–3';
+ const books=[{code:'JHN',koreanName:'요한복음',chapterCount:21},{code:'MRK',koreanName:'마가복음',chapterCount:16}];
+ state.scriptureBooks=[...state.scriptureBooks,...books.filter(book=>!state.scriptureBooks.some(row=>row.code===book.code))];
+ add('scripture_reading','성경봉독','scripture_body',reference,{scripture_reference:'요한복음 1:9',
+   config:{scriptureReferences:['요한복음 1:9','마가복음 2:1–3']},source_ref:{slotKey:'scripture.reading'}});
  add('sermon','설교','title','새 설교',{source_ref:{slotKey:'sermon.title'}});
  add('announcements','광고','body','STALE BODY',{body:'STALE BODY',person:'광고 담당',config:{announcementRegions:{welcome:'새 환영',news:'① 새 소식',footer:'새 안내'}},source_ref:{slotKey:'announcements.body',label:'청소년부 광고'}});
  const before=JSON.stringify(aggregate);window.linkFixture=aggregate;
@@ -17,6 +21,7 @@ async () => {
  state.serviceItems[id]=[{id:'draft',raw_title:'UNSAVED',memo:''}];state.dirty.service=true;
  const savedState=JSON.stringify({items:state.serviceItems,dirty:state.dirty,suppression:state.templateElementSuppressions});
  const source=await loadServiceBulletinSource(id,{});
+ if(source.scripture!==reference||!source.order.some(row=>row.label==='성경봉독'&&row.content===reference))throw Error('Bulletin truncated semicolon scripture: '+source.scripture);
  if(JSON.stringify(aggregate)!==before)throw Error('aggregate mutation');
  if(JSON.stringify({items:state.serviceItems,dirty:state.dirty,suppression:state.templateElementSuppressions})!==savedState)throw Error('draft mutation');
  const records=[{id:'SONG-CONT-0001-0001',revision:1,metadata:{title:'연결 찬양'},content:{forms:[]},legacy:{songId:'44444444-4444-4444-8444-444444444444',versionId:'55555555-5555-4555-8555-555555555555'}}];
@@ -58,7 +63,7 @@ async () => {
  delete praise.song_id;delete praise.song_version_id;praise.praise_record_id=records[0].id;
  const doc={...B.normalizeSnapshot({settings:{design:'swiss-youth',theme:''},fields:{issue:'37',outline:'1. 직접 대지',news:'OLD NEWS',welcome:'OLD WELCOME',notices:'OLD FOOTER',sermonReference:'OLD REFERENCE',outlineTitle:'OLD TITLE'}}),source};
  const authored=JSON.stringify(doc.fields);
- for(const [k,v] of Object.entries({news:'① 새 소식',welcome:'새 환영',notices:'◈ 새 안내',sermonReference:'요한복음 1:9',outlineTitle:'새 설교',issue:'37',outline:'1. 직접 대지'}))if(B.fieldValue(doc,k)!==v)throw Error(k+' mismatch: '+B.fieldValue(doc,k));
+ for(const [k,v] of Object.entries({news:'① 새 소식',welcome:'새 환영',notices:'◈ 새 안내',sermonReference:reference,outlineTitle:'새 설교',issue:'37',outline:'1. 직접 대지'}))if(B.fieldValue(doc,k)!==v)throw Error(k+' mismatch: '+B.fieldValue(doc,k));
  if(!source.order.some(r=>r.content.includes('연결 찬양')))throw Error('Native praise link lost before catalog hydration');
  const order=source.order.map(r=>r.label);if(!order.includes('사도신경')&&!order.includes('신앙고백'))throw Error('Missing template creed: '+order);
  if(!order.includes('결단기도'))throw Error('Missing template response: '+order);

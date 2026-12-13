@@ -517,7 +517,11 @@
         content=offeringVideoTitle;
       }
       if (el.praise_record_id && linked && content) source.linkedPraiseTitles[el.id] = content;
-      const reference = clean(el.scripture_reference||config.scriptureReference||config.scripture_reference||(Array.isArray(config.scriptureReferences)?config.scriptureReferences.map(clean).filter(Boolean).join(" / "):"")||scripture?.reference);
+      const configuredReferences = config.scriptureReferences || config.scripture_references || ref.scriptureReferences || ref.scripture_references;
+      const completeReferences = Array.isArray(configuredReferences) ? configuredReferences.map(clean).filter(Boolean) : [];
+      // The scalar field is the first address for multi-reference worship items.
+      const reference = config.scriptureInputCleared ? "" : completeReferences.length > 1 ? completeReferences.join("; ")
+        : clean(el.scripture_reference || config.scriptureReference || config.scripture_reference || completeReferences[0] || scripture?.reference);
       if(slot==="sermon.scripture") {
         if(reference){source.scripture=reference;source.editTargets.scripture=el.id;}
         else source.editTargets.scripture||=el.id;

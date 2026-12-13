@@ -18,7 +18,8 @@ try:
    except Exception as error:
     raise AssertionError(page.locator('.bulletin-status').text_content()) from error
    assert page.locator('[data-bulletin-field=news]').count()==0
-   assert page.locator('[data-bulletin-linked=scripture] strong').text_content()=='요한복음 1:9'
+   assert page.locator('[data-bulletin-linked=scripture] strong').text_content()=='요한복음 1:9; 마가복음 2:1–3'
+   assert '마가복음 2:1–3' in page.locator('.bulletin-canvas').text_content()
    for key in ('announcements','sermon','scripture'):
     page.locator(f'[data-bulletin-edit-worship={key}]').click()
    assert page.evaluate('editNavigation.length===3 && editNavigation.every(([id,item,key])=>id===linkSource.id&&item===linkSource.editTargets[key])')
