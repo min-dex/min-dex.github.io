@@ -248,6 +248,15 @@ def run(browser, url):
     page.wait_for_function('videoSaveCount===4 && !state.saving')
     assert page.evaluate("offeringState().label==='봉헌찬송' && servicePraiseInputMode(offeringState())==='lyrics_db'")
     assert page.get_by_role('searchbox',name='곡명',exact=True).count()==0
+    mode.select_option('offering_video')
+    search.fill('직접 연결할 곡')
+    page.get_by_role('button',name='직접 영상 연결').click()
+    assert search.input_value()=='직접 연결할 곡'
+    assert page.evaluate("parseServiceItemMemo(offeringState().memo).introSlide.title==='직접 연결할 곡' && videoSaveCount===4")
+    search.fill('아직 파일이 없는 곡')
+    page.get_by_role('button',name='곡명 적용').click()
+    assert search.input_value()=='아직 파일이 없는 곡'
+    assert page.evaluate("parseServiceItemMemo(offeringState().memo).introSlide.title==='아직 파일이 없는 곡' && videoSaveCount===4")
     assert not errors,errors
     print('PASS non-children video picker, one RPC per term, stale and failed lookups, no preselection write, one atomic save, same slot/title/output/bulletin',flush=True)
 

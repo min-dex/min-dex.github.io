@@ -10711,7 +10711,7 @@ function markServiceInputFeedbackChanged(field) {
   const editor = field.closest(".svc-board-subgroup-control-item")
     || (field.closest(".svc-reference-media-title--header") && field.closest(".svc-board-subgroup")
       ?.querySelector(".svc-board-subgroup-control-item"));
-  if (editor) setServiceInputFeedback(editor, "modified");
+  if (editor && editor.dataset.inputStatus !== "saving") setServiceInputFeedback(editor, "modified");
 }
 
 function beginServiceInputFeedback(serviceId, itemId) {
@@ -11439,6 +11439,9 @@ async function setServiceOfferingSpecial(serviceId, itemId, enabled, options = {
   const before = options.draft && serviceEditSnapshot([current], serviceVideoPickFields);
   if (videoKindOnly) current.label = SERVICE_OFFERING_MODE_LABELS[enabled];
   else if (!replaceServiceOfferingSpecial(current, enabled)) return false;
+  if (enabled === "video" && options.videoTitle) {
+    applyServiceItemMetadataField(current, {dataset:{serviceItemField:"offering_video_title"},value:options.videoTitle}, service);
+  }
   current._worshipElementTemplateModified = true;
   delete service._worshipSourceTextDraft;
   state.dirty.service = true;

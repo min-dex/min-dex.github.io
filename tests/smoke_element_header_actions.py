@@ -39,7 +39,7 @@ def main():
                     check(head.querySelector('[data-service-item-audio-file]'),'missing header audio');
                     const field=editor.querySelector('[data-service-item-field]');
                     field.focus();field.value='수정한 제목';markServiceInputFeedbackChanged(field);
-                    check(head.querySelector('[data-service-input-status]').textContent==='수정됨','dirty feedback');
+                    check(head.querySelector('[data-service-input-status]').textContent==='미저장','dirty feedback');
                     const snapshots=beginServiceInputFeedback(service.id,item.id);
                     check(button.disabled,'save not disabled');
                     check(document.activeElement===field,'focus lost');

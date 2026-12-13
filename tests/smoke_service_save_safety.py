@@ -1,6 +1,6 @@
 """Save race regressions using real row conversion and an in-memory DB double."""
 
-from smoke_app import launch_chromium, start_local_app_server, sync_playwright
+from smoke_app import launch_chromium, start_local_app_server, sync_playwright, prepare_server_state_fixture
 
 
 def run(browser, url):
@@ -9,6 +9,7 @@ def run(browser, url):
     page = context.new_page()
     page.goto(url + '?mindexSmokeRaw=1', wait_until='domcontentloaded')
     page.wait_for_function("typeof saveServiceItemPatch === 'function'")
+    prepare_server_state_fixture(page)
     results = page.evaluate("""async () => {
       const check = (ok, message) => { if (!ok) throw Error(message); };
       const clone = value => JSON.parse(JSON.stringify(value));

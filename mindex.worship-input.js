@@ -100,10 +100,11 @@ function handleServiceManagementDetailClick(event) {
   }
   const offeringToggle = event.target.closest("[data-service-offering-toggle]");
   if (offeringToggle) {
+    const directVideo = offeringToggle.dataset.serviceOfferingToggle === "video";
+    const videoTitle = offeringToggle.closest("[data-offering-video-search]")?.elements.query.value.trim();
     void setServiceOfferingSpecial(offeringToggle.dataset.serviceId,
       offeringToggle.dataset.serviceItemId, offeringToggle.dataset.serviceOfferingToggle,
-      { draft: offeringToggle.dataset.serviceOfferingToggle === "video",
-        preserveVideo: offeringToggle.dataset.serviceOfferingToggle !== "video" });
+      { draft: directVideo, preserveVideo: !directVideo, videoTitle });
     return true;
   }
   const benedictionToggle = event.target.closest("[data-service-benediction-toggle]");
@@ -1949,13 +1950,14 @@ function applyOfferingVideoBulletinTitles(rows, items) {
 function renderOfferingVideoInput(item, index, model, linked) {
   const serviceId = escapeAttr(model.service?.id || item.service_id), itemId = escapeAttr(item.id);
   const title = linked ? offeringVideoIntro(item, model.parsed)?.title || "" : "";
+  const hasVideo = linked && Boolean(normalizeServiceAsset(model.parsed.asset || item.asset).url);
   return `<div class="svc-presenter-input-field svc-presenter-input-field--song" role="group" aria-label="찬양 입력">
     <span>찬양</span><div class="svc-edit-title-wrap svc-offering-video-input">
     ${renderServicePraiseInputModeControl(item, index, model, "offering_video")}
     <form class="svc-offering-video-search" data-offering-video-search data-service-id="${serviceId}" data-item-id="${itemId}"
       data-current-title="${escapeAttr(title)}" data-can-rename="${linked}">
       <input class="svc-presenter-input-control" type="search" name="query" value="${escapeAttr(title)}" aria-label="곡명" placeholder="곡명 검색" />
-      ${linked ? '<button class="btn subtle" type="button" data-offering-video-rename hidden>현재 영상 제목으로 사용</button>' : ''}
+      ${linked ? `<button class="btn subtle" type="button" data-offering-video-rename hidden>${hasVideo ? "현재 영상 제목으로 사용" : "곡명 적용"}</button>` : ""}
       <p role="status" hidden></p>
       <div class="svc-song-picker" role="listbox" aria-label="봉헌 영상 검색 결과" hidden></div>
       ${linked ? "" : `<button class="btn subtle" type="button" data-service-offering-toggle="video"
@@ -2119,8 +2121,9 @@ function handleOfferingVideoChoice(event) {
   const result = offeringVideoSearches.get(picker);
   const rename = button.hasAttribute("data-offering-video-rename");
   const title = picker.elements.query.value.trim();
-  const asset = item && normalizeServiceAsset(parseServiceItemMemo(item.memo).asset || item.asset);
-  const match = rename ? (title && asset?.url && { title, asset })
+  const existing = item && parseServiceItemMemo(item.memo);
+  const asset = existing && normalizeServiceAsset(existing.asset || item.asset);
+  const match = rename ? (title && isOfferingVideoItem(item, existing) && { title, asset })
     : result?.results[Number(button.dataset.offeringVideoChoice)];
   if (!match || !item || !service || state.saving || !serviceItemCanToggleOfferingSpecial(item)
     || result.client !== state.client || result.project !== state.config.url || result.session !== state.auth.session
@@ -2148,7 +2151,8 @@ function handleOfferingVideoChoice(event) {
   refreshPresenterForService(serviceId, { publish: false, renderControls: false });
   renderCurrentServiceModuleDetail();
   updateSaveState();
-  saveUndoableServiceItemPick(service, item, index, before, serviceVideoPickFields);
+  if (rename && !asset.url) rememberServiceEdit(service, before, [item], serviceVideoPickFields);
+  else saveUndoableServiceItemPick(service, item, index, before, serviceVideoPickFields);
   return true;
 }
 

@@ -76,14 +76,16 @@ def run(browser, url):
           const replacement = status.cloneNode(false);
           status.replaceWith(replacement);
           markServiceInputFeedbackChanged(field);
-          check(replacement.textContent === '수정됨', 'replacement feedback not initialized');
+          check(replacement.textContent === '미저장', 'replacement feedback not initialized');
           replacement.replaceWith(status);
           let started = armSave();
           let pending = commitServiceItemInputs(service.id, 0);
           await started;
           check(button.disabled && button.getAttribute('aria-busy') === 'true', 'pending save not busy');
-          check(status.textContent === '반영·저장 중' && !field.disabled, 'pending status or editability');
+          check(status.textContent === '저장 중' && !field.disabled, 'pending status or editability');
           field.value = 'Newer draft';
+          markServiceInputFeedbackChanged(field);
+          check(button.disabled && status.textContent === '저장 중', 'typing during save unlocked the save button');
           field.setSelectionRange(2, 5);
           release(false);
           check(await pending === false && captured === 'First draft', 'failed result or snapshot incorrect');
@@ -100,7 +102,7 @@ def run(browser, url):
           release(true);
           check(await pending === true, 'retry result lost');
           assertDraft('Latest unsaved draft');
-          check(status.textContent === '수정됨' && !button.disabled,
+          check(status.textContent === '미저장' && !button.disabled,
             'older success falsely acknowledged newer draft');
 
           started = armSave();
@@ -110,7 +112,7 @@ def run(browser, url):
           release(true);
           check(await pending === true, 'final save failed');
           assertDraft('Latest unsaved draft');
-          check(editor.dataset.inputStatus === 'saved' && status.textContent === '' && !button.disabled, 'confirmed unchanged draft not saved');
+          check(editor.dataset.inputStatus === 'saved' && status.textContent === '저장됨' && !button.disabled, 'confirmed unchanged draft not saved');
           const version = document.createElement('select');
           version.dataset.serviceItemField = 'praise_record_id';
           version.dataset.serviceItemIndex = '0';
