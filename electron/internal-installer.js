@@ -69,6 +69,8 @@ function createInstallerDownloader(session, tempPath) {
         try { session.downloadURL(asset.url, {headers:{Accept:'application/octet-stream'}}); }
         catch (error) { finish(error); }
       });
+      await fs.promises.writeFile(path.join(directory, 'receipt.json'),
+        JSON.stringify({name: asset.name, size: asset.size, sha256: asset.sha256}), {flag:'wx'});
       return file;
     } catch (error) {
       await fs.promises.rm(directory, {recursive: true, force: true}).catch(() => {});
@@ -110,4 +112,33 @@ function discardInstaller(file) {
   return fs.promises.rm(path.dirname(file), {recursive: true, force: true}).catch(() => {});
 }
 
-module.exports = { createInstallerDownloader, verifyInstaller, markInstaller, discardInstaller };
+// Only our own completed, verified downloads. Never recursively delete temp entries.
+async function pruneInstallers(temp, installed, platform, arch) {
+  const {compare} = require('./internal-updater');
+  const target = platform === 'win32' && arch === 'x64' ? 'win-x64.exe'
+    : platform === 'darwin' && ['x64','arm64'].includes(arch) ? 'mac-' + arch + '.dmg' : null;
+  if (!target) return 0;
+  const io = fs.promises;
+  let removed = 0;
+  for (const entry of await io.readdir(temp,{withFileTypes:true})) {
+    if (!entry.isDirectory() || !/^mindex-update-[a-zA-Z0-9]{6}$/.test(entry.name)) continue;
+    try {
+      const dir = path.join(temp, entry.name);
+      const marker = path.join(dir,'receipt.json');
+      const info = await io.lstat(marker);
+      if (!info.isFile() || info.size > 512) continue;
+      const asset = JSON.parse(await io.readFile(marker,'utf8'));
+      const version = /^Mindex-(\d+\.\d+\.\d+)-/.exec(asset.name)?.[1];
+      if (!version || asset.name !== 'Mindex-'+version+'-'+target || compare(version,installed)>0) continue;
+      const file = path.join(dir,asset.name);
+      await verifyInstaller(file,asset);
+      await io.unlink(file);
+      removed += asset.size;
+      await io.unlink(marker);
+      await io.rmdir(dir);
+    } catch { /* Leave unrecognized, modified or locked files alone. */ }
+  }
+  return removed;
+}
+
+module.exports = { pruneInstallers, createInstallerDownloader, verifyInstaller, markInstaller, discardInstaller };

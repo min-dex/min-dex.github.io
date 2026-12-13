@@ -3271,3 +3271,10 @@ body[data-module="praise"] .song-count-badge {
 .song-timing-row > label { flex-basis: 100%; overflow-wrap: anywhere; }
 .song-timing-row-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; width: 100%; min-width: 0; }
 .song-timing-row .song-timing-row-controls input { margin-top: 0; }
+
+.manual-switch { display: flex; flex-wrap: wrap; gap: 6px; }
+.manual-switch .btn { border-color: transparent; background: transparent; color: var(--ink-2); }
+.manual-switch .btn[aria-pressed="true"] { background: var(--ui-surface-panel); color: var(--ink); }
+.manual-switch .btn:hover { color: var(--ink); text-decoration: underline; }
+.manual-sources a { overflow-wrap: anywhere; }
+.manual-sources { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; }

@@ -20,7 +20,7 @@ function chooseRelease(rows, current, platform, arch) {
  }
  return null;
 }
-function createInternalUpdateController({version,platform,arch,rendererTree,enabled,presenterOpen,notify,fetchImpl=fetch,downloadInstaller,verifyInstaller,markInstaller,discardInstaller,openInstaller}) {
+function createInternalUpdateController({version,platform,arch,rendererTree,uiPack,enabled,presenterOpen,notify,fetchImpl=fetch,downloadInstaller,verifyInstaller,markInstaller,discardInstaller,openInstaller}) {
  let state={status:'idle',version:'',manualInstall:true},candidate=null,checking=null,downloading=null,opening=null,verifiedFile=null;
  const snapshot=()=>({...state,enabled:enabled(),presenterOpen:presenterOpen()});
  const publish=()=>notify(snapshot());
@@ -32,7 +32,7 @@ function createInternalUpdateController({version,platform,arch,rendererTree,enab
   check(){
    if(!enabled())return Promise.resolve({ok:false,reason:'updates-unavailable'});
    if(checking)return checking;
-   if(state.status==='downloading' || opening || verifiedFile)return Promise.resolve({ok:true,state:snapshot()});
+   if(state.status==='staged'||state.status==='downloading' || opening || verifiedFile)return Promise.resolve({ok:true,state:snapshot()});
    candidate=null;set('checking');
    checking=(async()=>{try{
     const response=await fetchImpl(API,{headers:{Accept:'application/vnd.github+json'},signal:AbortSignal.timeout(15000),redirect:'error'});
@@ -40,6 +40,10 @@ function createInternalUpdateController({version,platform,arch,rendererTree,enab
     const body=await response.text();if(body.length>2000000)throw Error('Release response too large');
     const rows=JSON.parse(body);if(!Array.isArray(rows))throw Error('Invalid release list');
     candidate=chooseRelease(rows,version,platform,arch);
+    if(candidate && uiPack){
+      const release=rows.find(r=>r.tag_name==='church-v'+candidate.version);
+      try{candidate.ui=await uiPack.lookup(release);}catch{/* Preserve full installer fallback. */}
+    }
     let webSync='unknown';
     if (/^[a-f0-9]{64}$/.test(rendererTree || '')) {
      try {
@@ -50,7 +54,7 @@ function createInternalUpdateController({version,platform,arch,rendererTree,enab
       if(/^[a-f0-9]{64}$/.test(receipt.rendererTree||''))webSync=receipt.rendererTree===rendererTree?'matched':'different';
      }catch{/* Offline web status must not hide an available installer. */}
     }
-    set(candidate?'available':'current',{version:candidate?.version||'',webSync});
+    set(candidate?'available':'current',{version:candidate?.version||'',webSync,partial:Boolean(candidate?.ui)});
     return {ok:true,state:snapshot()};
    }catch{return failure();}finally{checking=null;}})();return checking;
   },
@@ -67,6 +71,17 @@ function createInternalUpdateController({version,platform,arch,rendererTree,enab
     set('downloading',{percent:0});
     let file;
     try{
+     if(selected.ui){
+       try{
+         await uiPack.stage(selected.ui,()=>enabled()&&!presenterOpen(),percent=>set('downloading',{percent}));
+         set('staged',{percent:100});
+         return {ok:true,staged:true};
+       }catch{
+         delete selected.ui;
+         set('available',{partial:false,percent:0});
+         return {ok:false,reason:presenterOpen()?'presenter-active':'partial-unavailable'};
+       }
+     }
      file=await downloadInstaller(selected,percent=>{
       if(percent!==state.percent)set('downloading',{percent});
      });

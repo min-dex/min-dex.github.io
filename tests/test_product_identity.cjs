@@ -93,3 +93,23 @@ test('home-screen icon participates in web/native renderer identity',()=>{
   const after=identity(f.root);assert(after.files.some(file=>file.name==='apple-touch-icon.png'));assert.notEqual(after.rendererTree,before.rendererTree);
  }finally{f.close();}
 });
+test('UI manifest lets unchanged native shells share UI releases and rejects engine drift',()=>{
+ const f=fixture();
+ try{
+  const write=(name,value)=>fs.writeFileSync(path.join(f.root,name),value);
+  const html=v=>'const modules = ["app.js"]; const styles = ["styles.css"]; const fallbackVersion = "'+v+'"; const compiledAppVersion = "'+v+'";';
+  write('index.html',html('old1'));write('styles.css','one');write('app.runtime.js','before');
+  fs.mkdirSync(path.join(f.root,'electron'));write('electron/main.js','native');
+  f.commit();
+  const manifest=()=>identity(f.root,{internal:true}).ui;
+  const first=manifest();
+  write('index.html',html('new2'));write('package.json',JSON.stringify({version:'0.1.2'}));
+  write('app.runtime.js','after');f.commit();
+  const second=manifest();
+  assert.equal(first.shell,second.shell);
+  assert.notEqual(first.files[0].id,second.files[0].id);
+  assert.deepEqual(first.files[1],second.files[1]);
+  write('electron/main.js','new native');f.commit();
+  assert.notEqual(first.shell,manifest().shell);
+ }finally{f.close();}
+});

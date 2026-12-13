@@ -158,3 +158,22 @@ test('encoder digest handles multi-chunk files and reports changed bytes compact
   data[data.length-1]=8;fs.writeFileSync(file,data);assert.notEqual(fileIdentity(file).sha256,before.sha256);
  } finally {fs.rmSync(dir,{recursive:true});}
 });
+test('clean installed downloads only after upgrade, preserving unrelated and newer files',async t=>{
+ const {pruneInstallers}=require('../electron/internal-installer');
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'updater-prune-'));
+ t.after(()=>fs.rmSync(root,{force:true,recursive:true}));
+ function seed(version,target='win-x64.exe',data=payload){
+   const dir=fs.mkdtempSync(path.join(root,'mindex-update-'));
+   const name=release(version,target).assets[0].name;
+   fs.writeFileSync(path.join(dir,'receipt.json'),JSON.stringify({name,size:payload.length,sha256:digest.slice(7)}));
+   fs.writeFileSync(path.join(dir,name),data);
+   return path.join(dir,name);
+ }
+ const old=seed('1.2.18'), now=seed('1.3.0'), keep=path.join(path.dirname(old),'notes.txt');
+ fs.writeFileSync(keep,'keep');
+ const other=[keep,seed('1.3.1'),seed('1.2.18','mac-arm64.dmg'),seed('1.2.18','win-x64.exe',Buffer.alloc(payload.length))];
+ assert.equal(await pruneInstallers(root,'1.2.17','win32','x64'),0);
+ assert.equal(await pruneInstallers(root,'1.3.0','win32','x64'),payload.length*2);
+ assert.ok(!fs.existsSync(old)&&!fs.existsSync(now)&&other.every(f=>fs.existsSync(f)));
+ assert.equal(await pruneInstallers(root,'1.3.0','win32','x64'),0);
+});

@@ -2,6 +2,8 @@ const { contextBridge, ipcRenderer, webUtils } = require("electron");
 
 contextBridge.exposeInMainWorld("mindexElectron", {
   isDesktop: true,
+  getUiContent: () => ipcRenderer.invoke('mindex:ui-content'),
+  uiReady: () => ipcRenderer.send('mindex:ui-ready'),
   platform: process.platform,
   listOfflineWorship: () => ipcRenderer.invoke("mindex:offline-worship-list"),
   openOfflineWorship: id => ipcRenderer.invoke("mindex:offline-worship-open", id),

@@ -26,6 +26,40 @@ async function main(){
   await page.waitForFunction(()=>typeof fetchWorshipServiceListRows==='function'&&!!window.MINDEX_SERVER_STORAGE);
   const info=await page.evaluate(()=>window.mindexElectron.getBuildInfo());
   assert(info.testBuild || info.build.channel === "internal");assert.equal(info.build.sourceCommit,sha);
+  if(phase==='seed'&&process.platform==='win32'&&info.build.channel==='internal'&&version===require('../package.json').version){
+   assert.ok(info.build.ui.files.some(f=>f.name==='app.runtime.js'));
+   // Only this isolated fixture gets a synthetic update, with network still blocked.
+   assert.equal(await app.evaluate(({safeStorage,ipcMain})=>{
+    if(!globalThis.__mindexTestIsolation?.networkBlocked)throw Error('isolation');
+    const data={version:'fixture-ui',contents:{
+     'styles.workspace.css':'html { --fixture-ui: complete; }',
+     'mindex.product-info.js':'globalThis.fixtureUi = 41 + 1;'
+    }};
+    const protectedBytes=safeStorage.encryptString(JSON.stringify(data));
+    ipcMain.removeHandler('mindex:offline-worship-list');
+    ipcMain.handle('mindex:offline-worship-list',()=>[{id:'fixture-only',title:'offline fixture'}]);
+    ipcMain.removeHandler('mindex:ui-content');
+    ipcMain.handle('mindex:ui-content',()=>JSON.parse(safeStorage.decryptString(protectedBytes)));
+    globalThis.fixtureBooted=false;
+    ipcMain.on('mindex:ui-ready',()=>{globalThis.fixtureBooted=true;});
+    return safeStorage.isEncryptionAvailable();
+   }),true);
+   await page.reload();
+   await page.waitForFunction(()=>window.fixtureUi===42&&window.MINDEX_RELEASE==='fixture-ui'&&
+    getComputedStyle(document.documentElement).getPropertyValue('--fixture-ui').trim()==='complete'&&
+    !document.body.classList.contains('ui-booting'));
+   assert.ok(await app.evaluate(()=>globalThis.fixtureBooted));
+   await app.evaluate(({ipcMain})=>{
+    ipcMain.removeHandler('mindex:offline-worship-list');
+    ipcMain.handle('mindex:offline-worship-list',()=>[]);
+    ipcMain.removeHandler('mindex:ui-content');
+    ipcMain.handle('mindex:ui-content',()=>null);
+   });
+   await page.reload();
+   await page.waitForFunction(()=>typeof fetchWorshipServiceListRows==='function'&&!!window.MINDEX_SERVER_STORAGE);
+   assert.equal(await page.evaluate(()=>window.fixtureUi),undefined);
+   console.log('PASS isolated Windows UI update boot, DPAPI and bundled restart');
+  }
   let bundledAudio = null;
   let waitingAndFriday = null;
   let previewCacheContract = null;

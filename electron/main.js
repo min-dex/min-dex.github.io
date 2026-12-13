@@ -19,6 +19,23 @@ const keynoteBridge = require('./keynote-bridge').createKeynoteBridge({isControl
 let mainWindow = null;
 let presenterWindow = null;
 let updateController = null;
+let uiPack, installerCleanupStarted = false;
+ipcMain.handle('mindex:ui-content', event => {
+  if (!uiPack?.contents || ![mainWindow,presenterWindow].some(w=>w && !w.isDestroyed() &&
+    w.webContents===event.sender && w.webContents.mainFrame===event.senderFrame) ||
+    event.senderFrame.url.split(/[?#]/)[0]!==pathToFileURL(indexPath()).href) return null;
+  return {contents:uiPack.contents,version:uiPack.build.buildVersion};
+});
+ipcMain.on('mindex:ui-ready', event => {
+  if (isControllerRequest(event) && event.senderFrame.url.split(/[?#]/)[0]===pathToFileURL(indexPath()).href) {
+    if (!installerCleanupStarted && app.isPackaged && !testIsolation && updatesEnabled()) {
+      installerCleanupStarted = true;
+      void require('./internal-installer').pruneInstallers(app.getPath('temp'), app.getVersion(),
+        process.platform, process.arch).catch(() => {});
+    }
+    try { uiPack?.confirm(); } catch { console.warn('UI commit deferred'); }
+  }
+});
 let mainWindowEnsureTimer = null;
 const closeGuard = require("./output-close-guard")({
   app, dialog,
@@ -86,6 +103,7 @@ function createMainWindow() {
   mainWindow.once("ready-to-show", () => mainWindow.show());
   mainWindow.webContents.once("did-finish-load", () => {
     if (!mainWindow?.isVisible()) mainWindow.show();
+
   });
   mainWindow.webContents.on("did-fail-load", (_event, errorCode, errorDescription, validatedURL) => {
     console.error("Mindex main window failed to load", { errorCode, errorDescription, validatedURL });
@@ -220,7 +238,7 @@ function configureAutoUpdater() {
     if (build.channel === 'internal') {
       const { createInstallerDownloader, verifyInstaller, markInstaller, discardInstaller } = require('./internal-installer');
       updateController = require('./internal-updater').createInternalUpdateController({
-        version: app.getVersion(), platform: process.platform, arch: process.arch, rendererTree: build.rendererTree,
+        version: uiPack?.build.productVersion || app.getVersion(), platform: process.platform, arch: process.arch, rendererTree: uiPack?.build.rendererTree || build.rendererTree, uiPack,
         enabled: updatesEnabled,
         presenterOpen: () => Boolean(presenterWindow && !presenterWindow.isDestroyed()) || require('./youtube-window').isActive(),
         notify: state => { if(mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('mindex:update-state',state); },
@@ -332,7 +350,7 @@ ipcMain.handle("mindex:get-build-info", event => {
   if (!isControllerRequest(event)) return { ok: false, reason: "untrusted-window" };
   let build = null;
   try { build = JSON.parse(require("node:fs").readFileSync(path.join(appRoot(), "mindex-build.json"), "utf8")); } catch {}
-  return { ok: true, installedVersion: app.getVersion(), testBuild: require("../package.json").mindexTestBuild === true, build };
+  return { ok: true, installedVersion: app.getVersion(), testBuild: require("../package.json").mindexTestBuild === true, build: uiPack?.build || build };
 });
 
 ipcMain.handle("mindex:get-update-state", event => updateRequest(event, "state"));
@@ -362,6 +380,14 @@ ipcMain.handle('mindex:keynote-bridge-request',async(event,payload)=>{
 });
 
 app.whenReady().then(() => {
+  if (process.platform==='win32' && updatesEnabled() && require('../mindex-build.json').channel==='internal') {
+    if (!app.requestSingleInstanceLock()) { app.quit(); return; }
+    app.on('second-instance', () => ensureMainWindowVisible());
+    try {
+      uiPack=require('./ui-pack').createUiPack(path.join(app.getPath('userData'),'verified-ui-v1'),
+        require('../mindex-build.json'),require('electron').safeStorage);
+    } catch { console.warn('Using bundled UI'); }
+  }
   const installedMedia = path.join(app.getPath("userData"), "mindex-packs", "media");
   const bundledMedia = path.join(process.resourcesPath, "shared-media-pack");
   const redirectPackMedia = mediaPackRedirect(appRoot(), [installedMedia, bundledMedia]);

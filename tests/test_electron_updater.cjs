@@ -52,7 +52,7 @@ test('main-process IPC accepts controller only and blocks install while presente
  const updater=new EventEmitter();updater.checkForUpdates=async()=>updater.emit('update-available',{version:'1.0.0'});
  updater.downloadUpdate=async()=>updater.emit('update-downloaded',{version:'1.0.0'});updater.quitAndInstall=()=>installed++;
  const display={id:1,bounds:{x:0,y:0,width:1920,height:1080}};
- const electron={app,session:{defaultSession:{webRequest:{onBeforeRequest(){}}}},BrowserWindow:Window,ipcMain:{handle:(k,h)=>handlers[k]=h},
+ const electron={app,session:{defaultSession:{webRequest:{onBeforeRequest(){}}}},BrowserWindow:Window,ipcMain:{handle:(k,h)=>handlers[k]=h,on:(k,h)=>handlers[k]=h},
   screen:{getAllDisplays:()=>[display],getPrimaryDisplay:()=>display},Menu:{getApplicationMenu:()=>null,buildFromTemplate:items=>({items}),setApplicationMenu:menu=>{applicationMenu=menu;}}};
  const broadcast = Object.assign(()=>{}, {isActive:()=>broadcastActive});
  const loadFromMain=require('node:module').createRequire(path.resolve(__dirname,'../electron/main.js'));
@@ -65,6 +65,8 @@ test('main-process IPC accepts controller only and blocks install while presente
  for(const name of ["open-presenter","close-presenter","fullscreen-presenter","set-presenter-always-on-top","import-keynote-deck","check-for-updates"]){
   for(const foreign of [{sender:{}},{sender:event.sender,senderFrame:{}}])assert.equal((await handlers["mindex:"+name](foreign,{})).reason,"untrusted-window");
  }
+ assert.equal(handlers['mindex:ui-content']({sender:{}}),null);
+ assert.equal(handlers['mindex:ui-ready']({sender:{}}),undefined);
  assert.equal(handlers['mindex:install-update']({sender:{}}).reason,'untrusted-window');
  await handlers['mindex:check-for-updates'](event);await handlers['mindex:download-update'](event);
  handlers['mindex:open-presenter'](event,{});

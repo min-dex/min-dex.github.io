@@ -18,7 +18,7 @@ try:
             print(engine, page.evaluate('''() => {
               const check=(value,message)=>{if(!value)throw Error(message)};
               state.module='manuals';state.search='';render();syncBrowserHistory({replace:true});
-              check(JSON.stringify([...refs.songList.querySelectorAll('[data-home-module]')].map(e=>e.textContent.trim()))===JSON.stringify(['교회력','찬양 콘티','예배 매뉴얼','참고자료']),'operations sidebar order: '+JSON.stringify([...refs.songList.querySelectorAll('[data-home-module]')].map(e=>e.textContent.trim())));
+              check(JSON.stringify([...refs.songList.querySelectorAll('[data-home-module]')].map(e=>e.textContent.trim()))===JSON.stringify(['교회력','찬양 콘티','매뉴얼','참고자료']),'operations sidebar order: '+JSON.stringify([...refs.songList.querySelectorAll('[data-home-module]')].map(e=>e.textContent.trim())));
               const sections=[...refs.detailPane.querySelectorAll('.manual-section')];
               const links=[...refs.detailPane.querySelectorAll('.manuals-index a')];
               check(sections.length>8,'manual sections missing');
@@ -29,7 +29,7 @@ try:
               check(sections.every((section,index)=>section.id && links[index].getAttribute('href')===`#${section.id}`),'manual index targets');
               check(sections.every(section=>section.querySelector('.manual-section-head') && section.querySelector('.manual-section-content')),'manual section hierarchy');
               const categories=[...refs.detailPane.querySelectorAll('.manual-category-title')].map(e=>e.textContent);
-              check(JSON.stringify(categories)===JSON.stringify(['예배 이해·부서별 순서','준비·진행·마무리','Mindex 사용법']),'manual category order');
+              check(JSON.stringify(categories)===JSON.stringify(['예배 이해·부서별 순서','준비·진행·마무리']),'manual category order');
               const find=title=>sections.find(s=>s.querySelector('h4').textContent===title);
               const expected={
                 "어린이부 예배": [
@@ -86,16 +86,41 @@ try:
               check(youngAdult.textContent.includes('Corporate Prayer')&&youngAdult.textContent.includes('Song of Response')&&youngAdult.textContent.includes('Prayer of Commitment'),'young adult nested names missing');
               check(find('유치부 예배').textContent.includes('확인 필요'),'unknown preschool order invented');
               check(find('순서와 미확인 항목의 적용 기준').textContent.includes('확인 필요'),'unconfirmed scheduling missing');
-              check(find('음악 관리와 페이드아웃 정지').textContent.includes('기본 체크'),'fade default missing');
-              check(find('사진·타이밍 편집').textContent.includes('0.2초'),'photo validation missing');
-              check(find('미디어 재생과 자동 넘김').textContent.includes('음악은 계속'),'manual override contract missing');
-              for(const label of ['자동 재생:', '자동 넘김:', '종료 후 다음 이동:', '예약 전환:'])check(find('미디어 재생과 자동 넘김').textContent.includes(label),'media term missing: '+label);
+              check(refs.detailPane.querySelector('.manuals-shell').lastElementChild.matches('.manual-sources'),'source footer must be last');
               check(refs.detailPane.querySelectorAll('.manual-sources a[href^="https://www.notion.so/"]').length===2,'original source links missing');
+              const choose=id=>refs.detailPane.querySelector('[data-manual="'+id+'"]').click();
+              choose('versions');
+              for (const name of ['1.0.0 Dawn','1.1.0 Morning','1.2.0 Advent','1.3.0']) check(refs.detailPane.textContent.includes(name),name);
+              check(!refs.detailPane.textContent.includes('Christmas'),'retired title');
+              choose('mindex');
+              check(refs.detailPane.textContent.includes('오프라인 준비'),'offline manual');
+              const guide=title=>[...refs.detailPane.querySelectorAll('.manual-section')].find(el=>el.querySelector('h4').textContent===title);
+              check(guide('음악 관리와 페이드아웃 정지').textContent.includes('기본 체크'),'fade default missing');
+              check(guide('사진·타이밍 편집').textContent.includes('0.2초'),'photo validation missing');
+              check(guide('미디어 재생과 자동 넘김').textContent.includes('음악은 계속'),'manual override contract missing');
+              for(const label of ['자동 재생:', '자동 넘김:', '종료 후 다음 이동:', '예약 전환:'])check(guide('미디어 재생과 자동 넘김').textContent.includes(label),'media term missing: '+label);
+              choose('operations');
               check(!refs.detailPane.querySelector('[data-song-timing-open],[data-service-item-commit],[data-presenter-action]'),'manual caused operational actions');
               return 'PASS grouped navigation, exact source department order, unknowns, current music/photo controls and read-only source links';
             }'''))
             for width in (1440, 640, 390):
                 page.set_viewport_size({"width": width, "height": 900})
+                for topic in ('mindex','versions','operations'):
+                    page.locator('[data-manual="'+topic+'"]').click()
+                    assert page.locator('.manuals-shell').evaluate('e=>e.scrollWidth<=e.clientWidth+2')
+                    assert page.locator('[data-manual="'+topic+'"]').get_attribute('aria-pressed')=='true'
+                    for theme in ('light','dark'):
+                        page.evaluate('(t)=>applyTheme(t)',theme)
+                        assert page.locator('.manuals-shell').evaluate('e=>e.scrollWidth<=e.clientWidth+2')
+                    if topic != 'operations':
+                        links=page.locator('.manuals-index a')
+                        count=links.count()
+                        assert count==page.locator('.manual-section').count()>0
+                        for i in range(count):
+                            link=links.nth(i)
+                            target=link.get_attribute('href')
+                            link.press('Enter')
+                            page.wait_for_function('id=>document.activeElement===document.querySelector(id+" h4")',arg=target)
                 before = page.evaluate("({url:location.href,history:history.length})")
                 links = page.locator('.manuals-index a')
                 for activation in ('click', 'Enter'):
@@ -107,7 +132,7 @@ try:
                         else:
                             link.focus()
                             link.evaluate('(el)=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>{if(document.activeElement!==el)throw Error("source link lost focus");resolve()})))')
-                            page.keyboard.press('Enter')
+                            link.press('Enter')
                         page.wait_for_function("([id,url])=>state.module==='manuals' && location.href===url && document.activeElement===document.querySelector(id+' h4')", arg=[target,before['url']])
                         result = page.evaluate("""id=>{
                             const pane=refs.detailPane,section=pane.querySelector(id),heading=section.querySelector('h4');
@@ -151,13 +176,14 @@ try:
                     page.wait_for_function('document.hasFocus()')
                     link = sources.nth(index)
                     expected = link.get_attribute('href')
+                    link.evaluate("el=>el.scrollIntoView({block:'center',behavior:'instant'})")
                     with context.expect_page(timeout=10000) as opened:
                         if activation == 'click':
                             link.click()
                         else:
                             link.focus()
                             link.evaluate('(el)=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>{if(document.activeElement!==el)throw Error("source link lost focus");resolve()})))')
-                            page.keyboard.press('Enter')
+                            link.press('Enter')
                     popup = opened.value
                     popup.wait_for_load_state()
                     assert popup.url == expected

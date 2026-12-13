@@ -2,8 +2,8 @@ window.MINDEX_MANUALS = Object.freeze([
   {
     "id": "operations",
     "title": "예배 매뉴얼",
-    "eyebrow": "예배와 방송",
-    "summary": "예배 이해·부서별 순서부터 현장 준비와 Mindex 사용법까지",
+    "eyebrow": "예배 매뉴얼",
+    "summary": "부서별 예배 순서와 방송 준비부터 장비 종료까지",
     "notice": "부서별 기본 순서를 참고하되, 실제 진행은 그 주의 확정 순서지와 현장 공지를 우선한다. 미확인 내용은 확인 필요로 남긴다.",
     "sections": [
       {
@@ -85,7 +85,9 @@ window.MINDEX_MANUALS = Object.freeze([
           },
           {
             "title": "결단 Response",
-            "items": ["결단기도 Prayer of Commitment"]
+            "items": [
+              "결단기도 Prayer of Commitment"
+            ]
           },
           {
             "title": "봉헌 Offering",
@@ -495,7 +497,27 @@ window.MINDEX_MANUALS = Object.freeze([
           "현장 변경을 저장하고 다음 담당자에게 전달할 사항을 남긴다."
         ],
         "category": "준비·진행·마무리"
+      }
+    ],
+    "reviewedAt": "2026-10-18",
+    "sources": [
+      {
+        "title": "부서별 예배 순서",
+        "url": "https://www.notion.so/2c6405b70b5580fd84e3cb72cf322cd3"
       },
+      {
+        "title": "예배 운영 매뉴얼 26-Q4",
+        "url": "https://www.notion.so/f74405b70b55839c824801b3c179777c"
+      }
+    ]
+  },
+  {
+    "id": "mindex",
+    "title": "민덱스 매뉴얼",
+    "eyebrow": "민덱스 매뉴얼",
+    "summary": "예배 준비부터 송출과 문제 해결까지",
+    "notice": "공통값을 수정할 때는 적용 범위를 먼저 확인하세요. 송출 전에는 저장한 예배를 다시 열어 확인하세요.",
+    "sections": [
       {
         "title": "예배 입력",
         "items": [
@@ -506,10 +528,10 @@ window.MINDEX_MANUALS = Object.freeze([
           "본문, 인용 구절, 가사, 담당자 이름을 주보와 대조한다.",
           "현장 변경은 해당 예배에서 수정한 뒤 저장한다."
         ],
-        "category": "Mindex 사용법"
+        "category": "예배 준비"
       },
       {
-        "category": "Mindex 사용법",
+        "category": "예배 준비",
         "title": "저장과 다른 기기에서 이어 쓰기",
         "items": [
           "입력한 제목·담당자·본문·가사·폼·자료 순서를 확인하고 저장 완료를 확인한다.",
@@ -518,7 +540,39 @@ window.MINDEX_MANUALS = Object.freeze([
         ]
       },
       {
-        "category": "Mindex 사용법",
+        "category": "예배 준비",
+        "title": "찬양 콘티와 인도자",
+        "items": [
+          "운영 → 찬양 콘티에서 예배 종류를 선택합니다. 인도자 기본값을 입력한 뒤 Enter를 누르거나 입력칸을 벗어나면 저장됩니다.",
+          "기본값은 이후 생성하는 예배에 적용됩니다. 이미 등록한 예배는 해당 회차에서 수정하세요."
+        ]
+      },
+      {
+        "category": "예배 준비",
+        "title": "봉헌찬양과 영상",
+        "items": [
+          "봉헌찬양이나 봉헌특송을 선택하고 자료 유형을 DB: 영상으로 설정합니다. 곡명으로 검색해 원하는 영상을 고르세요.",
+          "제목 장 → 영상 → 빈 화면 순서와 주보에 표시된 곡명을 확인하세요."
+        ]
+      },
+      {
+        "category": "예배 준비",
+        "title": "주보와 공통 일정",
+        "items": [
+          "예배 순서와 담당자는 해당 예배에서 수정합니다. 주보에서 연동된 내용과 부서 소식을 확인하세요.",
+          "같은 달의 교회 일정은 세 부서에 함께 적용됩니다. 인쇄 전에 미리보기에서 양쪽 지면과 넘침 경고를 확인하세요."
+        ]
+      },
+      {
+        "category": "예배 준비",
+        "title": "오프라인 준비",
+        "items": [
+          "설치 앱에서 예배를 저장하고 송출을 종료한 뒤 오프라인 준비를 선택하세요. 준비가 끝나면 내려받은 예배에서 해당 날짜를 엽니다.",
+          "Keynote 애니메이션과 영상, 음원을 미리 재생해 보세요. 준비본은 읽기 전용입니다. 이후 변경 사항은 온라인에서 다시 준비해야 반영됩니다."
+        ]
+      },
+      {
+        "category": "송출과 미디어",
         "title": "송출과 화면 조작",
         "items": [
           "송출 화면 아래 조작부에서 송출 시작·종료와 전체 화면을 관리한다. 화면 감지·화면 선택·항상 위 설정도 이곳에서 확인한다.",
@@ -529,7 +583,7 @@ window.MINDEX_MANUALS = Object.freeze([
         ]
       },
       {
-        "category": "Mindex 사용법",
+        "category": "송출과 미디어",
         "title": "음악 관리와 페이드아웃 정지",
         "items": [
           "상단 음표 아이콘 「음악 관리」에서 현재 음악을 재생·일시정지·정지한다. 다른 화면으로 이동해도 현재 음악을 제어한다.",
@@ -539,7 +593,7 @@ window.MINDEX_MANUALS = Object.freeze([
         ]
       },
       {
-        "category": "Mindex 사용법",
+        "category": "송출과 미디어",
         "title": "음원·가사·타이밍 저장 방식",
         "items": [
           "일반 특송 등은 「직접 추가: 음원」으로 음원과 직접 입력한 가사를 해당 예배에 저장한다. 새 찬양 DB 곡을 만들지 않는다.",
@@ -549,7 +603,7 @@ window.MINDEX_MANUALS = Object.freeze([
         ]
       },
       {
-        "category": "Mindex 사용법",
+        "category": "송출과 미디어",
         "title": "사진·타이밍 편집",
         "items": [
           "해당 「직접 추가: 음원」 항목 상단의 「사진·타이밍 편집」을 누르면 사진 편집 영역으로 바로 이동한다. 창을 여는 것만으로 저장되지는 않는다.",
@@ -561,7 +615,7 @@ window.MINDEX_MANUALS = Object.freeze([
         ]
       },
       {
-        "category": "Mindex 사용법",
+        "category": "송출과 미디어",
         "title": "미디어 재생과 자동 넘김",
         "items": [
           "자동 재생: 해당 화면을 송출하면 미디어가 시작되는 동작이다. 대기 영상은 기본 무음·반복, 시작 영상과 일반 영상은 기본 소리 있음·반복 없음이며 개별 설정이 우선한다.",
@@ -573,7 +627,7 @@ window.MINDEX_MANUALS = Object.freeze([
         ]
       },
       {
-        "category": "Mindex 사용법",
+        "category": "점검과 복구",
         "title": "접속 기기와 기기 이름",
         "items": [
           "오른쪽 위 맥박 모양 「접속 현황」을 열고 「접속명」에 본당 송출 PC처럼 이름을 정한다. 입력칸 밖을 클릭하면 반영된다.",
@@ -582,7 +636,7 @@ window.MINDEX_MANUALS = Object.freeze([
         ]
       },
       {
-        "category": "Mindex 사용법",
+        "category": "점검과 복구",
         "title": "저장·재생·송출 문제 확인",
         "items": [
           "저장 실패 시 입력 내용을 지우거나 예배를 새로 만들기 전에 연결 상태와 오류 안내를 확인한다. 결과가 불확실하면 같은 저장을 재시도하고 완료 여부를 확인한다.",
@@ -591,16 +645,41 @@ window.MINDEX_MANUALS = Object.freeze([
           "확인되지 않은 장비 설정이나 운영 순서는 임의로 정하지 말고 담당자에게 확인한 뒤 매뉴얼을 갱신한다."
         ]
       }
-    ],
-    "reviewedAt": "2026-10-18",
-    "sources": [
+    ]
+  },
+  {
+    "id": "versions",
+    "title": "버전 일람",
+    "eyebrow": "버전 일람",
+    "summary": "주요 버전별 이름과 달라진 점",
+    "sections": [
       {
-        "title": "예배 — 부서별 순서 원문",
-        "url": "https://www.notion.so/2c6405b70b5580fd84e3cb72cf322cd3"
+        "category": "주요 버전",
+        "title": "1.3.0",
+        "items": [
+          "오프라인 예배 준비와 Keynote 재생, 음원 동기화 상태 표시, 예배별 찬양 인도자 기본값을 지원합니다."
+        ]
       },
       {
-        "title": "예배 운영 매뉴얼 26-Q4 — 현장 운영 원문",
-        "url": "https://www.notion.so/f74405b70b55839c824801b3c179777c"
+        "category": "주요 버전",
+        "title": "1.2.0 Advent",
+        "items": [
+          "대림절과 성탄 기간의 대기 영상과 절기별 성서일과 표시를 개선했습니다."
+        ]
+      },
+      {
+        "category": "주요 버전",
+        "title": "1.1.0 Morning",
+        "items": [
+          "검색, 주보, 리모트에서 버튼과 상태 안내를 통일했습니다."
+        ]
+      },
+      {
+        "category": "주요 버전",
+        "title": "1.0.0 Dawn",
+        "items": [
+          "설치 앱에서 유튜브 송출과 화면 프리즈를 지원하기 시작했습니다."
+        ]
       }
     ]
   }

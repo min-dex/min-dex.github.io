@@ -5,8 +5,8 @@ const vm = require('node:vm');
 const root = path.resolve(__dirname, '..');
 const sandbox = {window:{}};
 vm.runInNewContext(fs.readFileSync(path.join(root, 'mindex.manuals.js'), 'utf8'), sandbox);
-const manual = sandbox.window.MINDEX_MANUALS[0];
-const lines = [`# ${manual.title}`, '', manual.summary, '', `> ${manual.notice}`, ''];
+for (const manual of sandbox.window.MINDEX_MANUALS) {
+const lines = [`# ${manual.title}`, '', manual.summary, '', ...(manual.notice ? [`> ${manual.notice}`, ''] : [])];
 let category;
 for (const section of manual.sections) {
   if (category !== section.category) {
@@ -37,12 +37,15 @@ for (const section of manual.sections) {
   if (section.items?.length) lines.push('');
   if (section.note) lines.push(`> ${section.note}`, '');
 }
-lines.push('## 원본·출처', '', `정리 기준: ${manual.reviewedAt}`, '');
-for (const source of manual.sources) lines.push(`- [${source.title}](${source.url})`);
-lines.push('', '노션 「예배」 원본의 정리·삭제는 통합 내용과 운영 반영을 확인한 뒤 사용자가 결정한다.', '내용 수정은 `mindex.manuals.js`에서 한 뒤', '`node tools/build_manual_docs.cjs`로 이 문서를 갱신한다.', '');
+if (manual.sources?.length) {
+  lines.push('## 원본 Notion', '', `정리 기준 ${manual.reviewedAt}`, '');
+  for (const source of manual.sources) lines.push(`- [${source.title}](${source.url})`);
+  lines.push('');
+}
 const output = lines.join('\n');
-const target = path.join(root, 'docs/manuals/operations.md');
+const target = path.join(root, `docs/manuals/${manual.id}.md`);
 if (process.argv.includes('--check')) {
   if (fs.readFileSync(target, 'utf8') !== output) throw Error('Manual docs are stale: run node tools/build_manual_docs.cjs');
   console.log('PASS in-app manual and Markdown share the same content');
 } else fs.writeFileSync(target, output);
+}

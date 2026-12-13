@@ -300,9 +300,12 @@
           // A manual retry must not reuse a browser-cached failed preload.
           return retryStamp ? `${url}${url.includes("?") ? "&" : "?"}retry=${retryStamp}` : url;
         };
+        let uiContent;
+        const updated = path => uiContent?.contents[path === "app.js" ? "app.runtime.js" : path];
         const downloads = new Map();
         const prepareAsset = (path, version, kind) => {
-          const href = assetUrl(path, version), key = `${kind}:${href}`;
+          if (updated(path) !== undefined) return {wait: () => Promise.resolve()};
+          const href = assetUrl(path, uiContent ? fallbackVersion : version), key = `${kind}:${href}`;
           if (downloads.has(key)) return downloads.get(key);
           let resolve, reject, settled = false, waiting = false, retried = false;
           let failures = 0, deadline, hedge, expiresAt;
@@ -359,6 +362,17 @@
         };
         window.MINDEX_BOOT_FAIL = failBoot;
         const load = async (path, version, retry = false) => {
+          if (updated(path) !== undefined) {
+            const script = document.createElement("script");
+            script.textContent = updated(path);
+            let failed = false;
+            const fail = () => { failed = true; };
+            window.addEventListener("error", fail);
+            try { document.body.append(script); }
+            finally { window.removeEventListener("error", fail); }
+            if (failed) throw new Error(path + " 실행 오류");
+            return;
+          }
           const asset = prepareAsset(path, version, "script");
           const readyUrl = await asset.wait();
           return new Promise((resolve, reject) => {
@@ -382,6 +396,13 @@
           });
         };
         const loadStyle = async (path, version, retry = false, existing = null) => {
+          if (updated(path) !== undefined) {
+            const sheet = document.createElement("style");
+            sheet.dataset.uiFile = path;
+            sheet.textContent = updated(path);
+            document.head.append(sheet);
+            return;
+          }
           // Reserve cascade order before awaiting downloads of different speeds.
           const stylesheet = existing || document.createElement("link");
           if (!existing) {
@@ -447,9 +468,12 @@
             document.head.append(link);
           } catch (_) {}
         }
-        preloadAssets(fallbackVersion);
         void (async () => {
-          const version = await versionPromise;
+          if (location.protocol === 'file:' && window.mindexElectron?.platform === 'win32') {
+            uiContent = await window.mindexElectron.getUiContent?.();
+          }
+          preloadAssets(fallbackVersion);
+          const version = uiContent?.version || await versionPromise;
           window.MINDEX_RELEASE = version;
           window.MINDEX_BOOT_STATUS?.("화면 불러오는 중…");
           preloadAssets(version);

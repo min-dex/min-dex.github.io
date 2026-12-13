@@ -59,6 +59,7 @@ on:
       - tests/test_release_preflight.mjs
       - scripts/verify-release.mjs
       - scripts/product-identity.cjs
+      - scripts/ui-manifest.cjs
       - scripts/packaged-encoder-identity.cjs
       - product-release.json
 

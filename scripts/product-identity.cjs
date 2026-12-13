@@ -16,7 +16,7 @@ function identity(root,{test=false,internal=false}={}){
  }).filter(f=>runtime(f.name)&&(packedMedia.has(f.name)||!pkg.build?.files?.includes(`!${f.name}`)));
  if(files.some(f=>f.mode!=='100644'&&f.mode!=='100755'))throw Error('Runtime symlinks are not supported');
  const rendererTree=crypto.createHash('sha256').update(files.map(f=>`${f.name}\0${f.blob}\n`).sort().join('')).digest('hex');
- return {schema:1,productVersion:pkg.version,channel:test?'test':internal?'internal':policy.channel,buildVersion:release.version,
+ return {...(internal ? {ui:require('./ui-manifest.cjs').uiManifest(root)} : {}),schema:1,productVersion:pkg.version,channel:test?'test':internal?'internal':policy.channel,buildVersion:release.version,
   sourceCommit:git(root,['rev-parse','HEAD']).trim(),rendererTree,changes:policy.changes,upgradeNotes:policy.upgradeNotes||'',files};
 }
 function verifyWebReleaseTag(root,record){

@@ -77,7 +77,7 @@ class Publication(unittest.TestCase):
    try:
     os.chdir(root)
     with patch.dict(os.environ,{'GITHUB_SHA':sha,'GITHUB_REPOSITORY':'min-dex/min-dex.github.io','GITHUB_REF':'refs/heads/main',
-                               'GITHUB_RUN_ID':'3','MINDEX_VERIFIED_NATIVE_RUN':reused}),patch.object(m,'gh',gh),patch.object(m.subprocess,'run',return_value=type('R',(),{'returncode':1})()):
+                               'GITHUB_RUN_ID':'3','MINDEX_VERIFIED_NATIVE_RUN':reused}),patch.object(m,'gh',gh),patch.object(m,'ui_build',return_value={'sourceCommit':sha}),patch.object(m.subprocess,'run',return_value=type('R',(),{'returncode':1})()):
      try:m.main();error=None
      except Exception as e:error=e
    finally:os.chdir(old)

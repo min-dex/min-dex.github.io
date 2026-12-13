@@ -1,5 +1,5 @@
 """Publish only same-SHA, fully verified church installers. No signing credentials."""
-import json, os, pathlib, subprocess, time
+import hashlib, json, os, pathlib, subprocess, time
 
 from desktop_candidate import internal_version, verified_installers
 
@@ -41,6 +41,12 @@ def preserve_existing_release(repo, tag, sha):
         raise RuntimeError('Version already exists; application changes require a new version')
     print('Preserved immutable release', tag, source, flush=True)
 
+def ui_build(sha, version):
+    build=json.loads(subprocess.check_output(['node','scripts/ui-manifest.cjs'],text=True))
+    if build['sourceCommit'] != sha or build['productVersion'] != version or not build['ui']['files']:
+        raise RuntimeError('Incorrect UI build identity')
+    return build
+
 def main():
     root=pathlib.Path('.')
     version=internal_version(root)
@@ -65,11 +71,11 @@ def main():
     records=verified_installers(directory,version,sha,source_run)
     files=[directory/item['file'] for item in records]
     receipt=root/'release-artifacts'/'internal-build.json'
-    receipt.write_text(json.dumps({'version':version,'channel':'internal','sourceCommit':sha,'assets':records},indent=2)+'\n',encoding='utf-8')
+    receipt.write_text(json.dumps({'version':version,'channel':'internal','sourceCommit':sha,'assets':records,'build':ui_build(sha,version)},indent=2)+'\n',encoding='utf-8')
     sums=root/'release-artifacts'/'SHA256SUMS.txt'
     sums.write_text(''.join(f"{x['sha256']}  {x['file']}\n" for x in records),encoding='utf-8')
     notes=root/'release-artifacts'/'release-notes.md'
-    notes.write_text(f'Mindex {version} 교회 내부용\n\n교회 내부용 설치본입니다. Mac 앱은 로컬 서명으로 무결성을 확인하며 Apple 공증은 받지 않았습니다. 첫 실행 시 macOS에서 이 앱을 허용해야 할 수 있습니다. Windows 설치본은 미서명입니다.\n\nMac과 Windows 모두 오른쪽 상단의 업데이트 버튼에서 설치 파일을 다운로드·검증하고 설치 화면을 열 수 있습니다. 이전 버전에서 이 버전으로 올릴 때는 기존 업데이트 메뉴 또는 버튼에서 설치 파일을 받아 주세요. 설치 전 편집 내용을 저장하고 송출·앱을 종료해 주세요. Mac에서는 앱을 교체하고 Windows에서는 설치 화면의 안내를 따라 주세요.\n\n방송실 장비 검증은 보류되어 있으며 실제 유튜브 방송으로 검증한 배포가 아닙니다.\n\n소스: '+sha+'\n',encoding='utf-8')
+    notes.write_text(f'Mindex {version} 교회 내부용\n\n교회 내부용 설치본입니다. Mac 앱은 로컬 서명으로 무결성을 확인하며 Apple 공증은 받지 않았습니다. 첫 실행 시 macOS에서 이 앱을 허용해야 할 수 있습니다. Windows 설치본은 미서명입니다.\n\nWindows에서는 이 버전 설치 후 호환되는 화면 업데이트를 오른쪽 상단 업데이트 버튼으로 준비하고 다음 실행 때 적용할 수 있습니다. Mac과 Windows 모두 전체 설치 파일 다운로드와 검증을 지원합니다. 이전 버전에서 이 버전으로 올릴 때는 기존 업데이트 메뉴 또는 버튼에서 설치 파일을 받아 주세요. 설치 전 편집 내용을 저장하고 송출·앱을 종료해 주세요. Mac에서는 앱을 교체하고 Windows에서는 설치 화면의 안내를 따라 주세요.\n\n방송실 장비 검증은 보류되어 있으며 실제 유튜브 방송으로 검증한 배포가 아닙니다.\n\n소스: '+sha+'\n',encoding='utf-8')
     gh('release','create',tag,'--target',sha,'--title',f'Mindex {version} · 교회 내부용','--notes-file',str(notes),'--draft')
     gh('release','upload',tag,*map(str,files),str(receipt),str(sums))
     # Drafts have no public tag endpoint yet. Resolve their release ID first.
@@ -79,6 +85,7 @@ def main():
     uploaded=json.loads(gh('api',f'repos/{repo}/releases/{release_id}'))
     assert uploaded['draft'] and uploaded['target_commitish']==sha
     assets={a['name']:a for a in uploaded['assets']}
+    assert assets[receipt.name]['digest']=='sha256:'+hashlib.sha256(receipt.read_bytes()).hexdigest()
     for item in records:
         assert assets[item['file']]['size']==item['bytes']
         assert assets[item['file']].get('digest')=='sha256:'+item['sha256']

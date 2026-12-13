@@ -703,6 +703,7 @@ function preparePresenterRuntimeDependencies() {
     && typeof window.MindexDisclosure?.attrs === "function"
     && typeof renderPresenterVideoTransport === "function"
     && ["styles.workspace.css", "styles.presenter-media.css"].every(name =>
+      document.querySelector?.('style[data-ui-file="' + name + '"]')?.sheet ||
       [...document.querySelectorAll('link[rel="stylesheet"]')].some(link => new URL(link.href, document.baseURI).pathname.endsWith(`/${name}`)));
   const url = new URL(location.href);
   if (ready) {
@@ -799,7 +800,10 @@ async function init() {
 
 function finishUiBoot() {
   if (!document.body.classList.contains("ui-booting")) return;
-  const clear = () => document.body.classList.remove("ui-booting");
+  const clear = () => {
+    document.body.classList.remove("ui-booting");
+    if (window.mindexElectron?.isDesktop && document.getElementById("bootError")?.hidden) window.mindexElectron.uiReady?.();
+  };
   if (typeof requestAnimationFrame !== "function") {
     window.setTimeout(clear, 0);
     return;
@@ -870,7 +874,7 @@ function isOperationsModule(moduleName = state.module) {
 const OPERATIONS_MODULES = [
   ["calendar", "교회력"],
   ["setlists", "찬양 콘티"],
-  ["manuals", "예배 매뉴얼"],
+  ["manuals", "매뉴얼"],
   ["references", "참고자료"],
 ];
 
@@ -14553,7 +14557,7 @@ function currentPageTabTitle() {
   if (state.module === "operations") return "운영";
   if (state.module === "calendar") return "교회력";
   if (state.module === "references") return "참고자료";
-  if (state.module === "manuals") return "예배 매뉴얼";
+  if (state.module === "manuals") return "매뉴얼";
   return HOME_PAGE_TAB_LABEL;
 }
 
@@ -14639,7 +14643,7 @@ function pageTabTitleForSnapshot(snapshot = {}) {
   if (moduleName === "operations") return "운영";
   if (moduleName === "calendar") return "교회력";
   if (moduleName === "references") return "참고자료";
-  if (moduleName === "manuals") return "예배 매뉴얼";
+  if (moduleName === "manuals") return "매뉴얼";
   return HOME_PAGE_TAB_LABEL;
 }
 
@@ -17340,9 +17344,9 @@ function renderManualSectionContent(section = {}) {
 
 function renderManualsDetail() {
   const manuals = getMindexManuals();
-  const active = manuals[0];
+  const active = manuals.find(item => item.id === state.manualId) || manuals[0];
   if (!active) {
-    refs.detailPane.innerHTML = renderModuleEmptyDetail("manuals", "예배 매뉴얼", "매뉴얼을 불러오지 못했습니다.");
+    refs.detailPane.innerHTML = renderModuleEmptyDetail("manuals", "매뉴얼", "매뉴얼을 불러오지 못했습니다.");
     refreshIcons(refs.detailPane);
     return;
   }
@@ -17350,6 +17354,9 @@ function renderManualsDetail() {
   const categories = [...new Set(active.sections.map(section => section.category || active.title))];
   refs.detailPane.innerHTML = `
     <div class="manuals-shell">
+      <nav class="manual-switch" aria-label="매뉴얼 선택">
+        ${manuals.map(item => `<button type="button" class="btn secondary" data-manual="${escapeAttr(item.id)}" aria-pressed="${active === item}">${escapeHtml(item.title)}</button>`).join("")}
+      </nav>
       <header class="manuals-head">
         <div>
           <span>${escapeHtml(active.eyebrow)}</span>
@@ -17357,7 +17364,7 @@ function renderManualsDetail() {
         </div>
       </header>
       ${active.notice ? `<aside class="manuals-notice"><strong>현장 기준</strong><p>${escapeHtml(active.notice)}</p></aside>` : ""}
-      <nav class="manuals-index" aria-label="예배 매뉴얼 목차">
+      <nav class="manuals-index" aria-label="${escapeAttr(active.title)} 목차">
         <span class="manuals-index-title">목차</span>
         <div class="manuals-index-groups">
         ${categories.map(category => `<div class="manuals-index-group"><strong>${escapeHtml(category)}</strong><div>${active.sections.map((section, index) => {
@@ -17390,9 +17397,18 @@ function renderManualsDetail() {
           }).join("")}
         </div>
       </article>
-      ${active.sources?.length ? `<footer class="manual-sources"><strong>원본·출처</strong><span>정리 기준: ${escapeHtml(active.reviewedAt || "확인 필요")}</span>${active.sources.filter(source => /^https:\/\//.test(source.url)).map(source => `<a href="${escapeAttr(source.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(source.title)}</a>`).join("")}</footer>` : ""}
+      ${active.sources?.length ? `<footer class="manual-sources"><strong>원본 Notion</strong><span>정리 기준: ${escapeHtml(active.reviewedAt || "확인 필요")}</span>${active.sources.filter(source => /^https:\/\//.test(source.url)).map(source => `<a href="${escapeAttr(source.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(source.title)}</a>`).join("")}</footer>` : ""}
     </div>
   `;
+  refs.detailPane.querySelectorAll('[data-manual]').forEach(button => {
+    button.addEventListener('click', () => {
+      if (active.id === button.dataset.manual) return;
+      state.manualId = button.dataset.manual;
+      renderManualsDetail();
+      refs.detailPane.scrollTop = 0;
+      refs.detailPane.querySelector('[data-manual][aria-pressed="true"]')?.focus({preventScroll:true});
+    });
+  });
   refs.detailPane.querySelectorAll('.manuals-index a').forEach((link) => {
     link.addEventListener("click", (event) => {
       event.preventDefault();
@@ -20678,7 +20694,7 @@ function currentSaveButtonState() {
   if (state.saving) return { label: "저장 중", dirty: true, available: true, busy: true };
   if (["home", "operations"].includes(state.module)) return { label: "저장", dirty: false, available: false };
   if (state.module === "calendar") return { label: "교회력 자동 저장", dirty: false, available: false };
-  if (state.module === "manuals") return { label: "예배 매뉴얼은 자동 저장됩니다", dirty: false, available: false };
+  if (state.module === "manuals") return { label: "매뉴얼은 읽기 전용입니다", dirty: false, available: false };
   if (state.module === "references") return { label: "참고자료 저장", dirty: state.dirty.references, available: true };
   if (isServiceDataModule()) {
     const serviceId = state.module === "presenter" ? presenterViewServiceId() : state.selectedServiceId;

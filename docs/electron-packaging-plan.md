@@ -403,8 +403,23 @@ mounted while output freshness validation runs; initial loading remains guarded.
 
 Internal update checks compare the public rendererTree to the installed receipt.
 Unknown/offline web status cannot be called synchronized, and a different renderer
-is reported separately from the latest available installer. No remote renderer
-replacement, forced reload, background installation or editing/output interruption.
+is reported separately from the latest available installer. No live renderer replacement, forced reload, background installation or editing/output interruption.
+
+Windows internal 1.3.0 and later can stage compatible UI changes after user
+confirmation. The publisher includes the committed UI file list and shell digest
+in internal-build.json after exact web and native checks. The app checks the
+GitHub Releases API digest and commit, identical native shell and ordered file
+allowlist, then downloads only changed JS/CSS at that commit with size and SHA-256
+checks. The trust boundary is the same GitHub publisher as the internal installers.
+Windows safeStorage protects the cached receipt for the current OS user.
+It is not an independent publisher signature. Never load UI from the Pages status
+check. Unsupported changes and failed verification use the manual installer flow.
+The controller and output use one verified in-memory snapshot across the process.
+The next start tries staged data once. A failed boot restores the previous snapshot
+or bundled UI on restart. After controller startup, remove only unused pack blobs.
+Keep native installer security markings. After successful load, prune completed
+installer downloads by app-owned receipt, platform, version, size and digest only.
+User documents, backups and prepared worship are outside both cleanup roots.
 Publication still requires exact-source Cloud, native platform and public receipts.
 
 Windows internal/TEST builds disable signing only (`signExecutable:false`),
