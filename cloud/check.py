@@ -450,7 +450,11 @@ def main():
         command = ["node" if name in NODE_TESTS else sys.executable, "tests/" + name]
         print("RUN", name, flush=True)
         test_started = time.monotonic()
-        subprocess.run(command, cwd=ROOT, env=env, check=True, timeout=180)
+        try:
+            subprocess.run(command, cwd=ROOT, env=env, check=True, timeout=180)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+            print(f"::error::Offline check failed: {name} ({type(error).__name__})", flush=True)
+            raise
         print(f"DONE {name}: {time.monotonic() - test_started:.1f}s", flush=True)
     label = "Cloud baseline" if args.shard_count == 1 else f"Cloud shard {args.shard_index + 1}/{args.shard_count} (not the whole gate)"
     print(f"PASS {profile} {label}: {len(selected)} entry points in {time.monotonic() - started:.1f}s")

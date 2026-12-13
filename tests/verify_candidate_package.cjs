@@ -1,3 +1,10 @@
+function reportGateLocation(error) {
+  // Report only reviewed source positions and failure categories, never log content.
+  const where = String(error.stack).match(/verify_candidate_package\.cjs:(\d+):\d+/)?.[1] || "unknown";
+  const kind = error.name === "TimeoutError" ? "timeout" : error.code === "ERR_ASSERTION" ? "assertion" : "error";
+  console.error("::error::verify_candidate_package " + kind + " at line " + where);
+}
+process.on('uncaughtExceptionMonitor', reportGateLocation);
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');

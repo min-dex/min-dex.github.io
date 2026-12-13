@@ -1,3 +1,9 @@
+function reportGateLocation(error) {
+  // Report only reviewed source positions and failure categories, never log content.
+  const where = String(error.stack).match(/test_desktop_youtube_local\.cjs:(\d+):\d+/)?.[1] || "unknown";
+  const kind = error.name === "TimeoutError" ? "timeout" : error.code === "ERR_ASSERTION" ? "assertion" : "error";
+  console.error("::error::test_desktop_youtube_local " + kind + " at line " + where);
+}
 // Packaged, isolated desktop acceptance. The test build can connect only to loopback.
 const { _electron } = require('playwright');
 const {spawn,execFileSync} = require('node:child_process');
@@ -306,4 +312,4 @@ async function main() {
     }
   }
 }
-main().catch(error=>{console.error(error);process.exitCode=1;});
+main().catch(error=>{reportGateLocation(error);console.error(error);process.exitCode=1;});

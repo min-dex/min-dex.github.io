@@ -57,9 +57,10 @@ class CloudShards(unittest.TestCase):
             self.assertEqual(combined.count('new_offline_fixture.py'), 1)
 
     def test_failure_is_not_swallowed_and_offline_env_is_enforced(self):
-        with patch('sys.argv', ['check.py', '--shard-index', '1', '--shard-count', '4']), patch.dict(gate.os.environ, {'SUPABASE_TEST_SENTINEL': 'synthetic'}), patch.object(gate.subprocess, 'run', side_effect=subprocess.CalledProcessError(1, 'fixture')) as run, patch('sys.stdout', new_callable=io.StringIO):
+        with patch('sys.argv', ['check.py', '--shard-index', '1', '--shard-count', '4']), patch.dict(gate.os.environ, {'SUPABASE_TEST_SENTINEL': 'synthetic'}), patch.object(gate.subprocess, 'run', side_effect=subprocess.CalledProcessError(1, 'fixture')) as run, patch('sys.stdout', new_callable=io.StringIO) as output:
             with self.assertRaises(subprocess.CalledProcessError):
                 gate.main()
+            self.assertIn('::error::Offline check failed: ' + gate.selected_tests(1, 4)[0], output.getvalue())
             kwargs = run.call_args.kwargs
             self.assertTrue(kwargs['check'])
             self.assertEqual(kwargs['timeout'], 180)
