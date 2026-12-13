@@ -5177,13 +5177,13 @@ body[data-theme="dark"] :is(.topbar-brand[aria-current="page"], .module-switcher
 .svc-board-subgroup-control-head:has(> .svc-item-link) > .svc-board-subgroup-control-label { flex:0 1 auto; }
 .svc-board-subgroup-control-head > .svc-item-link { margin-right:auto; }
 .has-item-choices > .svc-item-link { margin-right:0; }
-.has-item-choices:has(> .svc-item-link) > :is(.svc-board-subgroup-head,.svc-board-subgroup-control-label) {
+:is(.svc-board-subgroup-head-row,.svc-board-subgroup-control-head):has(> .svc-item-link) > :is(.svc-board-subgroup-head,.svc-board-subgroup-control-label) {
   max-width:calc(100% - 3rem);
 }
-.has-item-choices > .svc-board-subgroup-head:has(+ .svc-item-link) {
+.svc-board-subgroup-head-row > .svc-board-subgroup-head:has(+ .svc-item-link) {
   column-gap:5px;
 }
-.has-item-choices > .svc-board-subgroup-head:has(+ .svc-item-link) [data-live-form-warnings]:empty {
+.svc-board-subgroup-head-row > .svc-board-subgroup-head:has(+ .svc-item-link) [data-live-form-warnings]:empty {
   display:none;
 }
 

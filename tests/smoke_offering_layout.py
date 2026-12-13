@@ -107,20 +107,35 @@ try:
      state.songs=[...state.songs,{id:'qa-timed-song',title,_singleSongRecord:true,_relationalVersionsLoaded:true,
        versions:[{id:'qa-timed-version',name:'기본',_worshipVersionPersisted:true,forms:[],
          audio_set:{audioUrl:location.origin+'/fixture-offering.wav',duration:40,audioFingerprint:'fixture'}}]}];
-     const compare=(video)=>{
-       const item=normalizeServiceItem({id:video?'qa-video':'qa-audio',service_id:service.id,label:'봉헌찬송',
-         raw_title:title,song_id:video?null:'qa-timed-song',_worshipSectionKey:'offering',_worshipSlotKey:video?'offering.media':'offering.praise',
+     const compare=(video,label="봉헌찬송",section="offering",mode="children_audio")=>{
+       const item=normalizeServiceItem({id:video?'qa-video':'qa-audio',service_id:service.id,label,
+         raw_title:title,song_id:video?null:'qa-timed-song',_worshipSectionKey:section,_worshipSlotKey:section!=='offering'?section+'.praise':video?'offering.media':'offering.praise',
          _worshipElementTemplateModified:true,memo:serializeServiceItemMemo(video
            ? {elementType:'video',inputMode:'asset',asset:{kind:'video',name:title+'.mp4',url:'/fixture-offering.mp4'},introSlide:{title}}
-           : {elementType:'praise',inputMode:'children_audio',outputMode:'lyrics'})});
+           : {elementType:'praise',inputMode:mode,outputMode:servicePraiseInputModeOutputMode(mode)})});
        const context={item,index:0,service};
        presenterBoardSubgroupInputContexts=()=>[context];
        presenterBoardSubgroupItemContext=()=>context;
        presenterBoardSubgroupDisplay=()=>({label:item.label,title});
-       const slides=video?[]:[{slide:{id:'qa-timing',type:'lyrics',songTimingKey:'qa-timing',songTimingEligible:true,
+       const slides=video||mode!=='children_audio'?[]:[{slide:{id:'qa-timing',type:'lyrics',songTimingKey:'qa-timing',songTimingEligible:true,
          songTimingElementId:item.id,songTimingAudio:{url:location.origin+'/fixture-offering.wav',name:title+'.wav'}},slideIndex:0}];
        return renderPresenterBoardSubgroup({slides,name:item.label},-1,service.id,{showHead:true});
      };
+     for(const [label,section] of [['찬양 1','praise'],['특송','special_song'],['봉헌찬송','offering']]){
+       for(const mode of ['lyrics_db','score_db','children_audio']){
+         capture.innerHTML=compare(false,label,section,mode);
+         const head=capture.querySelector('header'), link=head.querySelector('[data-service-db-song]');
+         if(!link || !head.querySelector('[data-service-item-commit]') || capture.querySelectorAll('[data-service-item-actions]').length!==1)
+           throw Error('misplaced song actions '+label+mode);
+         if(capture.querySelector('.svc-praise-input-mode-control select').value!==mode)throw Error('wrong source '+label+mode);
+         for(const width of [320,1000]){
+           capture.style.width=width+'px';
+           const song=head.querySelector('strong').getBoundingClientRect(),db=link.getBoundingClientRect();
+           if(head.scrollWidth>head.clientWidth+1 || db.left-song.right>12 || db.left<song.right-1 || db.top>=song.bottom || db.bottom<=song.top)
+             throw Error('detached song controls '+label+mode+width);
+         }
+       }
+     }
      capture.innerHTML=compare(false)+compare(true);
      // Keep the comparison focused on the input panels.
      capture.querySelectorAll('.svc-board-grid').forEach(grid=>grid.hidden=true);

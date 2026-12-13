@@ -85,11 +85,11 @@ try:
      page.screenshot(path=f'/tmp/mindex-unified-background-{engine}-{width}.png')
     page.evaluate('renderSingleSong()')
     page.evaluate("""()=>{
-      const row=document.querySelector('.svc-inline-song');
+      const row=document.querySelector('.svc-board-subgroup-control-item');
       const labels={saving:'저장 중',error:'저장 실패',modified:'미저장',saved:'저장됨'};
       for(const [status,label] of Object.entries(labels)){
         setServiceInputFeedback(row,status);
-        const feedback=row.querySelectorAll('[data-service-input-status]');
+        const feedback=document.querySelectorAll('[data-service-input-status]');
         if(feedback.length!==1 || feedback[0].textContent!==label)throw Error('Incorrect save feedback '+status);
       }
     }""")
@@ -97,9 +97,9 @@ try:
      page.set_viewport_size({'width':width,'height':900})
      page.wait_for_timeout(100)
      print(engine,width,page.evaluate("""()=>{
-      const row=document.querySelector('.svc-inline-song'),head=document.querySelector('.svc-board-subgroup-head-row');
+      const row=document.querySelector('.svc-board-subgroup-control-item'),head=document.querySelector('.svc-board-subgroup-head-row');
       if(!head.querySelector('.svc-item-link')||row.querySelector('.svc-item-link'))throw Error('DB heading location');
-      if(!row||head.querySelector('[data-service-item-commit]'))throw Error('single song kept header actions');
+      if(!row||!head.querySelector('[data-service-item-commit]')||head.scrollWidth>head.clientWidth+1)throw Error('missing or overflowing song header actions');
       if(document.querySelectorAll('[data-service-item-commit]').length!==1)throw Error('duplicate/missing save');
       const host=document.querySelector('.svc-board-subgroup-controls'),q=host.getBoundingClientRect();
       const controls=[...row.querySelectorAll('input:not([type=file]),select,button,summary,label.svc-board-subgroup-audio-upload')].filter(e=>e.checkVisibility()&&e.getBoundingClientRect().width);
@@ -110,7 +110,7 @@ try:
      if width==1600:page.screenshot(path=f'/tmp/mindex-single-song-{engine}.png')
     page.evaluate("""()=>{
      const fixture=document.querySelector('#fixture'),wrapper=document.createElement('div');wrapper.id='servicePresenterControls';fixture.replaceWith(wrapper);wrapper.append(fixture);
-     const row=fixture.querySelector('.svc-inline-song');
+     const row=fixture.querySelector('.svc-board-subgroup-head-row');
      const actions=['.svc-progression-media > summary','.svc-board-subgroup-audio-upload','.svc-board-subgroup-commit'].map(selector=>row.querySelector(selector));
      for(const e of actions){
       const r=e.getBoundingClientRect(),s=getComputedStyle(e),save=e===actions[2],pad=save?'0px':'10px';

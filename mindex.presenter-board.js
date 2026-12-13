@@ -956,8 +956,7 @@ function renderPresenterBoardSubgroup(subgroup, activeIndex, serviceId, options 
   const singleInput = single && presenterServiceInputItem(single.item, single.service);
   const headerChoices = options.showHead && single && singleInput
     ? renderPresenterServiceChoices(single.item, single.service, singleInput.mode) : "";
-  const inlineSong = !headerChoices && ["praise_db", "lyrics_db", "score_db"].includes(singleInput?.mode);
-  const headerContext = options.showHead && single && !inlineSong ? { ...single, timingEntries: subgroup.slides } : null;
+  const headerContext = options.showHead && single ? { ...single, timingEntries: subgroup.slides } : null;
   const headerDbContext = options.showHead ? single : null;
   const keynoteAsset = headerContext && singleInput?.mode === "asset" ? normalizeServiceAsset(singleInput.memo.asset) : null;
   const keynoteTitle = keynoteAsset?.original?.format === "key"
