@@ -512,6 +512,8 @@ scripture immediately available. Live scripture follows the preview in the right
 The single `예배 순서 입력` editor and Apply live above the outline in the left sidebar;
 its disclosure, draft parsing and atomic save remain unchanged. Same-service list and
 preview refreshes preserve the mounted editor while focused, including IME composition.
+Keep the same focused inline editor mounted if the service reload invalidates its
+loaded marker before the save click reaches the atomic path.
 The board toolbar sticks inside the actual scroll container (detail pane on desktop,
 document on narrow screens); view/scale/music/help controls keep their existing actions. The separate order editor retains
 structural editing without a duplicate preparation form. Screen detection and always-on-top live in the `송출·음악` popover.

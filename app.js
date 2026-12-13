@@ -5899,7 +5899,9 @@ function calendarCellClassForField(field) {
 // ─── Worship data normalization and service persistence ──────────────────────
 function serviceViewHasProtectedSurface(serviceId) {
   const liveRoot = document.getElementById("servicePresenterControls");
+  const focusedEditor = document.activeElement?.closest(".svc-outline-editor");
   return sundayEditSyncHasLocalDraft(serviceId)
+    || focusedEditor?.dataset.serviceId === serviceId
     || (state.loadedWorshipServiceIds.has(serviceId) && liveRoot?.dataset.serviceId === serviceId)
     || (presenterControllerIsLive(serviceId) && liveRoot?.dataset.serviceId === serviceId);
 }
