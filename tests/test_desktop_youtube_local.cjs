@@ -249,6 +249,8 @@ async function main() {
     } catch (error) {
       const status=await panel.locator('#ytStatus').textContent();
       const detail=await app.evaluate(()=>globalThis.__mindexYoutubeDiagnostics?.());
+      const flags = ['encoder','muxer','transfer','relay','transport','relayEOF','tlsFinished','deadlineExpired'];
+      console.error('::error::Stop checks: '+flags.map(k => k+'='+String(detail?.[k]===true)).join(' '));
       throw new Error('Recording stop status: '+status+'; receiver exited: '+(sink.exitCode!==null)+'; drain: '+JSON.stringify(detail),{cause:error});
     }
     await received;

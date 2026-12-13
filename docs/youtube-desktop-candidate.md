@@ -278,3 +278,11 @@ CH8 영상·음성은 차단의 영향을 받지 않는다. 별도 전역 수동
 안전 차단은 사용자 조작과 별개로 유지한다.
 이 항목은 승인된 후속 계약이며, 현재 시제품의 수동 제외 UI 제거와
 컨트롤러 엘리멘트 저장·전달 구현 및 검증·배포 완료를 뜻하지 않는다.
+
+### 1.3 live recording stop
+
+Once Stop is requested and all live encoder input has reached the muxer, stop
+forwarding replies before ending its stdin. The relay must still drain outgoing
+trailer bytes and observe source EOF, successful encoder and muxer exits,
+transfer completion and TLS completion within the existing deadline.
+Keep forwarding replies during handshake and normal live operation.

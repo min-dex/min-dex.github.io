@@ -5,7 +5,7 @@ const {EventEmitter,once,getEventListeners}=require('node:events');
 const {Duplex,PassThrough,Writable}=require('node:stream');
 const {setTimeout:sleep}=require('node:timers/promises');
 
-function fixture({delay=40,holdClose=false,closeDelay=0,sourceCloseWithoutEOF=false,replyAfterMuxerExit=false,peerEOFBeforeSourceEOF=false,lateSourceBytes=false,missingSourceEOF=false,resetOnReplyEOF=false,deadlineDelay}={}) {
+function fixture({delay=40,holdClose=false,closeDelay=0,sourceCloseWithoutEOF=false,replyDuringTrailer=false,replyAfterMuxerExit=false,peerEOFBeforeSourceEOF=false,lateSourceBytes=false,missingSourceEOF=false,resetOnReplyEOF=false,deadlineDelay}={}) {
  const delivered=[],replies=[],states=[],servers=[],children=[],deadlines=[];
  let relaySocket, muxerExited=false;
  class DelayedTLS extends Duplex {
@@ -35,7 +35,13 @@ function fixture({delay=40,holdClose=false,closeDelay=0,sourceCloseWithoutEOF=fa
    // before their outgoing RTMP stream has reached EOF.
    if(resetOnReplyEOF)relaySocket.once('finish',()=>{if(!relaySocket.readableEnded)relaySocket.destroy();});
    servers[0].accept(relaySocket);
-   child.stdin=new Writable({write(bytes,_encoding,done){for(let offset=0;offset<bytes.length;offset+=65536)relaySocket.push(Buffer.from(bytes.subarray(offset,offset+65536)));child.stdout.write('out_time_us=1\n');done();},final(done){if(peerEOFBeforeSourceEOF){setTimeout(()=>encrypted.push(null),10);setTimeout(()=>{if(missingSourceEOF)return;if(lateSourceBytes)relaySocket.push(Buffer.from('last packet after peer EOF'));relaySocket.push(null);},30);}else if(sourceCloseWithoutEOF)setImmediate(()=>relaySocket.destroy());else relaySocket.push(null);done();(resetOnReplyEOF?fn=>setTimeout(fn,45):setImmediate)(()=>{muxerExited=true;child.emit('exit',0);if(replyAfterMuxerExit)setTimeout(()=>encrypted.push(Buffer.from('late acknowledgement')),5);setTimeout(()=>{child.stdout.end();child.emit('close',0);},replyAfterMuxerExit?15:0);});}});
+   child.stdin=new Writable({write(bytes,_encoding,done){for(let offset=0;offset<bytes.length;offset+=65536)relaySocket.push(Buffer.from(bytes.subarray(offset,offset+65536)));child.stdout.write('out_time_us=1\n');done();},final(done){if(replyDuringTrailer){
+      encrypted.push(Buffer.from('reply during final trailer'));
+      setImmediate(()=>{
+        if(replies.length)relaySocket.destroy(Error('muxer reset on unread reply'));
+        else { relaySocket.push(Buffer.from('tail'));relaySocket.push(null); }
+      });
+    }else if(peerEOFBeforeSourceEOF){setTimeout(()=>encrypted.push(null),10);setTimeout(()=>{if(missingSourceEOF)return;if(lateSourceBytes)relaySocket.push(Buffer.from('last packet after peer EOF'));relaySocket.push(null);},30);}else if(sourceCloseWithoutEOF)setImmediate(()=>relaySocket.destroy());else relaySocket.push(null);done();(resetOnReplyEOF?fn=>setTimeout(fn,45):setImmediate)(()=>{muxerExited=true;child.emit('exit',0);if(replyAfterMuxerExit)setTimeout(()=>encrypted.push(Buffer.from('late acknowledgement')),5);setTimeout(()=>{child.stdout.end();child.emit('close',0);},replyAfterMuxerExit?15:0);});}});
   }else{
    child.stdin=new Writable({write(bytes,_encoding,done){child.stdout.write(bytes);done();},final(done){child.stdout.end();done();setImmediate(()=>child.emit('close',0));}});
   }
@@ -202,5 +208,18 @@ test('peer reply EOF cannot prematurely end the local muxer connection',async()=
   assert.equal(await run.stop(),true,JSON.stringify(run.diagnostics()));
   assert.deepEqual(Buffer.concat(f.delivered),Buffer.concat([bytes,Buffer.from('last packet after peer EOF')]));
   assert(run.diagnostics().relayEOF);assert(f.states.includes('stopped'));
+ }finally{f.abort.abort();}
+});
+
+test('stop after live drains trailer even when a late reply precedes the process exit event',async()=>{
+ const f=fixture({delay:1,replyDuringTrailer:true});
+ try{
+  const run=await f.start();
+  await run.write(Buffer.from('body'));
+  await sleep(5);
+  assert(f.states.includes('live'));
+  assert.equal(await run.stop(),true,JSON.stringify(run.diagnostics()));
+  assert.deepEqual(Buffer.concat(f.delivered),Buffer.from('bodytail'));
+  assert(run.diagnostics().relayEOF);
  }finally{f.abort.abort();}
 });

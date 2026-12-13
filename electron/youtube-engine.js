@@ -139,6 +139,10 @@ async function startEncoder({exe, key, destination = youtube, onState, signal, b
         Promise.all([write(muxer.stdin,bytes),...(recording?[write(recording,bytes)]:[])]).then(()=>done(),done);
       },
       final(done) {
+        // Final live input has drained. A reply while FFmpeg writes its trailer can
+        // reset its TCP socket before the process exit notification reaches Node.
+        // Keep the outgoing half open and still require real relay EOF.
+        if (closing && live) discardReplies();
         const end = target => new Promise((resolve,reject) => {
           target.once('error',reject); target.end(()=>{target.removeListener('error',reject);resolve();});
         });
