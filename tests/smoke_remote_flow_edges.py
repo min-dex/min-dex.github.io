@@ -115,8 +115,10 @@ try:
     for width in (320,390,768):
      page.set_viewport_size({'width':width,'height':844})
      assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
-     for selector in ('#scriptureShow','[data-action=sermon-title]'):
+     for selector in ('#scriptureShow','[data-action=sermon-title]','#nextPreview summary'):
       box=page.locator(selector).bounding_box();assert box['height']>=44 and box['width']>=44
+     assert page.locator('.screen-management .screen-actions button').evaluate_all(
+         'buttons=>[buttons[0].id,buttons[1].id,buttons.at(-1).id]')==['blank','transparent','outputStop']
      page.locator('.remote-scripture').scroll_into_view_if_needed()
      assert page.locator('#scriptureFeedback').is_visible()
      if width<=390:
