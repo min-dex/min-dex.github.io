@@ -1,6 +1,6 @@
 {
   "generator": "terser@5.44.0",
-  "version": "20261213-keynote-storage-1218",
+  "version": "20261213-worship-action-layout-web",
   "options": {
     "compress": false,
     "mangle": {
@@ -14,10 +14,10 @@
       "comments": "@license|@preserve|^!"
     }
   },
-  "source_sha256": "db90e849a7560ad7a49dd1a7951e33dd85942ce103511dbe0727ad33c13da6e6",
-  "runtime_sha256": "4c9ee3ef049c5fab6ff094664a67bc1bf5871c69891889a3ec7d19c0dd1ffa81",
-  "source_bytes": 1359348,
-  "runtime_bytes": 969902,
-  "source_gzip": 312504,
-  "runtime_gzip": 244921
+  "source_sha256": "66afb79d72d0d2264ec807f93081c14b5e6626fe21c46c451dc682ad86c232d4",
+  "runtime_sha256": "090a4664563092aa8552c3e77992d6288d59abb12e31be684a609c11ead99fd1",
+  "source_bytes": 1359479,
+  "runtime_bytes": 970010,
+  "source_gzip": 312548,
+  "runtime_gzip": 244950
 }

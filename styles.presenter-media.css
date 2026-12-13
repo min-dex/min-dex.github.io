@@ -153,6 +153,7 @@
   align-items: center;
   gap: 5px;
 }
+.svc-board-item-commands { max-width:100%; flex-wrap:wrap; justify-content:flex-end; }
 .svc-board-subgroup-head-row > .svc-board-inline-structure-actions {
   margin-left: auto;
 }

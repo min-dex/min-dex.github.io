@@ -56,6 +56,9 @@ shell, navigation, buttons, labels, and shared UI copy.
   16px icon. Named tools such as citation translations and file selection use
   the same height, border, and corners, with room for their labels. Save status
   sits next to the save control and keeps its live announcement and retry state.
+- Offering and closing-prayer choices sit in the item header between the item
+  name and its actions. Compact editors without a header put choices before the
+  inputs. Save, move and delete stay together as the right-aligned action group.
 
 ## Service Navigation Copy
 

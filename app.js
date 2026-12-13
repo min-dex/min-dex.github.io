@@ -29101,35 +29101,38 @@ function presenterServiceInputIsStatic(item = {}, memo = parseServiceItemMemo(it
     || sectionKey === "closing_visual");
 }
 
+function renderPresenterServiceChoices(item, service, mode) {
+  if (mode !== "benediction") return renderServiceOfferingSpecialToggle(item, service);
+  return `<div class="service-offering-modes" role="group" aria-label="파송 기도">${[[false,"축도"],[true,"주기도문"]].map(([prayer,label]) => `
+    <button class="btn ghost" type="button" aria-pressed="${serviceBenedictionUsesLordsPrayer(item) === prayer}"
+      data-service-benediction-toggle="${prayer ? "lords_prayer" : "benediction"}" data-service-id="${escapeAttr(service.id)}"
+      data-service-item-id="${escapeAttr(item.id)}">${label}</button>`).join("")}</div>`;
+}
+
 function presenterServiceInputControls(item, index, service, options = {}) {
   const context = presenterServiceInputItem(item, service);
   if (!context) return "";
   const { mode, model, memo } = context;
-  const offeringToggle = options.offeringToolbar ? "" : renderServiceOfferingSpecialToggle(item, service);
+  const choices = options.inlineChoices === false ? "" : renderPresenterServiceChoices(item, service, mode);
   const offeringVideo = isOfferingVideoItem(item, memo);
   if (offeringVideo || offeringVideoDrafts.get(service)?.has(item.id)) {
-    return `${offeringToggle}${renderOfferingVideoInput(item, index, model, offeringVideo)}
+    return `${choices}${renderOfferingVideoInput(item, index, model, offeringVideo)}
       ${offeringVideo ? renderPresenterServiceAssetInput(item, index, memo, options) : ""}`;
   }
-  if (mode === "benediction") return `
-    <div class="service-offering-modes" role="group" aria-label="파송 기도">${[[false,"축도"],[true,"주기도문"]].map(([prayer,label]) => `
-      <button class="btn ghost" type="button" aria-pressed="${serviceBenedictionUsesLordsPrayer(item) === prayer}"
-        data-service-benediction-toggle="${prayer ? "lords_prayer" : "benediction"}" data-service-id="${escapeAttr(service.id)}"
-        data-service-item-id="${escapeAttr(item.id)}">${label}</button>`).join("")}</div>
-    ${serviceBenedictionUsesLordsPrayer(item) ? "" : renderPresenterServiceTextInputs(item, index, model, memo)}`;
+  if (mode === "benediction") return choices + (serviceBenedictionUsesLordsPrayer(item) ? "" : renderPresenterServiceTextInputs(item, index, model, memo));
   if (isMonthlyCorporatePrayerGroupItem(item, memo)) {
     return renderPresenterMonthlyCorporatePrayerInputs(item, index, memo, service?.id || model?.service?.id);
   }
   if (["praise_db", "score_db", "lyrics_db", "children_audio"].includes(mode)) {
-    return renderPresenterServicePraiseInput(item, index, model, options) + offeringToggle;
+    return choices + renderPresenterServicePraiseInput(item, index, model, options);
   }
   if (mode === "scripture") {
     return renderPresenterServiceScriptureInput(item, index, memo, service);
   }
   if (mode === "asset") {
-    return renderPresenterServiceAssetInput(item, index, memo, options) + offeringToggle;
+    return choices + renderPresenterServiceAssetInput(item, index, memo, options);
   }
-  return renderPresenterServiceTextInputs(item, index, model, memo) + offeringToggle;
+  return choices + renderPresenterServiceTextInputs(item, index, model, memo);
 }
 
 function presenterServiceTextInputSpec(item, model, memo) {

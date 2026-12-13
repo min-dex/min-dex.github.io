@@ -51,8 +51,11 @@ try:
        const save=document.querySelector('[data-service-item-commit]');
        const actions=save.closest('[data-service-item-actions]');
        if(document.querySelectorAll('[data-service-item-actions]').length!==1)throw Error('actions split across rows');
-       if(editor.querySelector('.service-offering-toolbar,.service-offering-tools'))throw Error('separate offering layout remains');
-       const modes=editor.querySelector('.service-offering-modes');
+       const header=editor.closest('.svc-board-subgroup').querySelector('header');
+       if(editor.querySelector('.service-offering-toolbar,.service-offering-tools,.service-offering-modes'))throw Error('separate offering layout remains');
+       const modes=header.querySelector('.service-offering-modes');
+       if(!modes || !header.contains(actions) || !(modes.compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING))throw Error('choices must precede the common action group');
+       if(box(modes).y+box(modes).h>box(editor).y+1 || header.scrollWidth>header.clientWidth+1)throw Error('choice row overflow or choices below inputs');
        if([...modes.querySelectorAll(':scope > button')].map(b=>b.textContent.trim()).join('/')!=='봉헌찬송/봉헌특송')throw Error('offering roles must be independent of source');
        const types=editor.querySelectorAll('select[data-offering-video-mode]');
        if(types.length!==1 || !Array.from(types[0].options).some(option=>option.text==='DB: 영상'))throw Error('missing shared video source select');
@@ -60,7 +63,7 @@ try:
        if(editor.querySelector('[data-service-item-field="offering_video_title"]')&&editor.querySelector('[data-service-item-field="asset_name"]'))throw Error('video title fields duplicated');
        if(document.querySelectorAll('[data-service-item-commit]').length!==1)throw Error('duplicate save');
        if(editor.scrollWidth>editor.clientWidth+1)throw Error('editor overflow');
-       for(const button of document.querySelectorAll('.svc-board-subgroup-commit, .svc-reference-media-upload, .svc-board-subgroup-audio-upload, .svc-progression-media > summary')) {
+       for(const button of document.querySelectorAll('.service-offering-modes > button, .svc-board-subgroup-commit, .svc-reference-media-upload, .svc-board-subgroup-audio-upload, .svc-progression-media > summary')) {
          if(Math.abs(box(button).h-30)>1)throw Error('inconsistent action height');
        }
        const assignee=editor.querySelector('.svc-presenter-input-field--assignee input');
@@ -82,6 +85,27 @@ try:
      assert choice.evaluate("e=>document.activeElement===e")
     assert bounds[0]==bounds[1]==bounds[2], (width,bounds)
     print('PASS shared actions, preserved choices and responsive input layout',width,flush=True)
+   for theme in ['light','dark']:
+    for width in [320,1100]:
+     page.set_viewport_size({'width':width,'height':900})
+     page.evaluate('''({width,theme})=>{
+       applyTheme(theme);
+       const capture=document.querySelector('#capture'),service=state.services[0];
+       capture.style.width=width+'px';
+       for(const label of ['축도','주기도문']){
+         const item={id:'qa-dismissal',service_id:service.id,label,
+           _worshipSectionKey:'sending',raw_title:'',memo:serializeServiceItemMemo({elementType:'title_person'})};
+         const context={item,index:0,service};
+         presenterBoardSubgroupInputContexts=()=>[context];
+         presenterBoardSubgroupItemContext=()=>context;
+         presenterBoardSubgroupDisplay=()=>({label,title:''});
+         capture.innerHTML=renderPresenterBoardSubgroup({slides:[],name:label},-1,service.id,{showHead:true});
+         const header=capture.querySelector('header'), buttons=header.querySelectorAll('[data-service-benediction-toggle]');
+         if(buttons.length!==2 || header.querySelector('[aria-pressed="true"]').textContent!==label
+           || !header.querySelector('[data-service-item-commit]') || header.scrollWidth>header.clientWidth+1)throw Error('dismissal choices or actions misplaced');
+       }
+     }''',{'width':width,'theme':theme})
+   print('PASS dismissal choices and common actions in light/dark and narrow/wide layout',engine,flush=True)
    browser.close()
 
 finally:server.shutdown()
