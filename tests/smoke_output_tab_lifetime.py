@@ -128,5 +128,10 @@ try:
     raise
    print(engine,'PASS other main lock keeps frame with opener closed; last main closure closes actual popup',flush=True)
    stage(engine,'context.close',ctx.close);stage(engine,'browser.close',b.close)
+except Exception as error:
+ import traceback
+ line=next((frame.lineno for frame in reversed(traceback.extract_tb(error.__traceback__)) if frame.filename==__file__),0)
+ print(f"::error::smoke_output_tab_lifetime {engine} line {line} {type(error).__name__}",flush=True)
+ raise
 finally:
  stage('server','shutdown',s.shutdown);stage('server','close',s.server_close)

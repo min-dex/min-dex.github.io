@@ -3674,7 +3674,7 @@ function presenterOutputVideoHealth(payload) {
   return { serviceId: payload.serviceId, index: payload.index,
     source: presenterMediaSourceIdentity(video.currentSrc || video.getAttribute("src")),
     frameKey: layer.dataset.presenterFrameKey || "", messageId:payload.messageId || "", revision:presenterVideoRevisions.get(video).value, status, positionSeconds: Number.isFinite(video.currentTime) ? video.currentTime : 0, durationSeconds: Number.isFinite(video.duration) && video.duration > 0 ? video.duration : null,
-    volume: video.volume, muted: video.muted, loop: Boolean(video.loop), seekable: Array.from({length: video.seekable.length}, (_, i) => [video.seekable.start(i), video.seekable.end(i)]) };
+    volume: Math.round(video.volume * 10000) / 10000, muted: video.muted, loop: Boolean(video.loop), seekable: Array.from({length: video.seekable.length}, (_, i) => [video.seekable.start(i), video.seekable.end(i)]) };
 }
 
 async function retryPresenterOutputVideo(request, payload) {

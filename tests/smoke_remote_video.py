@@ -76,7 +76,7 @@ try:
    }''')
    volume=host.locator('#volume-fixture [data-input-video-volume]')
    assert volume.is_disabled()
-   output.evaluate("document.querySelector('.is-active video').muted=false")
+   output.evaluate("window.pauseHeartbeat=true;document.querySelector('.is-active video').muted=false")
    host.wait_for_function("state.presenter.videoHealth.muted===false")
    host.evaluate("syncPresenterVideoTransport()")
    volume.press('ArrowLeft')
@@ -84,6 +84,9 @@ try:
    host.wait_for_function("!presenterVideoRequests.size && state.presenter.videoHealth.volume===.95")
    assert output.evaluate("document.querySelector('.is-active video').paused")
    output.evaluate("document.querySelector('.is-active video').muted=true")
+   host.wait_for_function("state.presenter.videoHealth.muted===true")
+   assert volume.is_disabled()
+   output.evaluate("window.pauseHeartbeat=false")
    host.evaluate("document.querySelector('#volume-fixture').remove()")
    # The input header controls the same live output; there is no second player.
    host.evaluate("()=>{const h=document.createElement('aside');h.id='input-video-fixture';h.style.cssText='position:fixed;top:10px;left:10px;width:540px;max-width:calc(100vw - 20px);z-index:9999;background:var(--ui-surface-panel);padding:10px;box-sizing:border-box';h.innerHTML='<div class=svc-board-subgroup-controls><div class=svc-board-subgroup-control-item>'+renderPresenterServiceAssetInput({id:'video-element',service_id:'remote-video',label:'영상'},0,{elementType:'video',asset:{url:'probe-health.mp4',name:'확인용 영상',kind:'video'}})+'</div></div>';document.body.append(h);syncPresenterVideoTransport()}")
@@ -175,4 +178,9 @@ try:
    assert output.evaluate('playCalls')==1, output.evaluate('({playCalls,time:video.currentTime,connected:video.isConnected})')
    print('PASS',engine,'real video play/pause/restart/seek, countdown, shared live input header, owner isolation, stale gesture, duplicate delivery, local/remote race, stale frame and autoplay rejection',flush=True)
    context.close();browser.close()
+except Exception as error:
+ import traceback
+ line=next((frame.lineno for frame in reversed(traceback.extract_tb(error.__traceback__)) if frame.filename==__file__),0)
+ print(f"::error::smoke_remote_video {engine} line {line} {type(error).__name__}",flush=True)
+ raise
 finally:server.shutdown()
