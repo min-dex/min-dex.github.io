@@ -2448,7 +2448,7 @@ async function createService() {
     title: "",
     status: "draft",
     worship_leader: "",
-    praise_leader: serviceUsesPraiseLeader(typeId) ? String(form.leader || "").trim() : "",
+    praise_leader: form.leaderEdited ? cleanServiceAssignee(form.leader) : defaultServicePraiseLeader(typeId),
     source_kind: "mindex",
     source_ref: { created_from: "mindex_template", app_service_type_id: typeId },
     notes: "",

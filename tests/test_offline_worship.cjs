@@ -97,6 +97,9 @@ test("Keynote exports use one verified bundle and preserve the previous deck on 
   await store.prepare(fixture);
   assert.equal(requests.length,bytes.size);
   assert.equal(new Set(requests).size,requests.length);
+  requests.length=0;
+  await store.prepare(fixture);
+  assert.deepEqual(requests,[],"Verified export reused without a single request");
   const reopened=createOfflineWorship(root,root,{fetchAsset:async()=>{throw Error("offline");}});
   const deck=await reopened.open(id);
   assert.deepEqual(deck.payload.slides.map(s=>s.keynote.page),[0,1]);
@@ -114,10 +117,39 @@ test("Keynote exports use one verified bundle and preserve the previous deck on 
   assert.equal((await fetch(new URL("source.key",url))).status,404);
   assert.equal((await fetch(new URL("assets/a.jpeg",url),{method:"POST"})).status,404);
   bytes.set("assets/a.jpeg",Buffer.from("corrupted"));
+  const changed=Buffer.concat([manifest,Buffer.from(" ")]);
+  bytes.set("manifest.json",changed);
+  descriptor.sha256=digest(changed);
   await assert.rejects(store.prepare(fixture),/Keynote/);
   assert.equal((await reopened.open(id)).generation,deck.generation);
   assert.equal(fixture.payload.slides[0].asset.keynoteHtml.url,base+"manifest.json");
   const cached=Object.values(deck.keynotes)[0].find(e=>e.name==="assets/a.jpeg");
   await fs.truncate(path.join(root,id,deck.generation,cached.file),1);
   assert.equal(await reopened.open(id),null);
+});
+
+test("only changed or damaged media need another body",async t=>{
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),"mindex-asset-refresh-"));
+  t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  const id="b7328048-c74d-4ea0-bfaa-d97fb066ed47";
+  const urls=["a.mp4","b.mp4"].map(name=>"https://min-dex.github.io/assets/"+name);
+  const input={id,title:"Test",date:"2026-12-13",payload:{serviceId:id,slides:urls.map(videoSrc=>({videoSrc}))}};
+  const bodies=[],tags=['"a"','"b"'];
+  const store=createOfflineWorship(root,root,{fetchAsset:async(url,opts)=>{
+    const etag=tags[urls.indexOf(url)];
+    if (!opts.method) bodies.push(url);
+    return new Response(opts.method?null:etag,{headers:{etag,"content-length":"3","content-type":"video/mp4"}});
+  }});
+  await store.prepare(input);
+  assert.equal(bodies.length,2);
+  bodies.length=0;
+  await store.prepare(input);
+  assert.deepEqual(bodies,[]);
+  tags[1]='"c"';
+  await store.prepare(input);
+  assert.deepEqual(bodies,[urls[1]]);
+  const deck=await store.open(id);
+  await fs.writeFile(path.join(root,id,deck.generation,"0.mp4"),"bad");
+  await store.prepare(input);
+  assert.deepEqual(bodies,[urls[1],urls[0]]);
 });

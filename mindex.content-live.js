@@ -109,7 +109,7 @@
     if(kind==='references')return state.module!=='references'||referenceLinksLoadPromise||state.editingReferenceId||state.editingReferenceGroupKey
       ||(state.cleanFingerprints.references&&dirtyModuleFingerprint('references')!==state.cleanFingerprints.references);
     // Defaults participate in projection: never switch them under an open document.
-    return !['home','service','presenter','bulletin'].includes(state.module)||state.dirtyServiceTypeIds.size||state.newServiceForm
+    return !['home','service','presenter','bulletin','setlists'].includes(state.module)||state.dirtyServiceTypeIds.size||state.newServiceForm
       ||(['service','presenter','bulletin'].includes(state.module)&&state.selectedServiceId)
       ||(state.module==='service'&&state.cleanFingerprints.service&&dirtyModuleFingerprint('service')!==state.cleanFingerprints.service);
   }
@@ -131,7 +131,8 @@
     else{
       state.serviceTypes=next;
       if(state.module==='service')captureCleanFingerprint('service');
-      if(state.module==='bulletin')renderBulletinList();else renderServiceList();
+      if(isSetlistArchiveView())refreshSetlistDefaultLeader();
+      else if(state.module==='bulletin')renderBulletinList();else renderServiceList();
       if(state.module==='service'&&state.selectedServiceTypeId===SERVICE_TEMPLATES_PANEL_ID)renderServiceTemplatesDetail();
     }
     restoreDetailViewportSnapshot(viewport);if(refs.songList&&listTop!=null)refs.songList.scrollTop=listTop;

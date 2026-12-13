@@ -323,7 +323,7 @@ const SERVICE_HOME_WEEK_TITLE = SERVICE_NAVIGATION_LABELS.homeWeekTitle || "최�
 const SERVICE_WEEK_PANEL_TITLE = SERVICE_NAVIGATION_LABELS.serviceWeekTitle || "최근 예배";
 const SERVICE_LIST_PANEL_TITLE = SERVICE_NAVIGATION_LABELS.serviceListTitle || "전체 예배";
 const SERVICE_TEMPLATES_PANEL_TITLE = SERVICE_NAVIGATION_LABELS.templatesTitle || "템플릿";
-const SERVICE_SETLIST_ARCHIVE_PANEL_TITLE = "역대 콘티";
+const SERVICE_SETLIST_ARCHIVE_PANEL_TITLE = "찬양 콘티";
 const {
   SUPABASE_PAGE_SIZE,
   UI_SCRIPTURE_PREFIX,
@@ -869,7 +869,7 @@ function isOperationsModule(moduleName = state.module) {
 
 const OPERATIONS_MODULES = [
   ["calendar", "교회력"],
-  ["setlists", "역대 찬양 콘티"],
+  ["setlists", "찬양 콘티"],
   ["manuals", "예배 매뉴얼"],
   ["references", "참고자료"],
 ];
@@ -4148,7 +4148,7 @@ async function loadWorshipSetlistArchive({ force = false } = {}) {
   } catch (error) {
     console.warn("Could not load worship setlist archive.", error);
     state.worshipSetlistArchive.loading = false;
-    state.worshipSetlistArchive.error = error.message || "역대 콘티를 불러오지 못했습니다.";
+    state.worshipSetlistArchive.error = error.message || "찬양 콘티를 불러오지 못했습니다.";
   }
   if (isSetlistArchiveView()) {
     renderSongList();
@@ -7491,11 +7491,14 @@ async function saveDirtyServiceTypes() {
         fixedItems: serializeServiceDefaultItems(type.id),
       },
     };
-    const { error } = await state.client
+    const { data, error } = await state.client
       .from("mindex_worship_service_types")
       .update(payload)
-      .eq("id", type._worshipId || canonicalWorshipServiceTypeId(type.id));
+      .eq("id", type._worshipId || canonicalWorshipServiceTypeId(type.id))
+      .eq("config", JSON.stringify(type._worshipConfig || {})).select("config").maybeSingle();
     if (error) throw error;
+    if (!data) throw new Error("다른 곳에서 예배 기본값을 변경했습니다. 입력은 유지됩니다.");
+    type._worshipConfig = data.config;
     window.MINDEX_CONTENT_LIVE?.publish("service-settings", "all");
   }
   state.dirtyServiceTypeIds.clear();
@@ -9244,6 +9247,7 @@ function isPresenterPreparationInputEvent(event) {
 
 function handleDetailKeydown(event) {
   if (event.isComposing || event.keyCode === 229) return;
+  if (handleSetlistDefaultLeaderControl(event)) return;
   if (event.key === "Enter" && event.target.matches('[data-offering-video-search] input') && handleOfferingVideoSearch(event)) return;
   if (event.target.closest(".bulletin-workbench")) return;
   const leaderInput = event.target.closest("[data-setlist-leader-input]");
@@ -9490,6 +9494,7 @@ function handleWindowPointerUp() {
 }
 
 function handleDetailInput(event) {
+  if (handleSetlistDefaultLeaderControl(event)) return;
   if (handleOfferingVideoSearchInput(event)) return;
   const volume = event.target.closest("[data-service-music-volume]");
   if (volume) {
@@ -9695,6 +9700,7 @@ function handleDetailChange(event) {
     return;
   }
   const setlistPeriod = event.target.closest("[data-setlist-period]");
+  if (handleSetlistDefaultLeaderControl(event)) return;
   if (setlistPeriod) {
     const field = setlistPeriod.dataset.setlistPeriod;
     if (field === "year") state.worshipSetlistArchiveYear = normalizedSetlistArchiveYear(setlistPeriod.value);
@@ -14011,8 +14017,8 @@ function serviceItemDefaultAssignee(item = {}, service = selectedServiceForEdito
   return "";
 }
 
-function defaultServicePraiseLeader() {
-  return "";
+function defaultServicePraiseLeader(typeId) {
+  return cleanServiceAssignee(serviceTypeById(typeId)?._worshipConfig?.defaultPraiseLeader);
 }
 
 function canonicalWorshipServiceTypeId(typeId) {
@@ -14581,7 +14587,8 @@ function sanitizePageTab(tab) {
   const snapshot = sanitizePageTabSnapshot(tab?.snapshot || defaultPageTabSnapshot());
   return {
     id: String(tab?.id || `tab-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`),
-    label: snapshot.module === "home"
+    label: snapshot.module === "setlists" || (snapshot.module === "service" && snapshot.selectedServiceTypeId === SERVICE_SETLIST_ARCHIVE_PANEL_ID)
+      ? SERVICE_SETLIST_ARCHIVE_PANEL_TITLE : snapshot.module === "home"
       ? HOME_PAGE_TAB_LABEL
       : String(tab?.label || "").trim() || pageTabTitleForSnapshot(snapshot),
     openerTabId: String(tab?.openerTabId || ""),
@@ -25123,8 +25130,9 @@ function renderWorshipSetlistArchiveNavigation(entries, allEntries = entries) {
     <select data-setlist-period="year" aria-label="연도">${worshipSetlistArchiveYears(allEntries).map(value => `<option value="${value}" ${value === year ? "selected" : ""}>${value}년</option>`).join("")}</select>
     <select data-setlist-period="month" aria-label="월"><option value="">전체 월</option>${Array.from({length:12}, (_,index) => {const month=String(index+1).padStart(2,"0");return `<option value="${month}" ${state.worshipSetlistArchiveMonth === month ? "selected" : ""}>${index+1}월</option>`;}).join("")}</select>
   </div>`;
-  if (state.worshipSetlistArchiveView !== "service") return period;
-  return period + `<nav class="svc-setlist-navigation" aria-label="예배별 바로가기">${groupWorshipSetlistArchiveEntries(entries, "service").map(group =>
+  const filters = `<div class="svc-setlist-filters">${period}${renderSetlistDefaultLeader()}</div>`;
+  if (state.worshipSetlistArchiveView !== "service") return filters;
+  return filters + `<nav class="svc-setlist-navigation" aria-label="예배별 바로가기">${groupWorshipSetlistArchiveEntries(entries, "service").map(group =>
     `<button type="button" data-setlist-jump="setlist-group-${escapeAttr(group.key)}">${escapeHtml(group.title)}</button>`).join("")}</nav>`;
 }
 
@@ -25149,7 +25157,7 @@ function renderServiceSetlistArchiveDetail({ background = false } = {}) {
         </div>
         <div class="service-section-head-actions">
           <span class="service-search-count">${archive.loading ? "불러오는 중" : `${entries.filter(entry => entry.candidates.length).length}개 콘티`}</span>
-          <button class="reference-new-btn secondary" type="button" data-service-setlist-refresh aria-label="역대 콘티 새로고침">
+          <button class="reference-new-btn secondary" type="button" data-service-setlist-refresh aria-label="찬양 콘티 새로고침">
             <i data-lucide="refresh-cw"></i>
           </button>
         </div>
@@ -25193,7 +25201,7 @@ function groupWorshipSetlistArchiveEntries(entries = [], view = state.worshipSet
 
 function renderWorshipSetlistArchiveGroups(entries = []) {
   const groups = groupWorshipSetlistArchiveEntries(entries);
-  if (!groups.length) return `<p class="service-no-results">${normalizedSetlistArchiveYear(state.worshipSetlistArchiveYear)}년${state.worshipSetlistArchiveMonth ? ` ${Number(state.worshipSetlistArchiveMonth)}월` : ""}에 표시할 역대 콘티가 없습니다.</p>`;
+  if (!groups.length) return `<p class="service-no-results">${normalizedSetlistArchiveYear(state.worshipSetlistArchiveYear)}년${state.worshipSetlistArchiveMonth ? ` ${Number(state.worshipSetlistArchiveMonth)}월` : ""}에 표시할 찬양 콘티가 없습니다.</p>`;
   return `
     <div class="svc-setlist-month-groups">
       ${groups.map((group) => `

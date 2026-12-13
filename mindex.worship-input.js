@@ -2431,3 +2431,120 @@ function serviceSongRegistrationState(query, item, service) {
   if (presenterPreparationNumberOnlyHymnReference(presenterPreparationSongContent(text))) return "hymn";
   return serviceSongPickerResults(text, item, service, 1, { unrestricted: true }).length ? "existing" : "ready";
 }
+
+// Creation defaults live on the service type, separate from archived leaders.
+let setlistDefaultLeaderType = "";
+const setlistDefaultLeaderDrafts = new WeakMap();
+
+function renderSetlistDefaultLeader() {
+  const types = state.serviceTypes.filter(type => type._worshipId && serviceUsesPraiseLeader(type.id));
+  if (!types.length) return "";
+  const type = types.find(row => row.id === setlistDefaultLeaderType) || types[0];
+  const draft = setlistDefaultLeaderDrafts.get(state.client)?.get(type.id);
+  return `<div class="svc-setlist-default" data-setlist-default>
+    <select data-setlist-default-type aria-label="기본값 적용 예배 종류">
+      ${types.map(row => `<option value="${escapeAttr(row.id)}"${row === type ? " selected" : ""}>${escapeHtml(row.name)}</option>`).join("")}
+    </select>
+    <label><span>인도자 기본값 <small>생성 시 적용</small></span>
+      <input type="text" maxlength="100" data-setlist-default-leader="${escapeAttr(type.id)}"
+        data-original="${escapeAttr(draft?.original ?? defaultServicePraiseLeader(type.id))}"
+        value="${escapeAttr(draft?.value ?? defaultServicePraiseLeader(type.id))}"
+        title="Enter를 누르거나 입력칸을 나가면 저장" placeholder="미지정"${state.client ? "" : " disabled"}${draft?.saving ? " readonly" : ""}>
+    </label>
+    <span class="svc-setlist-default-status" data-setlist-default-status role="status">${escapeHtml(draft?.saving ? "저장 중" : draft?.error || "")}</span>
+  </div>`;
+}
+
+function handleSetlistDefaultLeaderControl(event) {
+  const input = event.target.closest("[data-setlist-default-leader]");
+  if (!input) {
+    if (event.type !== "change" || !event.target.matches("[data-setlist-default-type]")) return false;
+    setlistDefaultLeaderType = event.target.value;
+    refreshSetlistDefaultLeader({ typeChanged: true });
+    refs.detailPane.querySelector("[data-setlist-default-type]")?.focus();
+    return true;
+  }
+  if (!state.client) return true;
+  let drafts = setlistDefaultLeaderDrafts.get(state.client);
+  if (!drafts) setlistDefaultLeaderDrafts.set(state.client, drafts = new Map());
+  const id = input.dataset.setlistDefaultLeader;
+  const draft = drafts.get(id) || { original: input.dataset.original };
+  if (draft.saving) return true;
+  if (event.type === "keydown") {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      drafts.delete(id);
+      input.value = input.dataset.original = draft.original;
+      input.closest("[data-setlist-default]").querySelector("[data-setlist-default-status]").textContent = "";
+    }
+    if (event.key !== "Enter") return true;
+    event.preventDefault();
+    draft.reviewRequired = false;
+  }
+  draft.value = input.value;
+  drafts.set(id, draft);
+  if (event.type !== "input" && !draft.reviewRequired) void saveSetlistDefaultLeader(input, id, draft, drafts);
+  return true;
+}
+
+function refreshSetlistDefaultLeader({ typeChanged = false } = {}) {
+  const section = refs.detailPane?.querySelector("[data-setlist-default]");
+  if (section && (typeChanged || !section.querySelector("[data-setlist-default-leader]:focus"))) section.outerHTML = renderSetlistDefaultLeader();
+}
+
+async function saveSetlistDefaultLeader(input, id, draft, drafts) {
+  const client = state.client, dbId = serviceTypeById(id)?._worshipId;
+  if (!dbId) return;
+  const value = cleanServiceAssignee(draft.value);
+  const status = () => refs.detailPane?.querySelector(
+    `[data-setlist-default-leader="${CSS.escape(id)}"]`)?.closest("[data-setlist-default]");
+  const show = (text, saving) => {
+    if (state.client !== client) return;
+    const section = status();
+    if (!section) return;
+    section.querySelector("[data-setlist-default-status]").textContent = text;
+    section.querySelector("[data-setlist-default-leader]").readOnly = saving;
+  };
+  if (value === draft.original) {
+    drafts.delete(id);
+    input.value = input.dataset.original = value;
+    show("", false);
+    return;
+  }
+  draft.saving = true;
+  show("저장 중", true);
+  try {
+    const table = () => client.from("mindex_worship_service_types");
+    const current = await table().select("config,updated_at").eq("id", dbId).single();
+    if (current.error) throw current.error;
+    const { config, updated_at } = current.data;
+    const savedValue = cleanServiceAssignee(config.defaultPraiseLeader);
+    if (state.client !== client) return;
+    if (savedValue !== draft.original && savedValue !== value) {
+      draft.original = savedValue;
+      draft.reviewRequired = true;
+      throw new Error(`현재 서버 값은 ‘${savedValue || "미지정"}’이에요. 입력한 값으로 바꾸려면 Enter를 눌러 주세요.`);
+    }
+    let saved = config;
+    if (savedValue !== value) {
+      const result = await table().update({ config: { ...config, defaultPraiseLeader: value } })
+        .eq("id", dbId).eq("updated_at", updated_at).select("config").maybeSingle();
+      if (result.error) throw result.error;
+      if (result.data?.config?.defaultPraiseLeader !== value) throw new Error("기본값이 변경됐어요. 다시 시도해 주세요.");
+      saved = result.data.config;
+    }
+    if (state.client !== client) return;
+    const type = serviceTypeById(id);
+    if (type?._worshipId === dbId) type._worshipConfig = saved;
+    drafts.delete(id);
+    const currentInput = status()?.querySelector("[data-setlist-default-leader]");
+    if (currentInput) currentInput.value = currentInput.dataset.original = value;
+    show("저장됨", false);
+    window.MINDEX_CONTENT_LIVE?.publish("service-settings", "all");
+  } catch (error) {
+    draft.error = error.message || "저장하지 못했어요. 다시 시도해 주세요.";
+    show(draft.error, false);
+  } finally {
+    draft.saving = false;
+  }
+}

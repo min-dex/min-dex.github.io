@@ -1519,9 +1519,9 @@ def main() -> int:
                     fail('home-design-shell', json.dumps(home_design_state, ensure_ascii=False))
 
                 page.locator('[data-home-module="setlists"]').first.click()
-                page.wait_for_function("() => document.querySelector('.page-tab.active > span')?.textContent === '역대 콘티'", timeout=5000)
+                page.wait_for_function("() => document.querySelector('.page-tab.active > span')?.textContent === '찬양 콘티'", timeout=5000)
                 archive_tab = page.evaluate("() => state.pageTabs[state.pageTabIndex]")
-                if archive_tab["label"] == "역대 콘티" and archive_tab["snapshot"]["selectedServiceTypeId"] == "__setlist_archive":
+                if archive_tab["label"] == "찬양 콘티" and archive_tab["snapshot"]["selectedServiceTypeId"] == "__setlist_archive":
                     pass_("setlist-archive-tab-title", archive_tab["label"])
                 else:
                     fail("setlist-archive-tab-title", json.dumps(archive_tab, ensure_ascii=False))

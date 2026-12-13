@@ -22,7 +22,7 @@ try:
     state.referenceLinks=linkDB.map(normalizeReferenceLink);state.referenceLinksLoaded=true;state.referenceGroupSupported=true;
     state.serviceTypes=typeDB.map(normalizeWorshipServiceType);captureCleanFingerprint('references');
     state.client={channel:()=>({on(event,filter,fn){if(filter.event==='content-committed')window.receive=fn;return this},subscribe(fn){window.remoteStatus=fn;return this},send(m){sent.push(m);return Promise.resolve()}}),removeChannel:async()=>{},from(table){let patch=false;let start=0,end=999,cursor='';
-      const q={select(){return q},order(){return q},eq(){return q},range(a,b){start=a;end=b;return q},
+      const q={select(){return q},order(){return q},eq(){return q},range(a,b){start=a;end=b;return q},async maybeSingle(){const result=await q;return {...result,data:result.data?.[0]??null}},
         limit(size){end=size-1;return q},gt(column,value){if(column==='id')cursor=value;return q},
         upsert(){patch=true;return q},update(){patch=true;return q},delete(){patch=true;return q},
       async then(resolve,reject){try{if(patch){writes++;return resolve(window.failWrite?{error:{message:'Rejected'}}:{data:structuredClone(table==='mindex_reference_links'?linkDB:typeDB)})}

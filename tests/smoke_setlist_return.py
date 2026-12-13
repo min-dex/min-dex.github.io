@@ -35,7 +35,7 @@ def main():
                 page.wait_for_function("state.module==='setlists' && !!document.querySelector('.svc-setlist-entry')")
                 assert page.locator('[data-operations-nav]').get_attribute('aria-current')=='page'
                 assert page.locator('#songList [data-home-module="setlists"]').get_attribute('aria-current')=='page'
-                assert page.evaluate('currentPageTabTitle()')=='역대 콘티'
+                assert page.evaluate('currentPageTabTitle()')=='찬양 콘티'
                 page.locator('#searchInput').fill('fixture')
                 # The search input updates state immediately and redraws on a debounce.
                 # Finish that user-triggered redraw before starting the background-refresh case.
@@ -44,7 +44,7 @@ def main():
                 page.screenshot(path='/tmp/mindex-setlists-operations-'+os.environ.get('MINDEX_ENGINE','chromium')+'.png')
                 print('PASS Operations entry, active navigation, route title and scoped archive search')
                 page.locator('[data-setlist-period="year"]').select_option('2027')
-                assert page.locator('.service-no-results').inner_text() == '2027년 7월에 표시할 역대 콘티가 없습니다.'
+                assert page.locator('.service-no-results').inner_text() == '2027년 7월에 표시할 찬양 콘티가 없습니다.'
                 assert page.locator('.svc-setlist-entry').count()==0
                 page.locator('[data-service-setlist-view="service"]').click()
                 assert page.locator('[data-setlist-period="year"]').input_value()=='2027'
@@ -105,7 +105,7 @@ def main():
 
                     assert page.evaluate("state.module")=="setlists"
                     result = page.evaluate("() => ({view:state.worshipSetlistArchiveView,month:state.worshipSetlistArchiveMonth,year:state.worshipSetlistArchiveYear,search:state.search,title:currentPageTabTitle()})")
-                    assert result == dict(view=view, month='07', year='2026', search='fixture', title='역대 콘티'), result
+                    assert result == dict(view=view, month='07', year='2026', search='fixture', title='찬양 콘티'), result
                     print('PASS browser Back restores', result, 'scroll', expected)
                 page.evaluate("""async () => {
                   const songs=[{id:'old',title:'문들아 머리 들어라',versions:[],metadata:{}},
@@ -124,8 +124,79 @@ def main():
                 page.reload(wait_until='domcontentloaded')
                 page.wait_for_function("typeof isSetlistArchiveView==='function' && state.module==='setlists'")
                 page.wait_for_function("document.querySelector('[data-operations-nav]')?.getAttribute('aria-current')==='page'")
-                assert page.evaluate('currentPageTabTitle()')=='역대 콘티'
+                assert page.evaluate('currentPageTabTitle()')=='찬양 콘티'
                 print('PASS reload restores Operations archive route')
+                page.evaluate("""() => {
+                  window.typeRows={
+                    sun_2nd:{id:'sun_2nd',display_name:'주일예배 [2부]',config:{fixedItems:[],defaultPraiseLeader:'기존 인도자'},updated_at:'r1'},
+                    children:{id:'children',display_name:'어린이부 예배',config:{defaultPraiseLeader:'어린이부 인도자'},updated_at:'r1'},
+                  };
+                  window.typeWrites=[];
+                  state.serviceTypes=Object.values(typeRows).map(normalizeWorshipServiceType);
+                  state.services=[{id:'existing',type_id:'sunday-second',date:'2026-12-13',praiseLeader:'기존 회차 인도자'}];
+                  state.worshipSetlistArchive.loaded=true;
+                  state.client={from(table){
+                    if(table!=='mindex_worship_service_types') throw Error('Unexpected read or write: '+table);
+                    const filters={};let patch;
+                    const q={select(){return q},eq(k,v){filters[k]=v;return q},update(v){patch=v;return q},
+                      async single(){return {data:structuredClone(typeRows[filters.id])}},
+                      async maybeSingle(){
+                        const row=typeRows[filters.id];
+                        if(filters.updated_at!==row.updated_at)return {data:null};
+                        typeWrites.push({id:filters.id,patch:structuredClone(patch)});
+                        Object.assign(row,patch,{updated_at:row.updated_at+'+'});
+                        return {data:structuredClone(row)};
+                      }};
+                    return q;
+                  }};
+                  renderServiceSetlistArchiveDetail();
+                }""")
+                default_field = page.locator('[data-setlist-default-leader]')
+                assert default_field.input_value() == '기존 인도자'
+                assert page.evaluate("""() => {
+                  const filters=document.querySelector('.svc-setlist-filters');
+                  const period=filters.querySelector('.svc-setlist-period').getBoundingClientRect();
+                  const editor=filters.querySelector('[data-setlist-default]').getBoundingClientRect();
+                  return editor.left>=period.right && Math.abs(editor.right-filters.getBoundingClientRect().right)<2;
+                }""")
+                default_field.fill('다음 예배 인도자')
+                default_field.press('Enter')
+                page.wait_for_function("typeWrites.length===1 && defaultServicePraiseLeader('sun_2nd')==='다음 예배 인도자'")
+                assert page.evaluate("typeRows.sun_2nd.config.fixedItems.length===0 && state.services[0].praiseLeader==='기존 회차 인도자'")
+                page.locator('[data-setlist-default-type]').select_option('children')
+                assert default_field.input_value() == '어린이부 인도자'
+                page.locator('[data-setlist-default-type]').select_option('sunday-second')
+                default_field.fill('확인할 변경')
+                page.evaluate("typeRows.sun_2nd.config.defaultPraiseLeader='다른 화면 인도자';typeRows.sun_2nd.updated_at='remote'")
+                default_field.press('Enter')
+                page.wait_for_function("document.querySelector('[data-setlist-default-status]').textContent.includes('다른 화면 인도자')")
+                assert default_field.input_value() == '확인할 변경' and page.evaluate('typeWrites.length') == 1
+                default_field.press('Enter')
+                page.wait_for_function("typeWrites.length===2 && defaultServicePraiseLeader('sun_2nd')==='확인할 변경'")
+                default_field.fill('')
+                page.locator('[data-setlist-period=year]').focus()
+                page.wait_for_function("typeWrites.length===3 && defaultServicePraiseLeader('sun_2nd')===''")
+                page.set_viewport_size({'width': 640, 'height': 720})
+                assert default_field.is_visible() and page.evaluate("""() => {
+                  const filters=document.querySelector('.svc-setlist-filters');
+                  return filters.scrollWidth<=filters.clientWidth+1;
+                }""")
+                assert page.evaluate("""async () => {
+                  const created=[];
+                  requireClient=()=>true;
+                  insertWorshipServicesWithCalendarAssignees=async rows=>{created.push(...rows);return rows;};
+                  renderServiceList=()=>{};
+                  renderCurrentServiceModuleDetail=()=>{};
+                  startNewServiceForm('children');
+                  if(state.newServiceForm.leader!=='어린이부 인도자')return false;
+                  state.newServiceForm.date='2026-12-20';
+                  await createService();
+                  startNewServiceForm('children');
+                  Object.assign(state.newServiceForm,{date:'2026-12-27',leader:'',leaderEdited:true});
+                  await createService();
+                  return created.length===2 && created[0].praise_leader==='어린이부 인도자' && created[1].praise_leader==='';
+                }""")
+                print('PASS per-type creation default, Enter/blur save, clear, CAS conflict, existing leader and responsive layout')
             finally:
                 browser.close()
     finally:

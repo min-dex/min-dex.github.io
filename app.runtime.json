@@ -1,6 +1,6 @@
 {
   "generator": "terser@5.44.0",
-  "version": "20261213-announcement-footer-web",
+  "version": "20261214-worship-offline-130",
   "options": {
     "compress": false,
     "mangle": {
@@ -14,10 +14,10 @@
       "comments": "@license|@preserve|^!"
     }
   },
-  "source_sha256": "5203312f5ce684697679c743f6f9f5f15145362bf109bc9a6a761b1bfa0f09da",
-  "runtime_sha256": "ed8c5a42798921664bfd639966d4ea21c9672a8f4dcf0a4a4c456d22fccbd4f6",
-  "source_bytes": 1360755,
-  "runtime_bytes": 970943,
-  "source_gzip": 312944,
-  "runtime_gzip": 245276
+  "source_sha256": "d624aefa1a5641e730ea68ec8616cd00d6e5137a0eef5b74ae8fd72a53110de9",
+  "runtime_sha256": "6f5a0c8f895e48182111cd704dd6add77fd4aafe8a75d6a35c4948e02cda7563",
+  "source_bytes": 1361546,
+  "runtime_bytes": 971602,
+  "source_gzip": 313111,
+  "runtime_gzip": 245404
 }

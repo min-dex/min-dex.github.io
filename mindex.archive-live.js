@@ -89,7 +89,7 @@
   function deferRender(background) {
     const active = document.activeElement;
     renderDeferred = background && refs.detailPane.contains(active)
-      && active.matches("[data-setlist-leader-input]");
+      && active.matches("[data-setlist-leader-input], [data-setlist-default-leader], [data-setlist-default-type]");
     return renderDeferred;
   }
 

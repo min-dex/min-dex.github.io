@@ -6383,3 +6383,13 @@ body[data-module="presenter"] .song-list:has(.service-sidebar-section--presenter
   min-height: 35px; padding-inline: 10px; white-space: normal;
   font-size: var(--ui-row-size); font-weight: var(--ui-row-weight);
 }
+
+.svc-setlist-filters { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; }
+.svc-setlist-filters > .svc-setlist-period { margin: 0; }
+.svc-setlist-default { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; max-width: 100%; margin-inline-start: auto; }
+.svc-setlist-default label { display: grid; gap: 4px; min-width: 0; color: var(--ink-2); font-size: var(--ui-meta-size); }
+.svc-setlist-default label small, .svc-setlist-default-status { color: var(--ink-3); font-size: var(--ui-meta-size); font-weight: var(--ui-meta-weight); }
+.svc-setlist-default :is(select, input) { max-width: 100%; min-width: 0; }
+.svc-setlist-default input { width: min(15em, 100%); }
+.svc-setlist-default-status { flex-basis: 100%; margin-top: -4px; text-align: end; overflow-wrap: anywhere; }
+.svc-setlist-default-status:empty { display: none; }

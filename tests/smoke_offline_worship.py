@@ -15,7 +15,7 @@ try:
                        and route.request.method == 'GET' else route.abort())
             page.add_init_script("""window.mindexElectron={
               isDesktop:true,platform:'darwin',
-              getBuildInfo:async()=>({version:'1.2.18'}),
+              getBuildInfo:async()=>({version:'1.3.0'}),
               prepareOfflineWorship:async()=>{throw Error('unexpected write')},
               listOfflineWorship:async()=>[{id:'saved', date:'2026-12-13',title:'어린이부 예배'}],
               openOfflineWorship:async()=>({

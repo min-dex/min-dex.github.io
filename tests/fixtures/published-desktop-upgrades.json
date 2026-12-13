@@ -98,5 +98,30 @@
         "id": 870104342
       }
     ]
+  },
+  "1.2.18": {
+    "version": "1.2.18",
+    "sourceCommit": "73e9a82a743405d62d793cba6ebb8c5e00ec3bfb",
+    "assets": [
+      {
+        "file": "Mindex-1.2.18-mac-arm64.dmg",
+        "bytes": 1891106919,
+        "sha256": "df8009d59ec62dcb6f98766b350f016d8f3c30d58d92fd149a7669528eb6b152",
+        "id": 871012958
+      },
+      {
+        "file": "Mindex-1.2.18-mac-x64.dmg",
+        "bytes": 1901110443,
+        "sha256": "3ad9a9adcbd1a711a81e2415b2ba740216ac492b81a5842a17c253277e575d39",
+        "id": 871012953
+      },
+      {
+        "file": "Mindex-1.2.18-win-x64.exe",
+        "bytes": 1868587134,
+        "sha256": "0f9de824b71d205033d1cd7260c4e7d8d741f97cb626d80c8811d29a773674b2",
+        "id": 871012957
+      }
+    ],
+    "channel": "internal"
   }
 }

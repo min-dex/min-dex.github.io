@@ -1,12 +1,12 @@
 const fs = require("node:fs");
 const fsp = require("node:fs/promises");
 const path = require("node:path");
-const { randomUUID } = require("node:crypto");
+const { randomUUID, createHash } = require("node:crypto");
 const { pathToFileURL } = require("node:url");
 const { Readable } = require("node:stream");
 const { pipeline } = require("node:stream/promises");
 
-const {prepareKeynotes,createKeynoteReader} = require('./offline-keynote');
+const {prepareKeynotes,createKeynoteReader,reuseVerified,drainDownloads} = require('./offline-keynote');
 
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const filename = /^\d+\.(mp4|webm|m4v|mov|png|jpe?g|gif|webp|svg|pdf|mp3|m4a|wav|aac|ogg|flac)$/i;
@@ -81,26 +81,43 @@ function createOfflineWorship(root, appRoot, { fetchAsset = globalThis.fetch } =
     try {
       const previous = await current(id);
       await fsp.mkdir(target, {recursive:true,mode:0o700});
-      const keynotes = await prepareKeynotes(payload,target,fetchAsset,publicAsset);
+      const keynotes = await prepareKeynotes(payload,target,fetchAsset,publicAsset,previous);
       const urls = new Set();
       walk(payload, value => {
         if (/^(?:https?:\/\/|blob:|file:)/i.test(value)) urls.add(publicAsset(value).href);
         return value;
       });
-      for (const url of urls) {
+      const bySource = new Map(previous?.media.map(asset=>[asset.source,asset]));
+      const jobs = [...urls].map((url,index)=>async()=>{
+        const source = createHash("sha256").update(url).digest("hex");
+        const old = bySource.get(source);
+        if (old?.sha256 && /^"[^"]+"$/.test(old.etag)) {
+          const head = await fetchAsset(url,{method:"HEAD",redirect:"error",signal:AbortSignal.timeout(12000)}).catch(()=>null);
+          const file = index + path.extname(old.file);
+          if (head?.ok && head.headers.get("etag") === old.etag && Number(head.headers.get("content-length")) === old.size
+              && await reuseVerified(path.join(root,id,previous.generation,old.file),path.join(target,file),old)) {
+            files.set(url,'./offline-worship/'+id+'/'+generation+'/'+file);
+            media[index] = {...old,file};
+            return;
+          }
+        }
         const response = await fetchAsset(url,{redirect:"error",signal:AbortSignal.timeout(120_000)});
         if (!response.ok || !response.body) throw Error("미디어를 내려받지 못했어요.");
         const extension = extensions.get(response.headers.get("content-type")?.split(";")[0].trim())
           || new URL(url).pathname.match(/\.([a-z0-9]+)$/i)?.[1];
-        const file = `${files.size}.${extension || ""}`;
+        const file = `${index}.${extension || ""}`;
         if (!filename.test(file)) throw Error(unavailable);
         const targetFile = path.join(target,file);
-        await pipeline(Readable.fromWeb(response.body),fs.createWriteStream(targetFile,{flags:"wx",mode:0o600}));
+        const hash = createHash("sha256");
+        await pipeline(Readable.fromWeb(response.body),async function* (chunks) {
+          for await (const chunk of chunks) { hash.update(chunk); yield chunk; }
+        },fs.createWriteStream(targetFile,{flags:"wx",mode:0o600}));
         const { size } = await fsp.stat(targetFile);
         if (!size) throw Error("빈 미디어 파일을 받았어요.");
         files.set(url,`./offline-worship/${id}/${generation}/${file}`);
-        media.push({file,size});
-      }
+        media[index] = {file,size,source,etag:response.headers.get("etag"),sha256:hash.digest("hex")};
+      });
+      await drainDownloads(jobs);
       const stored = walk(payload,value=>/^https:\/\//i.test(value)?files.get(new URL(value).href)||value:value);
       const preparedAt=Date.now();
       await fsp.writeFile(pointer,JSON.stringify({id,title,date,generation,preparedAt,media,keynotes,payload:stored}),{flag:"wx",mode:0o600});

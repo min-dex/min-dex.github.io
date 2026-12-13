@@ -11,7 +11,30 @@ const mime = {js:'application/javascript',css:'text/css',json:'application/json'
   mp4:'video/mp4',mov:'video/quicktime',mp3:'audio/mpeg',m4a:'audio/mp4',wav:'audio/wav',woff:'font/woff',woff2:'font/woff2'};
 const incomplete = 'Keynote 재생 자료가 누락되거나 손상됐어요. 연결을 확인하고 다시 준비해 주세요.';
 
-async function download(url, destination, expected, fetchAsset) {
+async function reuseVerified(source, destination, expected) {
+  try {
+    const stat = await fsp.lstat(source);
+    if (!stat.isFile() || stat.size !== expected.size) return false;
+    const hash = createHash('sha256');
+    for await (const chunk of fs.createReadStream(source)) hash.update(chunk);
+    if (hash.digest('hex') !== expected.sha256) return false;
+    await fsp.link(source,destination);
+    return true;
+  } catch { return false; }
+}
+
+async function drainDownloads(jobs) {
+  let failure;
+  await Promise.all(Array.from({length:Math.min(4,jobs.length)},async()=>{
+    while (jobs.length && !failure) {
+      try { await jobs.pop()(); } catch (error) { failure = error; }
+    }
+  }));
+  if (failure) throw failure;
+}
+
+async function download(url, destination, expected, fetchAsset, old) {
+  if (old && await reuseVerified(old.path,destination,{size:old.size,...expected})) return old.size;
   const response = await fetchAsset(url,{redirect:'error',signal:AbortSignal.timeout(120000)});
   if (!response.ok || !response.body) throw Error(incomplete);
   const hash = createHash('sha256');
@@ -29,7 +52,7 @@ async function download(url, destination, expected, fetchAsset) {
 }
 
 // Store the export, never the editable .key. Only numeric names reach the filesystem.
-async function prepareKeynotes(payload, target, fetchAsset, publicAsset) {
+async function prepareKeynotes(payload, target, fetchAsset, publicAsset, previous) {
   const decks = new Map();
   for (const slide of payload.slides) {
     const asset = slide.asset;
@@ -46,10 +69,15 @@ async function prepareKeynotes(payload, target, fetchAsset, publicAsset) {
     const url = publicAsset(descriptor.url);
     const key = descriptor.sha256;
     if (!decks.has(key)) {
+      const prior = previous?.keynotes?.[key];
+      const reuse = new Map();
+      for (const item of Array.isArray(prior) ? prior : []) {
+        if (/^k\d+-\d+\.bin$/.test(item?.file)) reuse.set(item.name,{size:item.size,path:path.join(path.dirname(target),previous.generation,item.file)});
+      }
       const entries = [];
       const file = () => 'k' + decks.size + '-' + entries.length + '.bin';
       const name = file(), local = path.join(target,name);
-      const size = await download(url.href,local,{sha256:key},fetchAsset);
+      const size = await download(url.href,local,{sha256:key},fetchAsset,reuse.get('manifest.json'));
       entries.push({name:'manifest.json',file:name,size});
       const manifest = engine.validateKeynoteHtmlManifest(JSON.parse(await fsp.readFile(local,'utf8')),descriptor);
       engine.assertKnownKeynoteHtmlRuntime(manifest);
@@ -59,17 +87,11 @@ async function prepareKeynotes(payload, target, fetchAsset, publicAsset) {
         for (const part of entry.parts || [{...entry,path:resource}]) {
           const dest = file();
           entries.push({name:part.path,file:dest,size:part.size});
-          jobs.push(async()=>download(publicAsset(new URL(part.path,url).href).href,path.join(target,dest),part,fetchAsset));
+          jobs.push(async()=>download(publicAsset(new URL(part.path,url).href).href,path.join(target,dest),part,fetchAsset,reuse.get(part.path)));
         }
       }
       // Drain all active writes before the parent removes an unsuccessful generation.
-      let failure;
-      await Promise.all(Array.from({length:4},async()=>{
-        while (jobs.length && !failure) {
-          try { await jobs.pop()(); } catch (error) { failure = error; }
-        }
-      }));
-      if (failure) throw failure;
+      await drainDownloads(jobs);
       decks.set(key,{manifest,entries});
     }
     const {manifest} = decks.get(key);
@@ -153,3 +175,6 @@ function createKeynoteReader() {
   return open;
 }
 module.exports = {prepareKeynotes,createKeynoteReader};
+
+module.exports.reuseVerified = reuseVerified;
+module.exports.drainDownloads = drainDownloads;
