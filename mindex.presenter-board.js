@@ -956,12 +956,10 @@ function renderPresenterBoardSubgroup(subgroup, activeIndex, serviceId, options 
   const singleInput = single && presenterServiceInputItem(single.item, single.service);
   const headerChoices = options.showHead && single && singleInput
     ? renderPresenterServiceChoices(single.item, single.service, singleInput.mode) : "";
-  // Song rows without a choice use the same compact controls as medley rows.
   const inlineSong = !headerChoices && ["praise_db", "lyrics_db", "score_db"].includes(singleInput?.mode);
   const headerContext = options.showHead && single && !inlineSong ? { ...single, timingEntries: subgroup.slides } : null;
   const headerDbContext = options.showHead ? single : null;
-  const headerInput = headerContext && singleInput;
-  const keynoteAsset = headerInput?.mode === "asset" ? normalizeServiceAsset(headerInput.memo.asset) : null;
+  const keynoteAsset = headerContext && singleInput?.mode === "asset" ? normalizeServiceAsset(singleInput.memo.asset) : null;
   const keynoteTitle = keynoteAsset?.original?.format === "key"
     ? renderPresenterAssetNameInput(keynoteAsset.name, headerContext.index, serviceId, "참고 화면 제목", "svc-reference-media-title--header")
     : "";
@@ -1047,13 +1045,12 @@ function renderPresenterBoardSubgroupInputControls(serviceId, subgroup = {}, opt
   const blocks = contexts.map((originalContext) => {
     const context = { ...originalContext, timingEntries: subgroup.slides };
     const offering = serviceItemCanToggleOfferingSpecial(context.item);
-    const input = presenterServiceInputItem(context.item, context.service);
-    const choices = input ? renderPresenterServiceChoices(context.item, context.service, input.mode) : "";
+    const choices = options.headerChoices ? "" : renderPresenterServiceChoices(context.item, context.service,
+      presenterServiceInputItem(context.item, context.service)?.mode);
     let controls = presenterServiceInputControls(context.item, context.index, context.service, {
       headerActions: true, inlineChoices: false, hideAssetName: options.hideAssetName,
     });
-    if (!controls && !choices) return "";
-    const inlineChoices = options.headerChoices ? "" : choices;
+    if (!controls && !choices && !options.headerChoices) return "";
     const label = contexts.length > 1 && !medleyRows ? serviceElementDisplayLabel(serviceItemOrdinalDisplayLabel(context.item, context.service)) || "항목" : "";
     const audioLed = servicePraiseInputMode(context.item) === "audio_praise";
     const audioManager = renderPresenterBoardItemAudioControls(serviceId, context, {manager:true});
@@ -1063,7 +1060,7 @@ function renderPresenterBoardSubgroupInputControls(serviceId, subgroup = {}, opt
     if (dbLink && (options.headerActions || options.headerDbLink || label)) controls = controls.replace(dbLink, "");
     return `
       <div class="svc-board-subgroup-control-item${offering ? " service-offering-editor" : ""}${!options.headerActions && !label && ["lyrics_db", "score_db"].includes(servicePraiseInputMode(context.item)) ? " svc-inline-song" : ""}" data-service-id="${escapeAttr(serviceId)}" data-service-item-id="${escapeAttr(context.item.id || "")}" data-service-item-index="${escapeAttr(String(context.index))}">
-        ${label ? `<div class="svc-board-subgroup-control-head${inlineChoices ? " has-item-choices" : ""}"><span class="svc-board-subgroup-control-label">${escapeHtml(label)}</span>${inlineChoices}${dbLink}${actions}</div>` : inlineChoices}
+        ${label ? `<div class="svc-board-subgroup-control-head${choices ? " has-item-choices" : ""}"><span class="svc-board-subgroup-control-label">${escapeHtml(label)}</span>${choices}${dbLink}${actions}</div>` : choices}
         ${audioLed ? audioManager : ""}
         ${controls}
         ${label ? "" : actions}
