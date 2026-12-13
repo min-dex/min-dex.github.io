@@ -161,19 +161,70 @@ function renderPresenterVideoTransport(video, enabled, fallback = "") {
   return `<label class="song-timing-seek presenter-video-seek"><span class="song-timing-seek-label">영상 위치</span><input type="range" min="0" max="${Number.isFinite(video.durationSeconds) && video.durationSeconds > 0 ? video.durationSeconds : 0}" step="0.1" value="0" disabled data-presenter-video-seek data-video-owner="${escapeAttr(presenterVideoSeekIdentity())}" data-video-enabled="${Boolean(enabled)}" aria-label="송출 영상 재생 위치" onpointerdown="beginPresenterVideoSeek(this)" oninput="previewPresenterVideoSeek(this)" onchange="void commitPresenterVideoSeek(this)" onpointercancel="cancelPresenterVideoSeek(this)" onpointerup="finishPresenterVideoSeekGesture(this)" onblur="finishPresenterVideoSeekGesture(this)"><span data-presenter-video-clock>${escapeHtml(fallback)}</span></label>`;
 }
 
+function validPresenterVideoCommand(action, value) {
+  if (action === "volume") return Number.isFinite(value) && value >= 0 && value <= 1;
+  return ["play", "pause", "restart", "seek"].includes(action);
+}
+
+function syncPresenterVideoVolume(row, video, enabled) {
+  const input = row.querySelector("[data-input-video-volume]");
+  if (!input) return;
+  const known = Number.isFinite(video?.volume);
+  const disabled = !enabled || !known || video.muted;
+  if (input.disabled !== disabled) input.disabled = disabled;
+  if (input._volumeOwner && !input.disabled) return;
+  const value = known && !video.muted ? Math.round(video.volume * 100) : 0;
+  const label = video?.muted ? "무음" : known ? value + "%" : "–";
+  if (input.value !== String(value)) input.value = String(value);
+  if (input.nextElementSibling.textContent !== label) input.nextElementSibling.textContent = label;
+  if (input.getAttribute("aria-valuetext") !== label) input.setAttribute("aria-valuetext", label);
+  const owner = presenterVideoSeekIdentity();
+  if (input.dataset.owner !== owner) input.dataset.owner = owner;
+}
+
+async function commitPresenterVideoVolume(input) {
+  const row = input.closest("[data-input-video-controls]");
+  const video = presenterInputVideoState(row);
+  const owner = input._volumeOwner;
+  delete input._volumeOwner;
+  try {
+    if (row.isConnected && !input.disabled && video?.ready && !video.muted && owner === presenterVideoSeekIdentity())
+      await requestPresenterVideoCommand(row.dataset.serviceId, "volume", input.valueAsNumber / 100);
+  } catch (error) { showToast(error.message, "error"); }
+  finally { syncPresenterVideoTransport(); }
+}
+
+function presenterMediaFilename(label, title) {
+  const normalize = value => String(value || "").normalize("NFC").trim().toLowerCase();
+  return normalize(title) && normalize(label).replace(/\.(mp3|m4a|wav|aac|ogg|flac|mp4|mov|webm|m4v)$/, "") === normalize(title) ? "" : label;
+}
+
 function syncPresenterVideoTransport(video = presenterManagedVideoState()) {
   for (const input of document.querySelectorAll("[data-presenter-video-seek]")) {
     const row = input.closest("[data-input-video-controls]");
     const current = row ? presenterInputVideoState(row, video) : video;
     const enabled = row ? Boolean(current?.ready && !presenterVideoRequests.size && state.selectedServiceId === row.dataset.serviceId) : input.dataset.videoEnabled === "true";
     const known = !current?.sourceProblem && Number.isFinite(current?.durationSeconds) && current.durationSeconds > 0;
-    input.disabled = !current?.ready || !enabled || !known || !current.seekable?.length;
+    const disabled = !current?.ready || !enabled || !known || !current.seekable?.length;
+    if (input.disabled !== disabled) input.disabled = disabled;
     if (!input._videoSeekOwner) {
-      input.max = known ? current.durationSeconds : 0;
+      const max = known ? current.durationSeconds : 0;
+      if (input.max !== String(max)) input.max = max;
       input.value = Math.max(0, Math.min(Number(current?.positionSeconds) || 0, Number(input.max)));
-      input.dataset.videoOwner = presenterVideoSeekIdentity();
+      const owner = presenterVideoSeekIdentity();
+      if (input.dataset.videoOwner !== owner) input.dataset.videoOwner = owner;
       const feedback = presenterVideoSourceFeedback(current);
-      input.parentElement.querySelector("[data-presenter-video-clock]").textContent = row && !current ? "송출 대기" : feedback ? (row ? feedback : "–:––") : presenterMediaClockText(current?.positionSeconds, current?.durationSeconds, current?.loop);
+      const clock = input.parentElement.querySelector("[data-presenter-video-clock]");
+      const time = row && !current ? "송출 대기" : feedback ? (row ? feedback : "–:––") : presenterMediaClockText(current?.positionSeconds, current?.durationSeconds, current?.loop);
+      if (clock.textContent !== time) clock.textContent = time;
+    }
+    if (row) {
+      syncPresenterVideoVolume(row, current, enabled);
+      const restart = row.querySelector("[data-input-video-restart]");
+      if (restart) {
+        const unavailable = !enabled || !presenterVideoCanSeek(current, 0);
+        if (restart.disabled !== unavailable) restart.disabled = unavailable;
+      }
     }
     if (row) syncPresenterInputMediaButton(row.querySelector('button'), current?.status === 'playing', !enabled, '영상');
   }
@@ -212,7 +263,7 @@ function presenterManagedVideoState() {
   const serviceId = state.presenter.serviceId;
   if (!serviceId || !presenterControllerIsLive(serviceId) || !isPresenterOutputWindowOpen()) return null;
   const video = presenterRemoteVideoState(serviceId);
-  return video ? { ...video, positionSeconds: state.presenter.videoHealth.positionSeconds, durationSeconds: state.presenter.videoHealth.durationSeconds, seekable: state.presenter.videoHealth.seekable, loop: state.presenter.videoHealth.loop } : null;
+  return video ? { ...video, volume: state.presenter.videoHealth.volume, muted: state.presenter.videoHealth.muted, positionSeconds: state.presenter.videoHealth.positionSeconds, durationSeconds: state.presenter.videoHealth.durationSeconds, seekable: state.presenter.videoHealth.seekable, loop: state.presenter.videoHealth.loop } : null;
 }
 
 function renderPresenterVideoManagement(video) {
@@ -243,36 +294,52 @@ function presenterInputVideoState(row, video = presenterManagedVideoState()) {
 
 function renderPresenterInlineMediaPlayer(binding, label, buttons, seek = "") {
   return `<span class="svc-music-player svc-music-player--inline" ${binding}>
-    <span class="svc-music-label">${escapeHtml(label)}</span><span class="svc-music-transport">${buttons}</span>${seek}</span>`;
+    ${label ? `<span class="svc-music-label" title="${escapeAttr(label)}">${escapeHtml(label)}</span>` : ""}<span class="svc-music-transport">${buttons}</span>${seek}</span>`;
 }
 
-function renderPresenterInputVideoControls(asset, scope = [], {inline = false} = {}) {
+function renderPresenterInputVideoControls(asset, scope = [], {inline = false, title = ""} = {}) {
   if (!asset?.url) return "";
   const label = asset.name || "연결된 영상";
   const binding = `data-input-video-controls data-service-id="${escapeAttr(scope[0] || "")}" data-element-id="${escapeAttr(String(scope[1] || ""))}" data-source="${escapeAttr(asset.url)}" aria-label="${escapeAttr(`${label} 송출 제어`)}"`;
   const button = `<button type="button" class="icon-btn${inline ? " svc-music-toggle" : ""}" onclick="void runPresenterInputVideoAction(this)" aria-label="영상 재생" disabled><i data-lucide="play"></i></button>`;
   const seek = renderPresenterVideoTransport({durationSeconds:null}, false, "송출 대기");
-  return inline ? renderPresenterInlineMediaPlayer(binding, label, button, seek)
-    : `<div class="svc-input-media-controls" ${binding}>${button}${seek}</div>`;
+  if (!inline) return `<div class="svc-input-media-controls" ${binding}>${button}${seek}</div>`;
+  const restart = `<button type="button" class="icon-btn" disabled data-input-video-restart
+    onclick="void runPresenterInputVideoAction(this)" title="처음부터 재생" aria-label="영상 처음부터 재생"><i data-lucide="rotate-ccw"></i></button>`;
+  const volume = `<span class="svc-volume-control" title="송출 영상 볼륨">
+    <i data-lucide="volume-2" aria-hidden="true"></i>
+    <input type="range" class="svc-music-volume" data-input-video-volume disabled min="0" max="100" step="5" value="0"
+      aria-label="송출 영상 볼륨" aria-valuetext="송출 대기"
+      onpointerdown="this._volumeOwner=this.dataset.owner"
+      oninput="this._volumeOwner ||= this.dataset.owner; this.nextElementSibling.textContent=this.value+'%'"
+      onchange="void commitPresenterVideoVolume(this)"
+      onpointercancel="delete this._volumeOwner; syncPresenterVideoTransport()"
+      onpointerup="setTimeout(()=>{delete this._volumeOwner; syncPresenterVideoTransport()},0)" />
+    <output aria-hidden="true">–</output></span>`;
+  return renderPresenterInlineMediaPlayer(binding, presenterMediaFilename(label, title), button + restart + volume, seek);
 }
 
 async function runPresenterInputVideoAction(button) {
   const row = button.closest('[data-input-video-controls]'), video = presenterInputVideoState(row);
   if (!row?.isConnected || !video?.ready || state.selectedServiceId !== row.dataset.serviceId) return;
-  await runPresenterManagedVideoAction(video.status === 'playing' ? 'pause' : 'play');
+  const action = button.hasAttribute('data-input-video-restart') ? 'restart' : video.status === 'playing' ? 'pause' : 'play';
+  await runPresenterManagedVideoAction(action);
 }
 
 function syncPresenterInputMediaButton(button, playing, disabled, label, pending = false) {
   if (!button) return;
-  button.disabled = disabled;
+  if (button.disabled !== disabled) button.disabled = disabled;
+  const stateKey = pending ? 'pending' : playing ? 'playing' : 'idle';
+  if (button.dataset.transportState === stateKey) return;
+  button.dataset.transportState = stateKey;
   button.setAttribute('aria-pressed', String(playing));
   button.setAttribute('aria-label', `${label} ${pending ? '준비 취소' : playing ? '일시정지' : '재생'}`);
   const icon = playing ? 'pause' : 'play';
   if (button.dataset.mediaIcon !== icon) { button.dataset.mediaIcon = icon; button.innerHTML = `<i data-lucide="${icon}"></i>`; refreshIcons(button); }
 }
 
-function renderPresenterInputAudioControls(source, label, serviceId, elementId, timed = false) {
-  return renderServiceMusicPlayer({ source, label, serviceId, elementId, timed, repeatAllowed:false });
+function renderPresenterInputAudioControls(source, label, serviceId, elementId, timed = false, songTitle = "") {
+  return renderServiceMusicPlayer({ source, label, serviceId, elementId, timed, songTitle, repeatAllowed:false });
 }
 
 function syncPresenterInputAudioControls() {
@@ -457,8 +524,8 @@ function renderPresenterBoardItemAudioControls(serviceId, context = {}, options 
   return `
     <div class="svc-board-subgroup-audio${source ? " has-audio svc-audio-manager" : ""}${childrenAudio ? " svc-children-audio" : ""}" aria-label="${escapeAttr(`${context.item.label || "찬양"} 음원 관리`)}">
       ${source ? `
-        ${renderPresenterInputAudioControls(source, label, serviceId, context.item.id, entries.some(({slide}) => slide.syncTimeline?.localTiming))}` : ""}
-      ${childrenAudio && source ? globalThis.MindexSongTiming?.statusMarkup(context, entries) || '<span class="svc-children-audio-hint">송출 중 제목에서 <kbd>P</kbd> 재생</span>' : ""}
+        ${renderPresenterInputAudioControls(source, label, serviceId, context.item.id, entries.some(({slide}) => slide.syncTimeline?.localTiming), childrenAudio ? context.item.raw_title : "")}` : ""}
+      ${childrenAudio && source ? globalThis.MindexSongTiming?.statusMarkup(context, entries) || "" : ""}
       <div class="svc-board-subgroup-audio-actions">
         ${!source && childrenAudio ? `<button class="btn secondary svc-editor-action" type="button" data-song-timing-open data-service-id="${escapeAttr(serviceId)}" data-element-id="${escapeAttr(context.item.id)}" aria-label="등록된 음원이 없습니다. 버전 음원·타이밍 열기">음원 추가</button>` : ""}
         ${source ? globalThis.MindexSongTiming?.controls(serviceId, entries, { audioSource: source }) || "" : ""}

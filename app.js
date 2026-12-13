@@ -27017,7 +27017,7 @@ function renderServiceEditorLabelCell(item, origIndex, attrs = {}, model = servi
 }
 
 function renderServiceEditorFormControls(item, origIndex, model = serviceItemEditorModel(item), options = {}) {
-  if (servicePraiseInputMode(item, model.parsed, model.service) === "children_audio") return `<span class="svc-song-picker-hint">음원 세트에 저장된 송폼</span>`;
+  if (servicePraiseInputMode(item, model.parsed, model.service) === "children_audio") return "";
   const parsed = model.parsed || parseServiceItemMemo(item?.memo);
   const hasFormData = Boolean(parsed.formHint || parsed.formPreset || parsed.formPresetRules?.length);
   if (!model.song && !hasFormData) return "";
@@ -27099,7 +27099,7 @@ function renderServicePraiseInputModeControl(item, index, model = serviceItemEdi
       data-service-item-index="${index}"
       ${offering ? `data-offering-video-mode="${escapeAttr(item.id)}" data-service-id="${escapeAttr(model.service?.id || item.service_id)}"` : ""}
       aria-label="찬양 출력 유형"
-      title="${escapeAttr(modes.find(([mode]) => mode === selected)?.[1] || "찬양 출력 유형")}"
+      title="${selected === "children_audio" ? "음원 세트에 저장된 송폼 · 송출 중 제목에서 P 재생" : escapeAttr(modes.find(([mode]) => mode === selected)?.[1] || "찬양 출력 유형")}"
     >
       ${modes.map(([value, label]) => `
         <option value="${escapeAttr(value)}"${value === selected ? " selected" : ""}>${escapeHtml(label)}</option>
@@ -29862,7 +29862,7 @@ function renderServiceMusicPlayer(options = {}) {
         ${inline ? `<button type="button" class="icon-btn" ${stop} aria-label="음원 정지" ${active && (music.pending || music.playing || music.audio?.currentTime) ? "" : "disabled"}><i data-lucide="square"></i><span>정지</span></button>` : ""}
         ${options.repeatAllowed !== false && music.repeatAllowed !== false ? `<button class="icon-btn svc-music-repeat" type="button" data-service-music-action="repeat" aria-label="음악 반복 재생" aria-pressed="${Boolean(music.repeat ?? context.playback?.loop)}"><i data-lucide="repeat"></i></button>` : ""}
         ${renderServiceMusicVolumeControl()}` : ""}`;
-  if (inline) return renderPresenterInlineMediaPlayer(binding, options.label, buttons,
+  if (inline) return renderPresenterInlineMediaPlayer(binding, presenterMediaFilename(options.label, options.songTitle), buttons,
     globalThis.MindexSongTiming?.transport({ source: options.source, serviceId: options.serviceId, elementId: options.elementId, remaining: attached }));
   return `<span class="svc-music-player" ${binding}>
       <input class="svc-music-file" type="file" accept="audio/*" data-service-music-file hidden />

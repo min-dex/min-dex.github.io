@@ -31,11 +31,11 @@ try:
     mode.value='children_audio';
     mode.value='lyrics_db';
     patchPresenterControlTree(mounted,modeRow('children_audio'));
-    check(mode.value==='children_audio' && mounted.textContent.includes('음원 세트에 저장된 송폼'),
+    check(mode.value==='children_audio' && !mounted.querySelector('.svc-form-hint') && mode.title.includes('음원 세트에 저장된 송폼'),
       'mounted DB mode shows lyrics next to the audio-set form');
     patchPresenterControlTree(mounted,modeRow('lyrics_db'));
     check(mode.value==='lyrics_db' && mounted.querySelector('.svc-form-hint')
-      && !mounted.textContent.includes('음원 세트에 저장된 송폼'),'lyrics mode did not restore editable form');
+      && !mode.title.includes('음원 세트에 저장된 송폼'),'lyrics mode did not restore editable form');
     const board=document.createElement('div');
     board.id='servicePresenterControls';board.dataset.serviceId=service.id;board.dataset.boardKey='same-slides';
     document.body.append(board);

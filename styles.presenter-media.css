@@ -44,10 +44,6 @@
   gap: 2px 8px;
   padding-block: 2px;
 }
-.svc-board-subgroup-audio.has-audio.svc-children-audio > .svc-children-audio-hint {
-  order: 0;
-  flex: 0 0 auto;
-}
 .svc-children-audio.has-audio > .svc-input-media-controls {
   padding-block: 0;
 }
@@ -316,14 +312,14 @@ summary.svc-editor-action::-webkit-details-marker { display: none; }
   gap:4px 10px;
 }
 #servicePresenterControls :is(.svc-children-audio,.svc-offering-video-manager) > .svc-music-player--inline {
-  flex:1 1 310px;
+  flex:1 1 350px;
   padding:0;
   background:transparent;
   border:0;
   border-radius:0;
 }
 #servicePresenterControls :is(.svc-children-audio,.svc-offering-video-manager) .svc-music-label {
-  max-width:40%;
+  max-width:20%;
   white-space:nowrap;
   overflow:hidden;
   text-overflow:ellipsis;
@@ -332,7 +328,41 @@ summary.svc-editor-action::-webkit-details-marker { display: none; }
   min-width:0;
   width:100%;
 }
-#servicePresenterControls .svc-offering-video-manager .svc-reference-media-upload {
+
+#servicePresenterControls :is(.svc-children-audio,.svc-offering-video-manager) .svc-music-player--inline > .song-timing-seek {
+  display:grid;
+  grid-template-columns:minmax(40px,1fr) auto;
+  flex:1 1 150px;
+  gap:8px;
+  color:var(--ink-3);
+}
+#servicePresenterControls :is(.svc-children-audio,.svc-offering-video-manager) .svc-board-subgroup-audio-actions > :is([data-song-timing-open],.svc-reference-media-upload) {
+  display:inline-flex;
+  justify-content:center;
+  align-items:center;
+  box-sizing:border-box;
+  width:92px;
+  height:30px;
+  padding:0 5px;
+  gap:5px;
+  color:var(--ink);
+  font-size:var(--ui-label-size);
+  font-weight:600;
   background:transparent;
   border:0;
 }
+#servicePresenterControls :is(.svc-children-audio,.svc-offering-video-manager) .svc-board-subgroup-audio-actions > :is(button,label):is(:hover,:focus-within) {
+  background:var(--ui-surface-field);
+}
+#servicePresenterControls .svc-offering-video-manager .svc-reference-media-upload svg { display:none; }
+#servicePresenterControls :is(.svc-children-audio,.svc-offering-video-manager) .svc-volume-control { height:28px; }
+
+#servicePresenterControls :is(.svc-children-audio,.svc-offering-video-manager) :is([data-song-timing-clock],[data-presenter-video-clock]) {
+  min-width:5em;
+  text-align:right;
+  font-variant-numeric:tabular-nums;
+}
+#servicePresenterControls :is(.svc-children-audio,.svc-offering-video-manager) .svc-board-subgroup-audio-actions {
+  margin-inline-start:auto;
+}
+#servicePresenterControls .svc-offering-video-manager .svc-reference-media-upload span { font:inherit; }

@@ -106,7 +106,7 @@ try:
      const title='문들아 머리 들어라';
      state.songs=[...state.songs,{id:'qa-timed-song',title,_singleSongRecord:true,_relationalVersionsLoaded:true,
        versions:[{id:'qa-timed-version',name:'기본',_worshipVersionPersisted:true,forms:[],
-         audio_set:{audioUrl:'/fixture-offering.wav',duration:40,audioFingerprint:'fixture'}}]}];
+         audio_set:{audioUrl:location.origin+'/fixture-offering.wav',duration:40,audioFingerprint:'fixture'}}]}];
      const compare=(video)=>{
        const item=normalizeServiceItem({id:video?'qa-video':'qa-audio',service_id:service.id,label:'봉헌찬송',
          raw_title:title,song_id:video?null:'qa-timed-song',_worshipSectionKey:'offering',_worshipSlotKey:video?'offering.media':'offering.praise',
@@ -118,7 +118,7 @@ try:
        presenterBoardSubgroupItemContext=()=>context;
        presenterBoardSubgroupDisplay=()=>({label:item.label,title});
        const slides=video?[]:[{slide:{id:'qa-timing',type:'lyrics',songTimingKey:'qa-timing',songTimingEligible:true,
-         songTimingElementId:item.id,songTimingAudio:{url:'/fixture-offering.wav',name:title+'.wav'}},slideIndex:0}];
+         songTimingElementId:item.id,songTimingAudio:{url:location.origin+'/fixture-offering.wav',name:title+'.wav'}},slideIndex:0}];
        return renderPresenterBoardSubgroup({slides,name:item.label},-1,service.id,{showHead:true});
      };
      capture.innerHTML=compare(false)+compare(true);
@@ -128,7 +128,7 @@ try:
      const [audio,video]=capture.querySelectorAll('.svc-board-subgroup');
      for(const [panel,mode] of [[audio,'DB: 음원'],[video,'DB: 영상']]){
        const select=panel.querySelector('.svc-praise-input-mode-control select');
-       if(select.selectedOptions[0].textContent!==mode || panel.querySelector('.svc-edit-title')?.value!==title
+       if(panel.querySelector('.svc-edit-title.is-invalid') || select.selectedOptions[0].textContent!==mode || panel.querySelector('.svc-edit-title')?.value!==title
          || !panel.querySelector('.svc-music-player--inline .svc-music-transport .svc-music-toggle')
          || !panel.querySelector('.svc-board-subgroup-audio-actions'))throw Error('shared media controls missing for '+mode);
      }
@@ -161,6 +161,10 @@ try:
      for panel in page.locator('#servicePresenterControls .svc-board-subgroup-control-item').all():
       title=panel.locator('.svc-edit-title')
       assert title.is_visible() and panel.locator('.svc-music-toggle').is_visible()
+      assert panel.locator('.svc-music-label').count()==0
+      assert panel.locator('.song-timing-seek input').is_visible()
+      assert panel.locator('.svc-volume-control input').is_visible()
+      assert panel.locator('.svc-board-subgroup-audio-actions').is_visible()
       assert panel.evaluate('e=>e.scrollWidth<=e.clientWidth+1')
       if width==1000:
        assert panel.evaluate('''e=>{

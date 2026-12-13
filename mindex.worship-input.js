@@ -1966,7 +1966,7 @@ function renderOfferingVideoInput(item, index, model, linked) {
 function renderOfferingVideoManager(item, index, memo, serviceId) {
   const asset = normalizeServiceAsset(memo.asset);
   return `<div class="svc-board-subgroup-audio has-audio svc-audio-manager svc-offering-video-manager" aria-label="봉헌 영상 관리">
-    ${renderPresenterInputVideoControls(asset, [serviceId, item.id], { inline: true })}
+    ${renderPresenterInputVideoControls(asset, [serviceId, item.id], { inline: true, title: offeringVideoIntro(item, memo)?.title })}
     <div class="svc-board-subgroup-audio-actions">${renderPresenterAssetUpload(item, index, memo, serviceId)}</div>
     ${renderPresenterServiceAssetUrlInput(asset, index, serviceId, "영상 공개 링크", "공개 링크", "영상 URL")}
   </div>`;

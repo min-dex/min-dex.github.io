@@ -66,6 +66,25 @@ try:
    assert host.evaluate("presenterMediaClockText(5,20)==='0:05 / 0:20 · 남은 0:15' && presenterMediaClockText(5,Infinity).endsWith('남은 –:––')")
    for value in (-1, float('inf'), 999999):
     assert host.evaluate("async value=>{try{await requestPresenterVideoCommand('remote-video','seek',value);return false}catch{return true}}",value)
+   # The offering control changes only the verified output element while paused.
+   host.evaluate('''()=>{
+     const box=document.createElement('div');
+     box.id='volume-fixture';
+     box.innerHTML=renderPresenterInputVideoControls({url:'probe-health.mp4',name:'등록 영상'},['remote-video','video-element'],{inline:true});
+     document.body.append(box);
+     syncPresenterVideoTransport();
+   }''')
+   volume=host.locator('#volume-fixture [data-input-video-volume]')
+   assert volume.is_disabled()
+   output.evaluate("document.querySelector('.is-active video').muted=false")
+   host.wait_for_function("state.presenter.videoHealth.muted===false")
+   host.evaluate("syncPresenterVideoTransport()")
+   volume.press('ArrowLeft')
+   output.wait_for_function("Math.abs(document.querySelector('.is-active video').volume-.95)<.001")
+   host.wait_for_function("!presenterVideoRequests.size && state.presenter.videoHealth.volume===.95")
+   assert output.evaluate("document.querySelector('.is-active video').paused")
+   output.evaluate("document.querySelector('.is-active video').muted=true")
+   host.evaluate("document.querySelector('#volume-fixture').remove()")
    # The input header controls the same live output; there is no second player.
    host.evaluate("()=>{const h=document.createElement('aside');h.id='input-video-fixture';h.style.cssText='position:fixed;top:10px;left:10px;width:540px;max-width:calc(100vw - 20px);z-index:9999;background:var(--ui-surface-panel);padding:10px;box-sizing:border-box';h.innerHTML='<div class=svc-board-subgroup-controls><div class=svc-board-subgroup-control-item>'+renderPresenterServiceAssetInput({id:'video-element',service_id:'remote-video',label:'영상'},0,{elementType:'video',asset:{url:'probe-health.mp4',name:'확인용 영상',kind:'video'}})+'</div></div>';document.body.append(h);syncPresenterVideoTransport()}")
    inline=host.locator('#input-video-fixture [data-input-video-controls]')

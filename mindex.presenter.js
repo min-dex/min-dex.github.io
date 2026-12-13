@@ -3599,7 +3599,7 @@ async function runPresenterManagedVideoAction(action) {
 
 function requestPresenterVideoCommand(serviceId, action, position = null) {
   const health = state.presenter.videoHealth;
-  if (state.selectedServiceId !== serviceId || presenterVideoRequests.size || !["play","pause","restart","seek"].includes(action) || !presenterRemoteVideoState(serviceId)?.ready)
+  if (state.selectedServiceId !== serviceId || presenterVideoRequests.size || !validPresenterVideoCommand(action, position) || !presenterRemoteVideoState(serviceId)?.ready)
     return Promise.reject(Error("영상의 최신 상태를 확인한 뒤 다시 눌러 주세요."));
   if (action === "seek" && !presenterVideoCanSeek(health, position)) return Promise.reject(Error("영상의 이동 가능한 구간을 확인해 주세요."));
   const outputSessionId = state.presenter.outputSessionId, requestId = crypto.randomUUID();
@@ -3628,7 +3628,7 @@ async function executePresenterVideoCommand(request, getPayload) {
   const health=presenterOutputVideoHealth(getPayload());
   const matches=health && ["serviceId","index","frameKey","messageId","revision","status"].every(key=>health[key]===request[key]);
   if (!matches || getPayload()?.safetyBlank || !Number.isFinite(request.expiresAt) || Date.now()>request.expiresAt
-    || !["play","pause","restart","seek"].includes(request.action) || (request.action === "seek" && !presenterVideoCanSeek(health, request.position)))
+    || !validPresenterVideoCommand(request.action, request.position) || (request.action === "seek" && !presenterVideoCanSeek(health, request.position)))
     return {ok:false,message:"영상 상태가 바뀌었습니다. 최신 상태에서 다시 눌러 주세요."};
   const video=document.querySelector("#presenterOutputRoot .presenter-output-layer.is-active video.presenter-video");
   try {
@@ -3637,7 +3637,8 @@ async function executePresenterVideoCommand(request, getPayload) {
       const timer=setTimeout(()=>{video.removeEventListener(event,done);reject(Error('영상 상태 변경을 확인하지 못했습니다.'));},900);
       video.addEventListener(event,done,{once:true});
     });
-    if(request.action==='seek') {
+    if (request.action === 'volume') video.volume = request.position;
+    else if(request.action==='seek') {
       if (Math.abs(video.currentTime - request.position) > 0.01) { const seeked = settle('seeked'); video.currentTime = request.position; await seeked; }
     } else if(request.action==='pause') {
       if(!video.paused){const paused=settle('pause');video.pause();await paused;}
@@ -3653,7 +3654,7 @@ async function executePresenterVideoCommand(request, getPayload) {
     const current=presenterOutputVideoHealth(getPayload());
     if (!video.isConnected || !current || current.messageId!==request.messageId || current.frameKey!==request.frameKey)
       throw Error("송출 화면이 바뀌었습니다. 현재 영상을 확인해 주세요.");
-    if(!['pause','seek'].includes(request.action)&&video.paused)throw Error("송출 PC에서 영상 재생을 허용해 주세요.");
+    if(['play','restart'].includes(request.action)&&video.paused)throw Error("송출 PC에서 영상 재생을 허용해 주세요.");
     return {ok:true,health:current};
   } catch(error) {return {ok:false,message:error?.name==='NotAllowedError'?"송출 PC에서 영상 재생을 허용해 주세요.":String(error.message||error)};}
 }
@@ -3673,7 +3674,7 @@ function presenterOutputVideoHealth(payload) {
   return { serviceId: payload.serviceId, index: payload.index,
     source: presenterMediaSourceIdentity(video.currentSrc || video.getAttribute("src")),
     frameKey: layer.dataset.presenterFrameKey || "", messageId:payload.messageId || "", revision:presenterVideoRevisions.get(video).value, status, positionSeconds: Number.isFinite(video.currentTime) ? video.currentTime : 0, durationSeconds: Number.isFinite(video.duration) && video.duration > 0 ? video.duration : null,
-    loop: Boolean(video.loop), seekable: Array.from({length: video.seekable.length}, (_, i) => [video.seekable.start(i), video.seekable.end(i)]) };
+    volume: video.volume, muted: video.muted, loop: Boolean(video.loop), seekable: Array.from({length: video.seekable.length}, (_, i) => [video.seekable.start(i), video.seekable.end(i)]) };
 }
 
 async function retryPresenterOutputVideo(request, payload) {
