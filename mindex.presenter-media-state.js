@@ -241,9 +241,19 @@ function presenterInputVideoState(row, video = presenterManagedVideoState()) {
   return video;
 }
 
-function renderPresenterInputVideoControls(asset, scope = []) {
+function renderPresenterInlineMediaPlayer(binding, label, buttons, seek = "") {
+  return `<span class="svc-music-player svc-music-player--inline" ${binding}>
+    <span class="svc-music-label">${escapeHtml(label)}</span><span class="svc-music-transport">${buttons}</span>${seek}</span>`;
+}
+
+function renderPresenterInputVideoControls(asset, scope = [], {inline = false} = {}) {
   if (!asset?.url) return "";
-  return `<div class="svc-input-media-controls" data-input-video-controls data-service-id="${escapeAttr(scope[0] || "")}" data-element-id="${escapeAttr(String(scope[1] || ""))}" data-source="${escapeAttr(asset.url)}" aria-label="${escapeAttr(`${asset.name || "영상"} 송출 제어`)}"><button type="button" class="icon-btn" onclick="void runPresenterInputVideoAction(this)" aria-label="영상 재생" disabled><i data-lucide="play"></i></button>${renderPresenterVideoTransport({durationSeconds:null}, false, "송출 대기")}</div>`;
+  const label = asset.name || "연결된 영상";
+  const binding = `data-input-video-controls data-service-id="${escapeAttr(scope[0] || "")}" data-element-id="${escapeAttr(String(scope[1] || ""))}" data-source="${escapeAttr(asset.url)}" aria-label="${escapeAttr(`${label} 송출 제어`)}"`;
+  const button = `<button type="button" class="icon-btn${inline ? " svc-music-toggle" : ""}" onclick="void runPresenterInputVideoAction(this)" aria-label="영상 재생" disabled><i data-lucide="play"></i></button>`;
+  const seek = renderPresenterVideoTransport({durationSeconds:null}, false, "송출 대기");
+  return inline ? renderPresenterInlineMediaPlayer(binding, label, button, seek)
+    : `<div class="svc-input-media-controls" ${binding}>${button}${seek}</div>`;
 }
 
 async function runPresenterInputVideoAction(button) {

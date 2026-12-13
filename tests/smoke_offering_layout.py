@@ -70,9 +70,9 @@ try:
        if(types[0].value==='offering_video' && (editor.querySelectorAll('input[name=query]').length!==1 || editor.querySelector('[data-service-item-field="offering_video_title"],[data-service-item-field="asset_name"]')))throw Error('video editor must have only one title and search field');
        if(types[0].value==='offering_video'){
          const search=editor.querySelector('[data-offering-video-search]');
-         const media=editor.querySelector('.svc-reference-media-input');
-         if(!media || box(media).y<box(search).y+box(search).h)throw Error('video controls must start below the song field');
-         if(innerWidth!==320 && (search.elements.query.value!=='문들아 머리 들어라' || !media.querySelector('[data-service-item-field="asset_url"][type=hidden]')))throw Error('connected title or video source was lost');
+         const media=editor.querySelector('.svc-offering-video-manager');
+         if(!media || box(media).y<box(search.elements.query).y+box(search.elements.query).h-1)throw Error('video controls must start below the song field');
+         if(innerWidth!==320 && (search.elements.query.value!=='문들아 머리 들어라' || (!media.querySelector('[data-service-item-field="asset_url"][type=hidden]') || !media.querySelector('[data-input-video-controls].svc-music-player--inline'))))throw Error('connected title or video source was lost');
 
        }
 
@@ -100,6 +100,47 @@ try:
      assert choice.evaluate("e=>document.activeElement===e")
     assert bounds[0]==bounds[1]==bounds[2], (width,bounds)
     print('PASS shared actions, preserved choices and responsive input layout',width,flush=True)
+   page.set_viewport_size({'width':1100,'height':900})
+   page.evaluate('''()=>{
+     const capture=document.querySelector('#capture'), service=state.services[0];
+     const title='문들아 머리 들어라';
+     state.songs=[...state.songs,{id:'qa-timed-song',title,_singleSongRecord:true,_relationalVersionsLoaded:true,
+       versions:[{id:'qa-timed-version',name:'기본',_worshipVersionPersisted:true,forms:[]}]}];
+     const compare=(video)=>{
+       const item=normalizeServiceItem({id:video?'qa-video':'qa-audio',service_id:service.id,label:'봉헌찬송',
+         raw_title:title,song_id:video?null:'qa-timed-song',_worshipSectionKey:'offering',_worshipSlotKey:video?'offering.media':'offering.praise',
+         _worshipElementTemplateModified:true,memo:serializeServiceItemMemo(video
+           ? {elementType:'video',inputMode:'asset',asset:{kind:'video',name:title+'.mp4',url:'/fixture-offering.mp4'},introSlide:{title}}
+           : {elementType:'praise',inputMode:'children_audio',outputMode:'lyrics'})});
+       const context={item,index:0,service};
+       presenterBoardSubgroupInputContexts=()=>[context];
+       presenterBoardSubgroupItemContext=()=>context;
+       presenterBoardSubgroupDisplay=()=>({label:item.label,title});
+       const slides=video?[]:[{slide:{id:'qa-timing',type:'lyrics',songTimingKey:'qa-timing',songTimingEligible:true,
+         songTimingElementId:item.id,songTimingAudio:{url:'/fixture-offering.wav',name:title+'.wav'}},slideIndex:0}];
+       return renderPresenterBoardSubgroup({slides,name:item.label},-1,service.id,{showHead:true});
+     };
+     capture.innerHTML=compare(false)+compare(true);
+     // Keep the comparison focused on the input panels.
+     capture.querySelectorAll('.svc-board-grid').forEach(grid=>grid.hidden=true);
+     if(window.lucide)lucide.createIcons();
+     const [audio,video]=capture.querySelectorAll('.svc-board-subgroup');
+     for(const [panel,mode] of [[audio,'DB: 음원'],[video,'DB: 영상']]){
+       const select=panel.querySelector('.svc-praise-input-mode-control select');
+       if(select.selectedOptions[0].textContent!==mode || panel.querySelector('.svc-edit-title')?.value!==title
+         || !panel.querySelector('.svc-music-player--inline .svc-music-transport .svc-music-toggle')
+         || !panel.querySelector('.svc-board-subgroup-audio-actions'))throw Error('shared media controls missing for '+mode);
+     }
+     const bounds=(panel,selector)=>panel.querySelector(selector).getBoundingClientRect();
+     for(const selector of ['.svc-praise-input-mode-control','.svc-edit-title']){
+       const a=bounds(audio,selector), v=bounds(video,selector);
+       if(Math.abs(a.left-v.left)>1 || Math.abs(a.height-v.height)>1
+         || (selector.includes('mode-control') && Math.abs(a.width-v.width)>1))
+         throw Error('unequal song input '+selector);
+     }
+   }''')
+   page.locator('#capture').screenshot(path=str(out/f'{engine}-audio-video.png'))
+   print('PASS shared DB audio and offering video editor',engine,flush=True)
    for theme in ['light','dark']:
     for width in [320,1100]:
      page.set_viewport_size({'width':width,'height':900})

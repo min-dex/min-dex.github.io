@@ -40,7 +40,7 @@
 .svc-input-media-controls :is([data-song-timing-clock],[data-presenter-video-clock]) { flex:0 1 auto; margin-left:auto; font-size:var(--ui-meta-size); font-variant-numeric:tabular-nums; color:var(--ink-3); white-space:nowrap; }
 .svc-board-subgroup-audio.has-audio > .svc-input-media-controls { order:2; }
 /* DB audio: keep the shortcut with the filename and timing action above the transport. */
-.svc-board-subgroup-controls .svc-children-audio.has-audio {
+.svc-board-subgroup-controls :is(.svc-children-audio,.svc-offering-video-manager).has-audio {
   gap: 2px 8px;
   padding-block: 2px;
 }
@@ -248,16 +248,10 @@ summary.svc-editor-action::-webkit-details-marker { display: none; }
 @container (width < 630px) {
   html[data-thumb-level="2"] .svc-board-grid .svc-slide-thumb-wrap { max-width: 400px; }
 }
-.svc-offering-video-input { align-items: start; }
-.svc-offering-video-search { display: grid; flex: 1 1 12rem; gap: 5px; min-width: 0; }
-.svc-offering-video-search input { width: 100%; }
-.svc-offering-video-search p { margin: 0; color: var(--ink-3); }
-.svc-offering-video-search > .svc-song-picker[role="listbox"] { position: static; width: auto; box-shadow: none; }
-.svc-offering-video-search > .svc-song-picker[hidden] { display: none; }
-.svc-offering-video-search > .btn { justify-self: start; }
-.service-offering-editor:has(.svc-offering-video-search) > .svc-reference-media-input {
-  flex-basis: 100%;
-}
+.svc-offering-video-search > p { margin: 0; flex-basis: 100%; color: var(--ink-3); }
+.svc-offering-video-search > .svc-song-picker[role="listbox"] { position: static; width: 100%; box-shadow: none; }
+.svc-offering-video-manager > .svc-presenter-input-field { flex: 1 1 100%; }
+.svc-music-player--inline[data-input-video-controls] .song-timing-seek-label { display: none; }
 
 .offline-worship-dialog { max-width:min(90vw,34rem); border:1px solid var(--line); border-radius:10px; background:var(--panel); color:var(--ink); padding:20px; }
 .offline-worship-dialog h2 { margin:0 0 12px; }

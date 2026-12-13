@@ -1951,18 +1951,25 @@ function renderOfferingVideoInput(item, index, model, linked) {
   const serviceId = escapeAttr(model.service?.id || item.service_id), itemId = escapeAttr(item.id);
   const title = linked ? offeringVideoIntro(item, model.parsed)?.title || "" : "";
   const hasVideo = linked && Boolean(normalizeServiceAsset(model.parsed.asset || item.asset).url);
-  return `<div class="svc-presenter-input-field svc-presenter-input-field--song" role="group" aria-label="찬양 입력">
-    <span>찬양</span><div class="svc-edit-title-wrap svc-offering-video-input">
-    ${renderServicePraiseInputModeControl(item, index, model, "offering_video")}
-    <form class="svc-offering-video-search" data-offering-video-search data-service-id="${serviceId}" data-item-id="${itemId}"
+  return `<form class="svc-edit-title-wrap svc-edit-title-wrap--song svc-offering-video-search" data-offering-video-search data-service-id="${serviceId}" data-item-id="${itemId}"
       data-current-title="${escapeAttr(title)}" data-can-rename="${linked}">
-      <input class="svc-presenter-input-control" type="search" name="query" value="${escapeAttr(title)}" aria-label="곡명" placeholder="곡명 검색" />
+      ${renderServicePraiseInputModeControl(item, index, model, "offering_video")}
+      <input class="svc-edit-title" type="search" name="query" value="${escapeAttr(title)}" aria-label="곡명" placeholder="영상 DB에서 검색" autocomplete="off" spellcheck="false" />
       ${linked ? `<button class="btn subtle" type="button" data-offering-video-rename hidden>${hasVideo ? "현재 영상 제목으로 사용" : "곡명 적용"}</button>` : ""}
       <p role="status" hidden></p>
       <div class="svc-song-picker" role="listbox" aria-label="봉헌 영상 검색 결과" hidden></div>
       ${linked ? "" : `<button class="btn subtle" type="button" data-service-offering-toggle="video"
         data-service-id="${serviceId}" data-service-item-id="${itemId}">직접 영상 연결</button>`}
-    </form></div></div>`;
+    </form>`;
+}
+
+function renderOfferingVideoManager(item, index, memo, serviceId) {
+  const asset = normalizeServiceAsset(memo.asset);
+  return `<div class="svc-board-subgroup-audio has-audio svc-audio-manager svc-offering-video-manager" aria-label="봉헌 영상 관리">
+    ${renderPresenterInputVideoControls(asset, [serviceId, item.id], { inline: true })}
+    <div class="svc-board-subgroup-audio-actions">${renderPresenterAssetUpload(item, index, memo, serviceId)}</div>
+    ${renderPresenterServiceAssetUrlInput(asset, index, serviceId, "영상 공개 링크", "공개 링크", "영상 URL")}
+  </div>`;
 }
 
 const offeringVideoDrafts = new WeakMap();

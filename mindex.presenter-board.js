@@ -1014,7 +1014,7 @@ function renderPresenterBoardItemActions(serviceId, context, structureActions = 
   const audioControls = serviceItemSupportsHeaderAudio(context.item)
     ? renderPresenterBoardItemAudioControls(serviceId, context) : "";
   const inputContext = presenterServiceInputItem(context.item, context.service);
-  const fileControls = inputContext?.mode === "asset"
+  const fileControls = inputContext?.mode === "asset" && !isOfferingVideoItem(context.item, inputContext.memo)
     ? renderPresenterAssetUpload(context.item, context.index, inputContext.memo, serviceId) : "";
   return `
     <div class="svc-board-subgroup-flow" data-service-item-actions data-service-id="${escapeAttr(serviceId)}" data-service-item-index="${escapeAttr(String(context.index))}">

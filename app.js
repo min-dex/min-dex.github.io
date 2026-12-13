@@ -29132,8 +29132,8 @@ function presenterServiceInputControls(item, index, service, options = {}) {
   const choices = options.inlineChoices === false ? "" : renderPresenterServiceChoices(item, service, mode);
   const offeringVideo = isOfferingVideoItem(item, memo);
   if (offeringVideo || offeringVideoDrafts.get(service)?.has(item.id)) {
-    return `${choices}${renderOfferingVideoInput(item, index, model, offeringVideo)}
-      ${offeringVideo ? renderPresenterServiceAssetInput(item, index, memo, options) : ""}`;
+    return choices + renderPresenterServicePraiseInput(item, index, model, options)
+      + (offeringVideo ? renderOfferingVideoManager(item, index, memo, service.id) : "");
   }
   if (mode === "benediction") return choices + (serviceBenedictionUsesLordsPrayer(item) ? "" : renderPresenterServiceTextInputs(item, index, model, memo));
   if (isMonthlyCorporatePrayerGroupItem(item, memo)) {
@@ -29854,25 +29854,21 @@ function renderServiceMusicPlayer(options = {}) {
   const pending = active && music.pending;
   const playing = active && !pending && music.playing;
   const key = pending ? "loading" : playing ? "playing" : "idle";
-  return `
-    <span class="svc-music-player${inline ? " svc-music-player--inline" : ""}" ${binding}>
-      ${inline ? `<span class="svc-music-label">${escapeHtml(options.label)}</span>` : `
-      <input class="svc-music-file" type="file" accept="audio/*" data-service-music-file hidden />
-      <button class="svc-music-name" type="button" data-service-music-action="choose" aria-label="BGM 선택" title="${escapeAttr(fileLabel ? `BGM 선택 · ${fileLabel}` : "BGM 선택")}">
-        <i data-lucide="${context.source ? "volume-2" : "music"}"></i>
-        <span>BGM</span>
-      </button>
-      `}
-      <span class="svc-music-transport">
+  const buttons = `
       ${hasSource ? `
         <button class="icon-btn svc-music-toggle" type="button" ${toggle} ${attached && !active && (music.playing || music.pending) ? "disabled" : ""} data-playback-state="${key}" aria-busy="${Boolean(pending)}" aria-pressed="${Boolean(playing)}" aria-label="${pending ? "음악 준비 중, 누르면 취소" : playing ? "일시정지" : "재생"}">
           <i data-lucide="${pending ? "loader-circle" : playing ? "pause" : "play"}"></i>${inline ? pending ? "준비 중" : playing ? "일시정지" : "재생" : ""}
         </button>
         ${inline ? `<button type="button" class="icon-btn" ${stop} aria-label="음원 정지" ${active && (music.pending || music.playing || music.audio?.currentTime) ? "" : "disabled"}><i data-lucide="square"></i><span>정지</span></button>` : ""}
         ${options.repeatAllowed !== false && music.repeatAllowed !== false ? `<button class="icon-btn svc-music-repeat" type="button" data-service-music-action="repeat" aria-label="음악 반복 재생" aria-pressed="${Boolean(music.repeat ?? context.playback?.loop)}"><i data-lucide="repeat"></i></button>` : ""}
-        ${renderServiceMusicVolumeControl()}` : ""}
-      </span>
-      ${inline ? globalThis.MindexSongTiming?.transport({ source: options.source, serviceId: options.serviceId, elementId: options.elementId, remaining: attached }) || "" : ""}
+        ${renderServiceMusicVolumeControl()}` : ""}`;
+  if (inline) return renderPresenterInlineMediaPlayer(binding, options.label, buttons,
+    globalThis.MindexSongTiming?.transport({ source: options.source, serviceId: options.serviceId, elementId: options.elementId, remaining: attached }));
+  return `<span class="svc-music-player" ${binding}>
+      <input class="svc-music-file" type="file" accept="audio/*" data-service-music-file hidden />
+      <button class="svc-music-name" type="button" data-service-music-action="choose" aria-label="BGM 선택" title="${escapeAttr(fileLabel ? `BGM 선택 · ${fileLabel}` : "BGM 선택")}">
+        <i data-lucide="${context.source ? "volume-2" : "music"}"></i><span>BGM</span></button>
+      <span class="svc-music-transport">${buttons}</span>
     </span>`;
 }
 
