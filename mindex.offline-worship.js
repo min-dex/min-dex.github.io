@@ -35,15 +35,26 @@
       if (!await MindexPresenterRefresh.refresh(id)) return;
       await MindexPresenterFreshness.verify(id, null, false, false);
       await document.fonts.ready;
-      if (client !== state.client || state.selectedServiceId !== id || hasDirtyChanges() || state.saving || serviceHasPendingTextEdits(id)) {
-        throw Error("예배나 편집 상태가 바뀌었어요. 다시 내려받아 주세요.");
+      const checkState = () => {
+        if (client !== state.client || state.selectedServiceId !== id || hasDirtyChanges() || state.saving ||
+            serviceHasPendingTextEdits(id) || isPresenterOutputWindowOpen() || state.presenter.outputPendingAt) {
+          throw Error("예배나 편집 상태가 바뀌었어요. 다시 내려받아 주세요.");
+        }
+      };
+      checkState();
+      let payload = presenterStatePayload(id);
+      const pending = payload.slides.filter(slide => slide.asset?.keynoteHtml && !slide.keynote);
+      if (pending.length) {
+        await Promise.all(pending.map(({asset}) => loadPresenterKeynoteHtmlManifest(asset.keynoteHtml, asset.original)));
+        checkState();
+        refreshPresenterKeynoteHtmlCards(id);
+        payload = presenterStatePayload(id);
       }
-      const payload = presenterStatePayload(id);
       if (payload.slides.length < 2 || payload.slides.some(slide => slide.missingContent || slide.loadingContent || slide.scripturePending || slide.citationPending)) {
         throw Error("입력하거나 변환할 자료가 남아 있어요. 예배를 확인해 주세요.");
       }
-      if (payload.slides.some(slide => slide.pptx?.url || slide.keynote || slide.asset?.keynoteHtml)) {
-        throw Error("원본 애니메이션 자료는 오프라인으로 준비할 수 없어요. 이미지나 영상으로 준비해 주세요.");
+      if (payload.slides.some(slide => slide.pptx?.url)) {
+        throw Error("PowerPoint 원본 애니메이션은 오프라인으로 준비할 수 없어요. 이미지나 영상으로 준비해 주세요.");
       }
       const saved = await desktop.prepareOfflineWorship({id, title:serviceNavigationName(service), date:service.date, payload});
       if (!saved) throw Error("예배를 내려받지 못했어요.");

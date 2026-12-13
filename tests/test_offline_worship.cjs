@@ -48,3 +48,76 @@ test("reopen one prepared worship offline and preserve it if a refresh fails", a
     await fs.rm(root,{recursive:true,force:true});
   }
 });
+
+test("Keynote exports use one verified bundle and preserve the previous deck on failure", async t => {
+  const engine = await import("../mindex.keynote-html-engine.mjs");
+  const {createHash,randomUUID} = require("node:crypto");
+  const digest = bytes => createHash("sha256").update(bytes).digest("hex");
+  const root = await fs.mkdtemp(path.join(os.tmpdir(),"mindex-keynote-offline-"));
+  t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  const id=randomUUID(), sourceSha256="a".repeat(64);
+  const base="https://tdulobbnppmpiqqxbvqy.supabase.co/storage/v1/object/public/mindex-worship-media/services/"+id+"/keynote/"+randomUUID()+"/";
+  const runtime="assets/player/main.js";
+  // Never distribute Apple's runtime in test fixtures. A compatible local installation enables a full round trip.
+  const player=await fs.readFile("/Applications/Keynote Creator Studio.app/Contents/Resources/kpfplayer/"+runtime).catch(()=>null);
+  const compatible=player && digest(player)===engine.KEYNOTE_HTML_RUNTIME_SHA256;
+  const bytes=new Map([[runtime,compatible?player:Buffer.from("invalid")],["assets/header.json",Buffer.from("{}")],
+    ["assets/a.jpeg",Buffer.from("preview A")],["assets/b.jpeg",Buffer.from("preview B")],["assets/video.mp4",Buffer.from("0123456789")]]);
+  const files=Object.fromEntries([...bytes].map(([name,b])=>[name,{size:b.length,sha256:digest(b)}]));
+  files[runtime].sha256=engine.KEYNOTE_HTML_RUNTIME_SHA256;
+  const slides=["assets/a.jpeg","assets/b.jpeg"].map((thumbnail,i)=>({thumbnail,sceneStart:i*2,scenes:2}));
+  const format="apple-keynote-html-v1";
+  const manifest=Buffer.from(JSON.stringify({format,sourceSha256,pages:2,scenes:4,slides,files,runtimeSha256:files[runtime].sha256}));
+  bytes.set("manifest.json",manifest);
+  const descriptor={format,sourceSha256,pages:2,url:base+"manifest.json",sha256:digest(manifest)};
+  const fixture={id,date:"2026-12-13",title:"Keynote",payload:{serviceId:id,slides:slides.map(({thumbnail},page)=>({
+    type:"image",keynote:{page},imageSrc:base+thumbnail,asset:{kind:"imported_deck",url:base+thumbnail,keynoteHtml:descriptor,
+      original:{format:"key",url:base+"source.key",sha256:sourceSha256,name:"test.key",size:10}}
+  }))}};
+  const requests=[];
+  const store=createOfflineWorship(root,root,{fetchAsset:async url=>{
+    assert.ok(url.startsWith(base));
+    const name=url.slice(base.length); requests.push(name);
+    assert.ok(bytes.has(name),name);
+    return new Response(bytes.get(name));
+  }});
+  await store.prepare({...fixture,payload:{serviceId:id,slides:[{type:"image",imageSrc:"./local.png"}]}});
+  const previous=await store.open(id);
+  const broken=structuredClone(fixture);
+  broken.payload.slides[0].asset.keynoteHtml.sha256="0".repeat(64);
+  await assert.rejects(store.prepare(broken),/Keynote/);
+  assert.deepEqual(await store.open(id),previous);
+  requests.length=0;
+  if (!compatible) {
+    await assert.rejects(store.prepare(fixture),/Keynote/);
+    assert.deepEqual(await store.open(id),previous);
+    t.diagnostic("Invalid player rejected. No matching local Keynote runtime for native playback check.");
+    return;
+  }
+  await store.prepare(fixture);
+  assert.equal(requests.length,bytes.size);
+  assert.equal(new Set(requests).size,requests.length);
+  const reopened=createOfflineWorship(root,root,{fetchAsset:async()=>{throw Error("offline");}});
+  const deck=await reopened.open(id);
+  assert.deepEqual(deck.payload.slides.map(s=>s.keynote.page),[0,1]);
+  const first=deck.payload.slides[0],url=first.asset.keynoteHtml.url;
+  assert.equal(new URL(url).hostname,"127.0.0.1");
+  assert.ok(!JSON.stringify(deck.payload).includes(base));
+  assert.equal(await (await fetch(deck.payload.slides[1].imageSrc)).text(),"preview B");
+  const restored=await (await fetch(url)).json();
+  engine.assertKnownKeynoteHtmlRuntime(engine.validateKeynoteHtmlManifest(restored,first.asset.keynoteHtml));
+  const script=await (await fetch(new URL(runtime,url))).arrayBuffer();
+  assert.equal(digest(Buffer.from(script)),engine.KEYNOTE_HTML_RUNTIME_SHA256);
+  assert.match(engine.patchKeynoteHtmlPlayer(new TextDecoder().decode(script)),/__mindexKeynoteController/);
+  const range=await fetch(new URL("assets/video.mp4",url),{headers:{Range:"bytes=2-5"}});
+  assert.equal(range.status,206);assert.equal(await range.text(),"2345");
+  assert.equal((await fetch(new URL("source.key",url))).status,404);
+  assert.equal((await fetch(new URL("assets/a.jpeg",url),{method:"POST"})).status,404);
+  bytes.set("assets/a.jpeg",Buffer.from("corrupted"));
+  await assert.rejects(store.prepare(fixture),/Keynote/);
+  assert.equal((await reopened.open(id)).generation,deck.generation);
+  assert.equal(fixture.payload.slides[0].asset.keynoteHtml.url,base+"manifest.json");
+  const cached=Object.values(deck.keynotes)[0].find(e=>e.name==="assets/a.jpeg");
+  await fs.truncate(path.join(root,id,deck.generation,cached.file),1);
+  assert.equal(await reopened.open(id),null);
+});
