@@ -29784,7 +29784,7 @@ function presenterSlideIsLiveScriptureElement(slide = null) {
 }
 
 function presenterControlsClassName(active, chromakey) {
-  return `svc-presenter-strip${active ? " is-active" : ""}${active && presenterControllerIsLive() ? " is-media-live" : ""}${chromakey ? "" : " is-clean-output"}`;
+  return `svc-presenter-strip${active ? " is-active" : ""}${chromakey ? "" : " is-clean-output"}`;
 }
 
 function presenterControllerIsLive(serviceId = state.selectedServiceId) {

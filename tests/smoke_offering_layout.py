@@ -105,7 +105,8 @@ try:
      const capture=document.querySelector('#capture'), service=state.services[0];
      const title='문들아 머리 들어라';
      state.songs=[...state.songs,{id:'qa-timed-song',title,_singleSongRecord:true,_relationalVersionsLoaded:true,
-       versions:[{id:'qa-timed-version',name:'기본',_worshipVersionPersisted:true,forms:[]}]}];
+       versions:[{id:'qa-timed-version',name:'기본',_worshipVersionPersisted:true,forms:[],
+         audio_set:{audioUrl:'/fixture-offering.wav',duration:40,audioFingerprint:'fixture'}}]}];
      const compare=(video)=>{
        const item=normalizeServiceItem({id:video?'qa-video':'qa-audio',service_id:service.id,label:'봉헌찬송',
          raw_title:title,song_id:video?null:'qa-timed-song',_worshipSectionKey:'offering',_worshipSlotKey:video?'offering.media':'offering.praise',
@@ -159,24 +160,24 @@ try:
      }''',live)
      for panel in page.locator('#servicePresenterControls .svc-board-subgroup-control-item').all():
       title=panel.locator('.svc-edit-title')
-      toggle=panel.locator('.svc-media-editor-toggle')
-      assert title.is_visible()!=live and toggle.is_visible()==live
-      assert panel.locator('.svc-music-toggle').is_visible()
+      assert title.is_visible() and panel.locator('.svc-music-toggle').is_visible()
       assert panel.evaluate('e=>e.scrollWidth<=e.clientWidth+1')
       if width==1000:
-       assert panel.evaluate('e=>e.offsetHeight<=40')
-      if live:
+       assert panel.evaluate('''e=>{
+         const title=e.querySelector('.svc-edit-title').getBoundingClientRect();
+         const player=e.querySelector('.svc-music-player--inline');
+         const actions=e.querySelector('.svc-board-subgroup-audio-actions').getBoundingClientRect();
+         const bar=player.getBoundingClientRect();
+         return bar.top>=title.bottom && actions.top<bar.bottom && actions.bottom>bar.top
+           && getComputedStyle(player).borderTopWidth==='0px' && e.offsetHeight<=80;
+       }''')
+      if not live:
+       title.fill('편집 중')
+      else:
        for status in ('modified','saving','error','saved'):
         panel.evaluate('(e,s)=>setServiceInputFeedback(e,s)',status)
-        assert panel.locator('..').locator('..').locator('[data-service-item-commit]').is_visible()==(status!='saved')
-       toggle.click()
-       assert title.is_visible()
-       title.fill('편집 중')
-       toggle.click()
-       assert not title.is_visible()
-       toggle.click()
-       assert title.input_value()=='편집 중'
-       toggle.click()
+        assert panel.locator('..').locator('..').locator('[data-service-item-commit]').is_visible()
+        assert title.input_value()=='편집 중'
    page.evaluate('''()=>{
      state.presenter.outputWindow=null;
      state.presenter.serviceId='';
