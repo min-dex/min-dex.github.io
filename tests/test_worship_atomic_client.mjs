@@ -264,3 +264,38 @@ console.log('PASS native empty-service create/save/delete and immutable protocol
   assert.equal(c.baseline('service').revision,'2');assert.equal(c.pending('service'),null);
   console.log('PASS proven SQL timeout preserves draft/baseline and permits explicit retry');
 }
+{
+  const timeout={error:{code:'57014',message:'canceling statement due to statement timeout'}};
+  for (const mode of ['recover','persistent','cancel','conflict','replaced','lost']) {
+    const memory=new Map(), seen=[];
+    let writes=0;
+    const c=createWorshipAtomicClient({
+      journal:{getItem:k=>memory.get(k)||null,setItem:(k,v)=>{writes++;memory.set(k,v)},removeItem:k=>memory.delete(k)},
+      makeId:()=> 'timeout-save',
+      rpc:async(name,{req})=>{
+        if(name==='get_worship_service_v1')return {data:structuredClone(baseline)};
+        assert.equal(name,'save_worship_service_v1');
+        seen.push(structuredClone(req));
+        if(mode==='cancel')return {error:{code:'57014',message:'canceling statement due to user request'}};
+        if(mode==='conflict')return {error:{code:'P0001',message:'REVISION_CONFLICT'}};
+        if(mode==='replaced'){
+          const key=[...memory.keys()][0],entry=JSON.parse(memory.get(key));
+          entry.request.requestId='other';memory.set(key,JSON.stringify(entry));
+        }
+        if(seen.length===1 || mode==='persistent'){req.requestId='mutated';return timeout;}
+        if(mode==='lost')throw Error('network');
+        return {data:{aggregate:{...baseline,revision:'2'},committedRevision:'2',replayed:false}};
+      }
+    });
+    await c.read('service');
+    const draft=structuredClone(input);
+    if(mode==='recover')assert.equal((await c.commit(draft)).revision,'2');
+    else await assert.rejects(c.commit(draft),e=>e.message===({persistent:timeout.error.message,cancel:'canceling statement due to user request',conflict:'REVISION_CONFLICT',replaced:'REQUEST_ID_MISMATCH',lost:'network'})[mode]);
+    assert.equal(seen.length,['cancel','conflict','replaced'].includes(mode)?1:2);
+    if(seen.length===2)assert.deepEqual(seen[1],seen[0]);
+    assert.equal(writes,1);assert.deepEqual(draft,input);
+    assert.equal(c.pending('service')?.request.requestId,({lost:'timeout-save',replaced:'other'})[mode]);
+    assert.equal(c.baseline('service').revision,mode==='recover'?'2':'1');
+  }
+  console.log('PASS bounded statement timeout retry, exact payload, cancellation, CAS, journal replacement and lost response');
+}

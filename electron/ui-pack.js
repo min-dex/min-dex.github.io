@@ -1,4 +1,4 @@
-// Internal Windows only. The same GitHub Releases API trust boundary as the installer.
+// Internal Windows x64 and Apple Silicon. The same GitHub Releases API trust boundary as the installer.
 // No executable supplied by the renderer, Pages, temp directories or arbitrary URLs.
 const fs=require('node:fs');
 const path=require('node:path');
@@ -129,3 +129,6 @@ function createUiPack(root,base,vault,fetchImpl=fetch){
  return {build,contents:active?.contents,lookup,stage,confirm};
 }
 module.exports={createUiPack};
+
+module.exports.supportsUiPack = (platform, arch) =>
+  (platform === 'win32' && arch === 'x64') || (platform === 'darwin' && arch === 'arm64');

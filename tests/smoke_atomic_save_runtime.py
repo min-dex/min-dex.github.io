@@ -53,11 +53,15 @@ def main():
                       let db={revision:'1',service:{id:sid,service_type_id:'fixture',service_date:service.date,title:'Fixture',worship_leader:'서버에서 지정한 인도자',source_ref:{mindexServiceDocument:initial.document}},
                         ...structuredClone(rows),slides:[]};
                       service._worshipSourceRef=structuredClone(db.service.source_ref);
-                      const writes=[];let failure=false,duringSave=null;
+                      const writes=[];let failure=false,duringSave=null,timeoutOnce=false,timedOut=null;
                       state.client={from(){throw Error('Legacy table write attempted')},rpc:async(name,{sid:readId,req})=>{
                         if(name==='get_worship_service_v1')return {data:structuredClone(db)};
                         check(name==='save_worship_service_v1','wrong RPC');
                         if(failure)return {error:{code:'P0001',message:'INJECTED_FAILURE'}};
+                        if(timeoutOnce){
+                          timeoutOnce=false;timedOut=structuredClone(req);
+                          return {error:{code:'57014',message:'canceling statement due to statement timeout'}};
+                        }
                         check(req.expectedRevision===db.revision,'stale token');writes.push(structuredClone(req));
                         for(const [key,patches] of [['sections',req.sectionPatches],['elements',req.elementPatches]]) {
                           for(const change of patches){const row=db[key].find(x=>x.id===change.id);Object.assign(row,change.patch);
@@ -100,7 +104,13 @@ def main():
                       check(pendingDraft.raw_title==='Typed during recovery','recovery delay lost a newer draft');
                       pendingDraft.raw_title='Sibling UNSAVED';
                       duringSave=()=>{state.serviceItems[sid].find(x=>x.id===second.id).raw_title='Newer local edit'};
+                      timeoutOnce=true;
                       const full=await saveWorshipServiceInstance(service);
+                      check(timedOut && writes.length===2 && JSON.stringify(writes[1])===JSON.stringify(timedOut),'timeout changed the save or committed twice');
+                      for(const phase of ['recovery','prepare','rpc','retry','cleanup']){
+                        const samples=performance.getEntriesByName('mindex.save.'+phase,'measure');
+                        check(samples.length===1 && samples[0].duration>=0,'missing or unbounded timing '+phase);
+                      }
                       check(db.service.worship_leader==='서버에서 지정한 인도자','save cleared the server-managed worship leader');
                       check(!full.unchanged,'newer draft marked clean');
                       check(JSON.stringify(writes[1].document).includes('Sibling UNSAVED'),'full save omitted captured draft');

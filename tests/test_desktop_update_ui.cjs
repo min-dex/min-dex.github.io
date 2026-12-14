@@ -111,8 +111,8 @@ test('download percentage stays on the toolbar button until the download ends',a
  assert.equal(label.textContent,'');assert.equal(label.hidden,true);assert(!flags.has('is-downloading'));
  assert.equal(attrs['aria-label'],'업데이트 확인');
 });
-test('Windows UI-only update stages once, without opening installer',async()=>{
- const f=fixture({status:'available',version:'1.3.1',manualInstall:true,partial:true},'win32');
+for (const platform of ['win32','darwin']) test(platform+' UI-only update stages once, without opening installer',async()=>{
+ const f=fixture({status:'available',version:'1.3.1',manualInstall:true,partial:true},platform);
  f.bridge.downloadUpdate=async()=>{f.set({status:'staged',partial:true});return {ok:true,staged:true};};
  await tick();await tick();
  assert.equal(f.counts().installs,0);assert.equal(f.counts().confirms,1);

@@ -19,6 +19,17 @@ const keynoteBridge = require('./keynote-bridge').createKeynoteBridge({isControl
 let mainWindow = null;
 let presenterWindow = null;
 let updateController = null;
+function updateIdle() {
+  return !(presenterWindow && !presenterWindow.isDestroyed()) && !require('./youtube-window').isActive();
+}
+function whenUpdateIdle(work) {
+  const run = () => {
+    if (!updatesEnabled()) return;
+    if (updateIdle()) work();
+    else setTimeout(run, 15000).unref?.();
+  };
+  run();
+}
 let uiPack, installerCleanupStarted = false;
 ipcMain.handle('mindex:ui-content', event => {
   if (!uiPack?.contents || ![mainWindow,presenterWindow].some(w=>w && !w.isDestroyed() &&
@@ -30,8 +41,8 @@ ipcMain.on('mindex:ui-ready', event => {
   if (isControllerRequest(event) && event.senderFrame.url.split(/[?#]/)[0]===pathToFileURL(indexPath()).href) {
     if (!installerCleanupStarted && app.isPackaged && !testIsolation && updatesEnabled()) {
       installerCleanupStarted = true;
-      void require('./internal-installer').pruneInstallers(app.getPath('temp'), app.getVersion(),
-        process.platform, process.arch).catch(() => {});
+      whenUpdateIdle(() => require('./internal-installer').pruneInstallers(app.getPath('temp'), app.getVersion(),
+        process.platform, process.arch, updateIdle).catch(() => {}));
     }
     try { uiPack?.confirm(); } catch { console.warn('UI commit deferred'); }
   }
@@ -237,7 +248,7 @@ function configureAutoUpdater() {
     const build = require('../mindex-build.json');
     if (build.channel === 'internal') {
       const { createInstallerDownloader, reusableInstaller, verifyInstaller, markInstaller, discardInstaller } = require('./internal-installer');
-      const presenterOpen = () => Boolean(presenterWindow && !presenterWindow.isDestroyed()) || require('./youtube-window').isActive();
+      const presenterOpen = () => !updateIdle();
       const temp = app.getPath('temp');
       updateController = require('./internal-updater').createInternalUpdateController({
         version: uiPack?.build.productVersion || app.getVersion(), platform: process.platform, arch: process.arch, rendererTree: uiPack?.build.rendererTree || build.rendererTree, uiPack,
@@ -386,7 +397,8 @@ ipcMain.handle('mindex:keynote-bridge-request',async(event,payload)=>{
 });
 
 app.whenReady().then(() => {
-  if (process.platform==='win32' && updatesEnabled() && require('../mindex-build.json').channel==='internal') {
+  if (updatesEnabled() && require('../mindex-build.json').channel==='internal'
+      && require('./ui-pack').supportsUiPack(process.platform, process.arch)) {
     if (!app.requestSingleInstanceLock()) { app.quit(); return; }
     app.on('second-instance', () => ensureMainWindowVisible());
     try {
@@ -435,10 +447,7 @@ app.whenReady().then(() => {
       mainWindowEnsureTimer = null;
     }
   }, 500);
-  setTimeout(() => {
-    if (!updatesEnabled()) return;
-    void configureAutoUpdater()?.check();
-  }, 2500);
+  setTimeout(() => whenUpdateIdle(() => configureAutoUpdater()?.check()), 2500);
 
   app.on("activate", () => {
     ensureMainWindowVisible();

@@ -148,7 +148,7 @@ async function reusableInstaller(temp, expected, allowed) {
 }
 
 // Only our own completed, verified downloads. Never recursively delete temp entries.
-async function pruneInstallers(temp, installed, platform, arch) {
+async function pruneInstallers(temp, installed, platform, arch, allowed = () => true) {
   const {compare} = require('./internal-updater');
   const target = platform === 'win32' && arch === 'x64' ? 'win-x64.exe'
     : platform === 'darwin' && ['x64','arm64'].includes(arch) ? 'mac-' + arch + '.dmg' : null;
@@ -163,7 +163,9 @@ async function pruneInstallers(temp, installed, platform, arch) {
       const suffix = asset.name.slice(name.length);
       if (asset.name !== name && !(asset.name.startsWith(name) && /^\.from-\d+\.\d+\.\d+\.delta$/.test(suffix))) continue;
       const file = path.join(dir,asset.name);
-      await verifyInstaller(file,asset);
+      if (!allowed()) break;
+      await verifyInstaller(file,asset,allowed);
+      if (!allowed()) break;
       await io.unlink(file);
       removed += asset.size;
       await io.unlink(marker);

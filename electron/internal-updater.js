@@ -50,20 +50,24 @@ function createInternalUpdateController({version,baseVersion,platform,arch,rende
     const body=await response.text();if(body.length>2000000)throw Error('Release response too large');
     const rows=JSON.parse(body);if(!Array.isArray(rows))throw Error('Invalid release list');
     candidate=chooseRelease(rows,version,platform,arch,baseVersion);
-    if(candidate && uiPack){
+    const parity=(async()=>{
+     let webSync='unknown';
+     if (!presenterOpen() && /^[a-f0-9]{64}$/.test(rendererTree || '')) {
+      try {
+       const web=await fetchImpl('https://min-dex.github.io/mindex-build.json',{signal:AbortSignal.timeout(5000),redirect:'error',cache:'no-store'});
+       if(!web.ok)throw Error('Web receipt unavailable');
+       const text=await web.text();if(text.length>2000000)throw Error('Web receipt too large');
+       const receipt=JSON.parse(text);
+       if(/^[a-f0-9]{64}$/.test(receipt.rendererTree||''))webSync=receipt.rendererTree===rendererTree?'matched':'different';
+      }catch{/* Offline web status must not hide an available installer. */}
+     }
+     return webSync;
+    })();
+    if(candidate && uiPack && !presenterOpen()){
       const release=rows.find(r=>r.tag_name==='church-v'+candidate.version);
       try{candidate.ui=await uiPack.lookup(release);}catch{/* Preserve full installer fallback. */}
     }
-    let webSync='unknown';
-    if (/^[a-f0-9]{64}$/.test(rendererTree || '')) {
-     try {
-      const web=await fetchImpl('https://min-dex.github.io/mindex-build.json',{signal:AbortSignal.timeout(5000),redirect:'error',cache:'no-store'});
-      if(!web.ok)throw Error('Web receipt unavailable');
-      const text=await web.text();if(text.length>2000000)throw Error('Web receipt too large');
-      const receipt=JSON.parse(text);
-      if(/^[a-f0-9]{64}$/.test(receipt.rendererTree||''))webSync=receipt.rendererTree===rendererTree?'matched':'different';
-     }catch{/* Offline web status must not hide an available installer. */}
-    }
+    const webSync=await parity;
     set(candidate?'available':'current',{version:candidate?.version||'',webSync,partial:Boolean(candidate?.ui)});
     return {ok:true,state:snapshot()};
    }catch{return failure();}finally{checking=null;}})();return checking;
@@ -87,9 +91,13 @@ function createInternalUpdateController({version,baseVersion,platform,arch,rende
          set('staged',{percent:100});
          return {ok:true,staged:true};
        }catch{
+         if(presenterOpen()){
+           set('available',{partial:true,percent:0});
+           return {ok:false,reason:'presenter-active'};
+         }
          delete selected.ui;
          set('available',{partial:false,percent:0});
-         return {ok:false,reason:presenterOpen()?'presenter-active':'partial-unavailable'};
+         return {ok:false,reason:'partial-unavailable'};
        }
      }
      const prior=reuseInstaller && await reuseInstaller(selected);

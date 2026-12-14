@@ -405,13 +405,13 @@ Internal update checks compare the public rendererTree to the installed receipt.
 Unknown/offline web status cannot be called synchronized, and a different renderer
 is reported separately from the latest available installer. No live renderer replacement, forced reload, background installation or editing/output interruption.
 
-Windows internal 1.3.0 and later can stage compatible UI changes after user
+Windows x64 internal builds since 1.3.0 and Apple Silicon internal builds with the new UI pack loader can stage compatible UI changes after user
 confirmation. The publisher includes the committed UI file list and shell digest
 in internal-build.json after exact web and native checks. The app checks the
 GitHub Releases API digest and commit, identical native shell and ordered file
 allowlist, then downloads only changed JS/CSS at that commit with size and SHA-256
 checks. The trust boundary is the same GitHub publisher as the internal installers.
-Windows safeStorage protects the cached receipt for the current OS user.
+Electron safeStorage protects the cached receipt for the current OS user.
 It is not an independent publisher signature. Never load UI from the Pages status
 check. Unsupported changes and failed verification use the manual installer flow.
 The controller and output use one verified in-memory snapshot across the process.
@@ -565,8 +565,9 @@ bytes to the same tested source and run as the full candidate, and check
 the draft asset size and digest before publication.
 
 Clients match platform, architecture, installed native version (even after
-a UI-only update), and the same release's exact full asset. The compatible
-Windows UI update remains first. Stage patches only when both files fit
+a UI-only update), and the same release's exact full asset. A compatible verified UI pack takes precedence on supported builds.
+Mac 1.3.1 and earlier require a native installer to obtain this loader.
+Never rewrite a signed bundle or remove quarantine attributes. Stage patches only when both files fit
 with 256 MiB spare. If only the full installer fits with that reserve,
 use it directly. When neither fits, tell the user to free disk space before
 downloading. Verify the patch using GitHub release asset metadata.
@@ -586,3 +587,12 @@ size and digest match and rehash the bytes. Check again before opening.
 Do not recursively discard a reused directory. After upgrade, verified
 installer and delta receipts for the installed or older version may be
 pruned only for the matching platform. Keep unrelated files intact.
+
+### Idle update work · 2026-12-15
+
+Startup checks and verified installer cleanup wait while presenter output or a
+broadcast is active. Cleanup checks again while hashing and before deletion.
+Web parity and compatible UI receipt lookup overlap. UI staging still requires
+confirmation and takes effect on restart. A live interruption keeps the partial
+choice available. A full installer already downloading can finish but may not
+be opened during output. Interrupted cleanup retries at the next launch.

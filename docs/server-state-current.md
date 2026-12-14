@@ -467,3 +467,13 @@ smoke_theme_bootstrap.py와 서버 저장·legacy 회귀 검사. 배포 상태�
 
 ### 2026-12-14 · 예배 복구 이력
 일반 저장과 충돌 병합 모두 최근 12건 중 JSON 배열이 UTF-8 기준 4MiB에 들어가는 연속된 최신 구간을 유지한다. 괄호와 쉼표도 포함한다. 작은 배열은 UTF-16 길이의 안전한 상한으로 판정하고, 경계에서는 버퍼 하나로 실제 바이트를 센다. 최신 단일 건도 초과하면 빈 이력으로 덮지 않고 기존 저장 오류 경로를 유지한다. 충돌 시 원본별 보관과 재시도 순서, 예배 본문 atomic save는 유지한다.
+
+### Background dispatch · 2026-12-15
+
+Only queued background writes wait 900 ms during presenter output (normally
+300 ms). Explicit flushes and journal writes remain immediate. An unsent key
+uses its latest value when its turn arrives. Connection recovery schedules fresh
+keys and retries only transient failures. Visibility restoration resumes bounded
+recovery. Confirmed conflicts and permission errors require explicit handling.
+Recovery history reuses offsets only for the exact same serialized input and
+retains the existing 12-entry, 4 MiB UTF-8 suffix rules.

@@ -520,7 +520,8 @@ JSONB key ordering previously made a one-person edit resend unchanged config and
 source_ref values for every element. Only changed rows/columns are now sent;
 explicit removed keys, ordered forms/medley IDs, and audio cue edits still persist.
 This changes neither stored worship content nor the atomic CAS/journal protocol.
-SQLSTATE 57014 proves rollback and clears the pending request while preserving the
+For an atomic save with SQLSTATE 57014 and an explicit statement timeout, retry once after 250–499 ms with the same journal entry, request ID, revision and payload. Never retry a manual cancellation, conflict, create, delete or uncertain transport response automatically. A replaced pending request must survive.
+A final SQLSTATE 57014 proves rollback and clears the matching pending request while preserving the
 draft and committed baseline; uncertain transport failures still retain the exact
 request for replay. Tests cover both cases. No DB timeout or permissions are raised.
 
@@ -626,3 +627,12 @@ or cache/source drift. No operational song/worship rows are rewritten.
 `tests/test_praise_reader_alias_cache.mjs` verifies parity, RLS/privileges,
 transaction rollback, migration replay and drift rejection on isolated PostgreSQL.
 Operational application and deployed verification remain separate receipts.
+
+### Save scheduling · 2026-12-15
+
+Adjacent requests waiting on one active save share one follow-up only for the
+same service, element and options. Resolve temporary IDs from the first receipt
+and read the latest draft when resuming. Full and element saves remain distinct.
+The Performance timeline keeps one local duration per stage under
+`mindex.save.{recovery,prepare,rpc,retry,cleanup}` without identifiers or content.
+A retry sample describes the last retry, which may belong to an earlier save.

@@ -2085,11 +2085,10 @@ async function writeWorshipRecoverySnapshots(snapshots = []) {
 
 function scheduleWorshipRecoverySnapshotHistoryWrite(snapshotJson = "") {
   if (!snapshotJson) return;
-  const snapshot = JSON.parse(snapshotJson);
   // Read after any uncertain request has been replayed, inside the per-key queue.
   // Otherwise a later append could erase a snapshot whose response was lost.
   void window.MINDEX_SERVER_STORAGE.updateItem("local", WORSHIP_RECOVERY_SNAPSHOTS_STORAGE_KEY, current =>
-    compactWorshipRecoverySnapshots([...JSON.parse(current || "[]"), snapshot])).catch(() => {});
+    window.MINDEX_SERVER_STORAGE.appendRecoveryHistory(current, snapshotJson)).catch(() => {});
 }
 
 function buildWorshipRecoverySnapshot(service = null, reason = "before-save") {
@@ -7361,20 +7360,23 @@ async function openWorshipConflictReview(serviceId) {
   await loadLatest();
 }
 
-async function waitForServiceSave(options, resume, itemId = "") {
+const queuedServiceSaves = new WeakMap();
+async function waitForServiceSave(options, resume, itemId = "", serviceId = "") {
   if (!activeServiceSavePromise) {
     const message = "다른 저장이 끝나는 중입니다. 잠시 후 다시 시도해 주세요.";
     if (!options.silent) showToast(message, "error");
     if (options.throwOnError) throw new Error(message);
     return false;
   }
-  try {
-    const saved = await activeServiceSavePromise;
-    itemId = saved?.itemIds?.get(itemId) || itemId;
-  } catch (_error) {
-    // The failed save reported its error; resume against the latest draft.
-  }
-  return resume(itemId);
+  // Share adjacent waits only. The follow-up reads the latest draft after the active save.
+  const active = activeServiceSavePromise;
+  const key = serviceId && Object.values(options).every(v => typeof v === "boolean" || typeof v === "string")
+    ? JSON.stringify([serviceId, itemId, options]) : null;
+  const previous = queuedServiceSaves.get(active);
+  if (key && previous?.key === key) return previous.task;
+  const task = active.then(saved => resume(saved?.itemIds?.get(itemId) || itemId), () => resume(itemId));
+  queuedServiceSaves.set(active, { key, task });
+  return task;
 }
 
 function emitMonitorSaveEvent(kind) {
@@ -7418,7 +7420,7 @@ async function runServiceSave(options, save) {
 
 async function saveService(serviceId = state.selectedServiceId, options = {}) {
   if (!requireClient()) return false;
-  if (state.saving) return waitForServiceSave(options, () => saveService(serviceId, options));
+  if (state.saving) return waitForServiceSave(options, () => saveService(serviceId, options), "", serviceId);
   commitActiveDeferredServiceTextInput(serviceId);
   const sourceTextHadPendingChanges = serviceSourceTextHasPendingChanges(serviceSourceTextareaForService(serviceId));
   const sourceTextApplied = applyPendingServiceSourceTextBeforeSave(serviceId);
@@ -7704,7 +7706,7 @@ async function saveServiceItemPatch(serviceId = state.selectedServiceId, index =
   if (!itemId) return false;
   if (state.saving) {
     return waitForServiceSave(options,
-      (id) => saveServiceItemPatch(serviceId, index, { ...options, _itemId: id }), itemId);
+      (id) => saveServiceItemPatch(serviceId, index, { ...options, _itemId: id }), itemId, serviceId);
   }
 
   const service = state.services.find((candidate) => candidate.id === serviceId);

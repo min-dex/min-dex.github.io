@@ -13,7 +13,7 @@ const {webcrypto}=require('node:crypto');
  const localStorage=storage(),sessionStorage=storage(),nodes=new Map(),events=new Map(),timers=new Map();let clock=0;
  const window={addEventListener:(name,fn)=>events.set(name,fn)};
  const sandbox={window,localStorage,sessionStorage,crypto:webcrypto,Uint8Array,TextEncoder,console,Event,stateFactory:createServerState,migrationModule,
-  document:{getElementById:id=>nodes.get(id),createElement:()=>({setAttribute(){},append(){}}),body:{append:node=>nodes.set(node.id,node)}},
+  document:{addEventListener:(name,fn)=>events.set(name,fn),getElementById:id=>nodes.get(id),createElement:()=>({setAttribute(){},append(){}}),body:{append:node=>nodes.set(node.id,node)}},
   setTimeout:(fn,delay)=>{fn.delay=delay;timers.set(++clock,fn);return clock},clearTimeout:id=>timers.delete(id)};
  const source=fs.readFileSync(new URL('../mindex.server-storage.js',`file://${__filename}`),'utf8')
   .replace(/await import\(`\.\/mindex\.server-state\.mjs\?v=\$\{[^\n]+\}`\)/,'({createServerState:stateFactory})')
@@ -209,6 +209,36 @@ const {webcrypto}=require('node:crypto');
  assert.equal(localStorage.getItem(recoveryKey),null);
  assert.equal(bridge.getItem('local',recoveryKey),'old browser recovery');
  assert.equal(localStorage.getItem('another-app.draft'),'keep');
+ let rolling=null;
+ const snapshots=[];
+ for(const row of [...small,...historyRows,...small]){
+  snapshots.push(row);
+  rolling=bridge.appendRecoveryHistory(rolling,JSON.stringify(row));
+  assert.equal(rolling,compact(snapshots));
+ }
+ assert.equal(bridge.appendRecoveryHistory('[{"serviceId":"remote"}]','{"serviceId":"new"}'),'[{"serviceId":"remote"},{"serviceId":"new"}]');
+ assert.throws(()=>bridge.appendRecoveryHistory('broken','{"serviceId":"new"}'));
+ // While A is blocked, B must send only its most recent queued draft.
+ for(const [id,fn] of [...timers]){timers.delete(id);fn()}
+ const baseCount=writes.length;
+ block=true;
+ bridge.queue('local','first','1');bridge.queue('local','later','old');
+ const stalled=bridge.flush();await new Promise(setImmediate);
+ for(let i=0;i<20;i++)bridge.queue('local','later',String(i));
+ release();await stalled;await bridge.flush();
+ assert.deepEqual(writes.slice(baseCount).map(w=>w.p_value),['1','19']);
+ for(const [id,fn] of [...timers]){timers.delete(id);fn()}
+ sandbox.document.hidden=true;fail=true;
+ await assert.rejects(bridge.setItem('local','hidden-retry','keep'),/offline/);
+ assert.equal(timers.size,0);
+ fail=false;sandbox.document.hidden=false;events.get('visibilitychange')();await fireRecovery();
+ assert.equal(bridge.getItem('local','hidden-retry'),'keep');
+ window.navigator={onLine:false};window.isPresenterOutputWindowOpen=()=>true;
+ bridge.queue('local','offline','latest');assert.equal(timers.size,0);
+ window.navigator.onLine=true;events.get('online')();
+ assert.equal([...timers.values()][0].delay,900);
+ for(const [id,fn] of [...timers]){timers.delete(id);fn()}
+ await bridge.flush();assert.equal(bridge.getItem('local','offline'),'latest');
  // Permission failures and confirmed content conflicts never enter automatic retry.
  timers.clear();faults.set('mindex.private.denied',{code:'42501',message:'permission denied'});
  await assert.rejects(bridge.setItem('local','mindex.private.denied','retained'));
@@ -216,5 +246,8 @@ const {webcrypto}=require('node:crypto');
  await assert.rejects(bridge.setItem('local','mindex.private.conflict','retained'));
  assert.equal([...timers.values()].filter(fn=>fn.delay>=1000).length,0);
  assert.equal(bridge.pending,true);
+ const rejected=writes.length;
+ events.get('online')();await new Promise(setImmediate);
+ assert.equal(writes.length,rejected);
  console.log('PASS server bridge confirmed mirror, serialized writes, project-change guard, in-flight queue edits, offline retry identity, unload warning and memory-only corpus cache');
 })().catch(error=>{console.error(error);process.exitCode=1});

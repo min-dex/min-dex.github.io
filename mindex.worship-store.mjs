@@ -10,8 +10,20 @@ export function createWorshipStore({ rpc, journal, methods, namespace = '', make
   const baselines = new Map();
   const running = new Set();
   const preparing = new Set();
+  // Keep only the last local sample per stage. No IDs, records or network telemetry.
+  const timed = async (stage, action) => {
+    const start = globalThis.performance?.now();
+    try { return await action(); }
+    finally {
+      try {
+        const name = 'mindex.save.' + stage;
+        performance.clearMeasures(name);
+        performance.measure(name, {start});
+      } catch { /* Metrics must never affect an atomic save. */ }
+    }
+  };
   const persist = async (action, phase = 'prepare') => {
-    try { await action(); }
+    try { await timed(phase, action); }
     catch (cause) { const error = new Error('JOURNAL_NOT_CONFIRMED', {cause}); error.journalPhase = phase; throw error; }
   };
   const legacyKey = id => `mindex.atomic.pending.v1:${id}`;
@@ -47,7 +59,18 @@ export function createWorshipStore({ rpc, journal, methods, namespace = '', make
     running.add(id);
     try {
       // A new clone prevents an RPC adapter mutating the durable retry payload.
-      const result = await rpc(methods[entry.operation], { req:clone(entry.request) });
+      const send = () => rpc(methods[entry.operation], { req:clone(entry.request) });
+      const ownsRequest = () => getPending(id)?.request.requestId === entry.request.requestId;
+      let result = await timed('rpc', send);
+      // SQLSTATE 57014 alone also covers manual cancellations. Retry only a
+      // proven statement timeout, inside the existing save lock and journal.
+      if (entry.operation === 'save' && result.error?.code === '57014'
+          && /canceling statement due to statement timeout/i.test(result.error.message || '')) {
+        await new Promise(resolve => setTimeout(resolve, 250 + Math.floor(Math.random() * 250)));
+        if (!ownsRequest()) throw new Error('REQUEST_ID_MISMATCH');
+        result = await timed('retry', send);
+      }
+      if (result.error && !ownsRequest()) throw new Error('REQUEST_ID_MISMATCH');
       if (result.error) throw result.error;
       const receipt = result.data;
       if (!receipt || typeof receipt.replayed !== 'boolean') throw new Error('INVALID_RECEIPT');

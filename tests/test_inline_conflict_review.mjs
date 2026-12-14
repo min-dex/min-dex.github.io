@@ -23,3 +23,15 @@ test('database statement timeout is actionable and does not claim success',()=>{
  const message=vm.runInContext('serviceSaveErrorMessage({code:"57014",message:"canceling statement due to statement timeout"})',ctx);
  assert.match(message,/서버 처리 시간이 초과/);assert.match(message,/입력은 유지/);
 });
+
+test('only matching adjacent queued saves share one follow-up and retain remapped IDs',async()=>{
+ let finish;
+ const ctx=vm.createContext({activeServiceSavePromise:new Promise(resolve=>{finish=resolve})});
+ vm.runInContext(source.slice(source.indexOf('const queuedServiceSaves'),source.indexOf('function emitMonitorSaveEvent')),ctx);
+ const calls=[],save=(service,opts={})=>ctx.waitForServiceSave(opts,id=>{calls.push([service,id]);return true},'old',service);
+ const tasks=Array.from({length:20},()=>save('a'));
+ tasks.push(save('b'),save('b',{silent:true}),save('a'));
+ finish({itemIds:new Map([['old','new']])});
+ assert.ok((await Promise.all(tasks)).every(Boolean));
+ assert.deepEqual(calls,[['a','new'],['b','new'],['b','new'],['a','new']]);
+});

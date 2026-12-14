@@ -18,7 +18,7 @@
   if(typeof navigator!=='undefined'&&navigator.onLine===false)return;
   if(document.hidden)return;
   const captured=connection;
-  recoveryTimer=setTimeout(()=>{recoveryTimer=null;if(connection!==captured)return;recoveryAttempts++;void retry({automatic:true}).catch(()=>{});},recoveryDelays[recoveryAttempts]);
+  recoveryTimer=setTimeout(()=>{recoveryTimer=null;if(connection!==captured||document.hidden||window.navigator?.onLine===false)return;recoveryAttempts++;void retry({automatic:true}).catch(()=>{});},recoveryDelays[recoveryAttempts]);
  }
  const transient=key=>/^(mindex\.(?:bible\.|supabase\.static\.|serviceListView\.missingUntil$)|mindex\.monitor\.tab\.)/.test(key);
  const transport=key=>/^mindex\.presenter\.(?:state(?:\.navigation)?|signal)$/.test(key);
@@ -122,6 +122,30 @@
   }
   return '['+parts.slice(start).join(',')+']';
  }
+ // Cache only the last serialized array and its row boundaries. A different
+ // confirmed value (replay, another tab or conflict merge) always reparses.
+ let lastHistory=null;
+ function appendRecoveryHistory(current,snapshotJson){
+  if(!JSON.parse(snapshotJson)?.serviceId)throw Error('INVALID_RECOVERY_SNAPSHOT');
+  let parts;
+  if(lastHistory && current===lastHistory.json){
+   parts=lastHistory.bounds.slice(-11).map(([from,to])=>current.slice(from,to));
+  }else{
+   const rows=JSON.parse(current||'[]');
+   if(!Array.isArray(rows))throw Error('INVALID_RECOVERY_HISTORY');
+   parts=rows.filter(row=>row&&row.serviceId).slice(-11).map(row=>JSON.stringify(row));
+  }
+  parts.push(snapshotJson);
+  const json=recentRecoveryJson(parts,text=>text);
+  let end=json.length-1;
+  const bounds=[];
+  for(let i=parts.length-1;i>=0 && end>1;i--){
+   const start=end-parts[i].length;
+   bounds.unshift([start,end]);end=start-1;
+  }
+  lastHistory=json.length<=4*1024*1024?{json,bounds}:null;
+  return json;
+ }
  function compactRecoveryHistory(rows){
   return recentRecoveryJson(rows.filter(row=>row&&typeof row==='object'&&row.serviceId),JSON.stringify);
  }
@@ -163,6 +187,7 @@
   if(transient(key)){value===null?ephemeral.delete(key):ephemeral.set(key,String(value));return Promise.resolve(true);}
   if(!ready)return Promise.reject(Error('SERVER_STORAGE_NOT_READY'));
   const captured=connection,store=stores[namespace(scope,key)],id=entryId(scope,key);
+  const recoveryStart=key.startsWith('mindex.worshipRecoverySnapshot.latest.v1.')?globalThis.performance?.now():undefined;
   // Serialize one key while allowing independent preferences/drafts to proceed.
   const previous=writers.get(id)||Promise.resolve();
   const task=previous.catch(()=>{}).then(async()=>{
@@ -176,6 +201,10 @@
    announce(namespace(scope,key));
    return true;
   }).catch(error=>{failures.set(id,error);throw error}).finally(()=>{
+   if(recoveryStart!==undefined)try{
+    performance.clearMeasures('mindex.save.recovery');
+    performance.measure('mindex.save.recovery',{start:recoveryStart});
+   }catch{ /* Local diagnostics only. */ }
    if(writers.get(id)===task)writers.delete(id);status();scheduleRecovery();
    for(const scope of refreshWanted)if(!stores[scope].pending)void refreshScope(scope);
    window.dispatchEvent?.(new Event("mindex-server-state-settled"));
@@ -186,7 +215,17 @@
   try{localChannel?.postMessage({scope})}catch{}
   if(scope==='shared'){try{void live?.send({type:'broadcast',event:'changed',payload:{}}).catch(()=>{})}catch{}}
  }
- function schedule(){if(!timer)timer=setTimeout(()=>{timer=null;void flush(null,false)},300)}
+ function schedule(){
+  if(timer!==null||window.navigator?.onLine===false)return;
+  const delay=window.isPresenterOutputWindowOpen?.()?900:300;
+  timer=setTimeout(()=>{
+   timer=null;
+   if(window.navigator?.onLine===false)return;
+   // Never let an unrelated preferences change replay a denied or conflicted write.
+   const fresh=new Set([...queued.keys()].filter(id=>!failures.has(id)));
+   if(fresh.size)void flush(fresh,false);
+  },delay);
+ }
  function queue(scope,key,value){
   if(typeof key!=='string'||!key)return false;
   if(transport(key)){
@@ -196,10 +235,13 @@
   }
   if(transient(key)){void setItem(scope,key,value);return true;}
   if(!ready)return false;
-  queued.set(entryId(scope,key),{scope,key,value});status();schedule();
+  const id=entryId(scope,key);
+  if(queued.has(id)&&queued.get(id).value===value&&!failures.has(id))return true;
+  queued.set(id,{scope,key,value});status();schedule();
   return true; // Dispatch acceptance only. Never use this as a save receipt.
  }
  function flush(allowedIds=null,waitForQueued=true){
+  if(!allowedIds&&timer!==null){clearTimeout(timer);timer=null}
   if(flushing){
    if(!waitForQueued)return flushing;
    // An explicit flush includes the edits that arrived during the active batch.
@@ -211,14 +253,18 @@
   if(!batch.length)return Promise.resolve();
   flushingBatch=new Map(batch);
   flushing=(async()=>{
-   for(const [id,entry] of batch){
+   for(const [id] of batch){
+    // A later draft may have replaced the waiting value during another key's RPC.
+    const entry=queued.get(id);
+    if(!entry)continue;
+    flushingBatch.set(id,entry);
     try{await setItem(entry.scope,entry.key,entry.value);if(queued.get(id)===entry)queued.delete(id)}catch{}
    }
   })().finally(()=>{
-   flushing=null;flushingBatch=null;status();
+   const completed=flushingBatch;flushing=null;flushingBatch=null;status();
    // New edits get another pass. Unchanged failures use bounded recovery or
    // explicit retry/online, never an endless flush loop.
-   if([...queued].some(([id,entry])=>(!allowedIds||allowedIds.has(id))&&!batch.some(([oldId,old])=>id===oldId&&entry===old)))schedule();
+   if([...queued].some(([id,entry])=>!failures.has(id)&&completed.get(id)!==entry))schedule();
   });
   return flushing;
  }
@@ -269,7 +315,7 @@
   localChannel?.close();localChannel=null;
   if(live){void connection.client.removeChannel?.(live);live=null}
   if(refreshTimer){clearInterval(refreshTimer);refreshTimer=null}
-  ready=false;stores=null;ephemeral.clear();connection={client,project};const captured=connection;
+  ready=false;stores=null;lastHistory=null;ephemeral.clear();connection={client,project};const captured=connection;
   initializing=(async()=>{
    const {createServerState}=await import(`./mindex.server-state.mjs?v=${encodeURIComponent(window.MINDEX_RELEASE||'server-state')}`);
    const identityKey='mindex.server.identity:'+project;
@@ -333,6 +379,12 @@
  const journal={getItem:key=>{if(!ready)throw Error('SERVER_STORAGE_NOT_READY');return getItem('local',key)},
   setItem:(key,value)=>setItem('local',key,value),removeItem:key=>setItem('local',key,null)};
  window.addEventListener('beforeunload',event=>{if(pending()){event.preventDefault();event.returnValue=''}});
- window.addEventListener('online',()=>{if(ready)void retry()});
- window.MINDEX_SERVER_STORAGE={initialize,compactRecoveryHistory,keys:scope=>ready?stores[namespace(scope,'')].keys():[],getItem,canSkipEmptyWrite,setItem,updateItem:(scope,key,update)=>setItem(scope,key,update),queue,flush,retry,journal,get ready(){return ready},get pending(){return pending()}};
+ window.addEventListener('offline',()=>{if(timer!==null)clearTimeout(timer);timer=null});
+ window.addEventListener('online',()=>{
+  if(!ready)return;
+  if(queued.size)schedule();
+  if(failures.size)void retry({automatic:true}).catch(()=>{});
+ });
+ document.addEventListener?.('visibilitychange',()=>{if(!document.hidden)scheduleRecovery()});
+ window.MINDEX_SERVER_STORAGE={initialize,compactRecoveryHistory,appendRecoveryHistory,keys:scope=>ready?stores[namespace(scope,'')].keys():[],getItem,canSkipEmptyWrite,setItem,updateItem:(scope,key,update)=>setItem(scope,key,update),queue,flush,retry,journal,get ready(){return ready},get pending(){return pending()}};
 })();

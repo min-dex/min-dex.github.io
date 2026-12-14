@@ -173,6 +173,7 @@ test('clean installed downloads only after upgrade, preserving unrelated and new
  fs.writeFileSync(keep,'keep');
  const other=[keep,seed('1.3.1'),seed('1.2.18','mac-arm64.dmg'),seed('1.2.18','win-x64.exe',Buffer.alloc(payload.length))];
  assert.equal(await pruneInstallers(root,'1.2.17','win32','x64'),0);
+ assert.equal(await pruneInstallers(root,'1.3.0','win32','x64',()=>false),0);
  assert.equal(await pruneInstallers(root,'1.3.0','win32','x64'),payload.length*2);
  assert.ok(!fs.existsSync(old)&&!fs.existsSync(now)&&other.every(f=>fs.existsSync(f)));
  assert.equal(await pruneInstallers(root,'1.3.0','win32','x64'),0);
@@ -286,4 +287,20 @@ test('restart reuses a verified download, checks again at open, preserves prior 
  assert.equal(await pruneInstallers(root,'1.0.0','darwin','arm64'),0);
  assert.equal(await pruneInstallers(root,'1.0.1','darwin','arm64'),size);
  assert.deepEqual(fs.readdirSync(dir).sort(),[name,'keep'].sort());
+});
+
+test('parallel parity and UI checks, live interruption keeps the verified UI choice',async()=>{
+ let live=false,started=false,looking=false,finish,stages=0;
+ const wait=new Promise(resolve=>{finish=resolve});
+ const c=createInternalUpdateController({version:'1.0.0',platform:'darwin',arch:'arm64',rendererTree:'a'.repeat(64),
+  enabled:()=>true,presenterOpen:()=>live,notify:()=>{},downloadInstaller:()=>assert.fail(),
+  fetchImpl:async url=>{
+   if(url.includes('api.github.com'))return Response.json([release()]);
+   started=true;await wait;return Response.json({rendererTree:'a'.repeat(64)});
+  },uiPack:{lookup:async()=>{looking=true;await wait;return {}},stage:async()=>{if(++stages===1){live=true;throw Error('busy')}}}});
+ const task=c.check();await new Promise(setImmediate);assert.ok(started && looking);finish();
+ assert.equal((await task).state.partial,true);
+ assert.equal((await c.download()).reason,'presenter-active');
+ assert.equal(c.snapshot().partial,true);live=false;
+ assert.equal((await c.download()).staged,true);
 });

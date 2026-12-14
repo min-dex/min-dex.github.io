@@ -1,4 +1,4 @@
-import { createWorshipStore } from './mindex.worship-store.mjs?v=server-state-20261019';
+import { createWorshipStore } from './mindex.worship-store.mjs?v=timeout-retry-20261215';
 
 const clone = value => JSON.parse(JSON.stringify(value));
 const ignored = new Set(['id', 'service_id', 'section_id', 'created_at', 'updated_at']);

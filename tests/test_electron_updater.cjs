@@ -87,3 +87,16 @@ test('main-process IPC accepts controller only and blocks install while presente
  testBuild=true;assert.equal((await handlers['mindex:check-for-updates'](event)).reason,'updates-unavailable');
  testBuild=false;mediaPackBuild=true;assert.equal((await handlers['mindex:check-for-updates'](event)).reason,'updates-unavailable');
 });
+
+test('startup update work waits for both output and broadcast and respects later disable',()=>{
+ const vm=require('node:vm'),fs=require('node:fs');
+ const source=fs.readFileSync('electron/main.js','utf8');
+ let busy=true,enabled=true,work=0,scheduled;
+ const ctx=vm.createContext({presenterWindow:{isDestroyed:()=>false},require:()=>({isActive:()=>busy}),
+  updatesEnabled:()=>enabled,setTimeout:(f,ms)=>{assert.equal(ms,15000);scheduled=f;return 1}});
+ vm.runInContext(source.slice(source.indexOf('function updateIdle('),source.indexOf('let uiPack,')),ctx);
+ ctx.whenUpdateIdle(()=>work++);assert.equal(work,0);
+ ctx.presenterWindow=null;scheduled();assert.equal(work,0);
+ busy=false;scheduled();assert.equal(work,1);
+ busy=true;ctx.whenUpdateIdle(()=>work++);enabled=false;busy=false;scheduled();assert.equal(work,1);
+});
