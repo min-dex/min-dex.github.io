@@ -3874,13 +3874,13 @@ function warmPresenterServiceAssets(serviceId = state.selectedServiceId) {
     .slice(0, PRESENTER_SERVICE_ASSET_PRELOAD_LIMIT);
   images.forEach((source) => preloadPresenterOutputImage(source, { priority: "low" }));
 
-  const videoSources = [
-    presenterOutputVideoSource(activeSlide),
-    ...slides.slice(index + 1).map(presenterOutputVideoSource),
-  ].filter(Boolean).filter((source, sourceIndex, sources) => sources.indexOf(source) === sourceIndex)
-    .slice(0, PRESENTER_OUTPUT_VIDEO_WARMUP_LIMIT);
+  const videoSources = new Set();
+  for (let i = index; i < slides.length && videoSources.size < PRESENTER_OUTPUT_VIDEO_WARMUP_LIMIT; i++) {
+    const source = presenterOutputVideoSource(slides[i]);
+    if (source) videoSources.add(source);
+  }
   videoSources.forEach(source => warmPresenterOutputVideoMetadata(source, { firstFrame: true }));
-  return { images: images.length, videos: videoSources.length };
+  return { images: images.length, videos: videoSources.size };
 }
 
 function presenterOutputVideoSource(slide = null) {
@@ -3942,34 +3942,30 @@ function presenterOutputWarmupSummary() {
 }
 
 function presenterOutputWarmupSourcesForPayload(payload = {}, activeSlide = null) {
-  const sources = [];
-  const pushSource = (source) => {
+  const sources = new Set();
+  const limit = PRESENTER_OUTPUT_IMAGE_PRELOAD_LIMIT;
+  const pushSource = source => {
+    if (!source || sources.size >= limit) return;
     const normalized = normalizePresenterMediaSource(source);
-    if (normalized && presenterMediaSourceIsImage(normalized)) sources.push(normalized);
+    if (normalized && presenterMediaSourceIsImage(normalized)) sources.add(normalized);
   };
-  const pushSlide = (slide) => {
+  const pushSlide = slide => {
     pushSource(presenterSlideImageSource(slide));
     pushSource(slide?.formBackgroundImage);
   };
-  const serviceSlides = Array.isArray(payload?.slides) ? payload.slides : [];
-  const serviceIndex = clampPresenterIndex(payload?.index, serviceSlides.length);
-
   pushSlide(activeSlide);
-  if (payload?.liveScripture?.active) {
-    pushSlide(payload.liveScripture.slide);
-  }
-  presenterSlidesByDistance(serviceSlides, serviceIndex).forEach(pushSlide);
-  presenterPayloadBackgroundImages(payload).forEach(pushSource);
-  return [...new Set(sources)].slice(0, PRESENTER_OUTPUT_IMAGE_PRELOAD_LIMIT);
-}
+  if (payload?.liveScripture?.active) pushSlide(payload.liveScripture.slide);
 
-function presenterSlidesByDistance(slides = [], activeIndex = 0) {
-  if (!Array.isArray(slides) || !slides.length) return [];
-  const safeIndex = clampPresenterIndex(activeIndex, slides.length);
-  return slides
-    .map((slide, index) => ({ slide, index, distance: Math.abs(index - safeIndex) }))
-    .sort((a, b) => a.distance - b.distance || a.index - b.index)
-    .map((item) => item.slide);
+  // Walk nearest first, earlier slide first on ties. Stop at the unique image budget.
+  const slides = Array.isArray(payload?.slides) ? payload.slides : [];
+  const index = clampPresenterIndex(payload?.index, slides.length);
+  let left = slides.length ? Math.floor(index) : -1, right = left + 1;
+  while (sources.size < limit && (left >= 0 || right < slides.length)) {
+    const earlier = right >= slides.length || (left >= 0 && index - left <= right - index);
+    pushSlide(slides[earlier ? left-- : right++]);
+  }
+  if (sources.size < limit) presenterPayloadBackgroundImages(payload).forEach(pushSource);
+  return [...sources];
 }
 
 function presenterOutputWarmupKey(payload = {}, sources = []) {

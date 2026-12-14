@@ -106,6 +106,14 @@ try:
       const preview='assets/worship-backgrounds/previews/'+name+'.webp?v=1';
       check(presenterBackgroundInk(preview)===ink,'preview file identity mismatch');
      }
+     const deck=Array.from({length:1500},(_,i)=>({formBackgroundImage:'sample-'+i+'.png'}));
+     const bounded=new Proxy(deck,{get(target,key){
+       if(key==='0'||key==='1499')throw Error('walked beyond warmup limit');
+       return target[key];
+     }});
+     const warm=presenterOutputWarmupSourcesForPayload({slides:bounded,index:750,liveScripture:{active:true,slide:{formBackgroundImage:'live.png'}}},deck[750]);
+     check(warm.length===PRESENTER_OUTPUT_IMAGE_PRELOAD_LIMIT,'unique warmup limit');
+     check(warm.slice(0,5).join(',')==='sample-750.png,live.png,sample-749.png,sample-751.png,sample-748.png','warmup priority and distance ties');
      check(presenterOutputImagePreloadCache.size===count,'known backgrounds added original-image downloads for ink analysis');
      check(presenterBackgroundInk('assets/worship-backgrounds/26-C2.png')==='white','grass did not retain default white');
      check(presenterBackgroundInk('assets/worship-backgrounds/26-C5.png')==='brown','cream artwork did not select brown');

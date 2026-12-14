@@ -8775,8 +8775,7 @@ function handleDetailClick(event) {
 
   const backgroundSelect = event.target.closest("[data-background-select]");
   if (backgroundSelect) {
-    state.selectedWorshipBackgroundFile = backgroundSelect.dataset.backgroundSelect || state.selectedWorshipBackgroundFile;
-    renderWorshipBackgroundsDetail();
+    selectWorshipBackgroundTarget(backgroundSelect.dataset.backgroundSelect);
     return;
   }
 
@@ -9717,8 +9716,7 @@ function handleDetailChange(event) {
   }
   const backgroundTarget = event.target.closest("[data-background-target]");
   if (backgroundTarget) {
-    state.selectedWorshipBackgroundFile = backgroundTarget.value;
-    renderWorshipBackgroundsDetail();
+    selectWorshipBackgroundTarget(backgroundTarget.value);
     return;
   }
   const serviceMusicFile = event.target.closest("[data-service-music-file]");
@@ -16630,15 +16628,34 @@ function renderHomeSearchDetail() {
   refreshIcons();
 }
 
+function selectWorshipBackgroundTarget(fileName) {
+  const manager = refs.detailPane.querySelector(".background-manager");
+  const select = manager?.querySelector("[data-background-target]");
+  if (!select || !fileName) return;
+  select.value = fileName;
+  if (select.value !== fileName) return;
+  // Never carry an unregistered upload over to a different target.
+  if (state.selectedWorshipBackgroundFile !== fileName) manager.querySelector("input[data-background-file]").value = "";
+  state.selectedWorshipBackgroundFile = fileName;
+  for (const button of manager.querySelectorAll(".background-toolbar button[data-background-file]")) {
+    button.dataset.backgroundFile = fileName;
+    if (button.dataset.backgroundAction === "download") {
+      button.disabled = !state.worshipBackgroundRegistry[fileName] && !WORSHIP_BACKGROUND_STATIC_FILES.has(fileName);
+    }
+  }
+  manager.querySelector(".background-path-row").innerHTML =
+    `<span>${escapeHtml(worshipBackgroundPath(fileName))}</span>${renderWorshipBackgroundStatus(fileName)}`;
+  for (const tile of manager.querySelectorAll("[data-background-select]")) {
+    tile.closest(".background-tile").classList.toggle("active", tile.dataset.backgroundSelect === fileName);
+  }
+}
+
 function renderWorshipBackgroundsDetail() {
   const targets = worshipBackgroundTargets();
   const fallbackFileName = currentWorshipBackgroundFileName();
   const selectedFileName = targets.some((target) => target.fileName === selectedWorshipBackgroundFileName())
     ? selectedWorshipBackgroundFileName()
     : fallbackFileName;
-  state.selectedWorshipBackgroundFile = selectedFileName;
-  const selectedEntry = state.worshipBackgroundRegistry[selectedFileName];
-  const selectedCanDownload = Boolean(selectedEntry) || WORSHIP_BACKGROUND_STATIC_FILES.has(selectedFileName);
   refs.detailPane.innerHTML = `
     <div class="background-manager">
       <header class="background-manager-head">
@@ -16656,7 +16673,7 @@ function renderWorshipBackgroundsDetail() {
           <span>대상</span>
           <select data-background-target>
             ${targets.map((target) => `
-              <option value="${escapeAttr(target.fileName)}" ${target.fileName === selectedFileName ? "selected" : ""}>
+              <option value="${escapeAttr(target.fileName)}">
                 ${escapeHtml(target.fileName)}${target.fileName === fallbackFileName ? " · 현재" : ""}
               </option>
             `).join("")}
@@ -16669,38 +16686,43 @@ function renderWorshipBackgroundsDetail() {
             <input type="file" accept="image/png,image/*" data-background-file aria-label="등록할 배경 이미지 선택" />
           </span>
         </label>
-        <button class="reference-new-btn" type="button" data-background-action="register" data-background-file="${escapeAttr(selectedFileName)}">
+        <button class="reference-new-btn" type="button" data-background-action="register" data-background-file>
           <i data-lucide="upload"></i>
           <span>등록</span>
         </button>
-        <button class="reference-new-btn secondary" type="button" data-background-action="download" data-background-file="${escapeAttr(selectedFileName)}" ${selectedCanDownload ? "" : "disabled"}>
+        <button class="reference-new-btn secondary" type="button" data-background-action="download" data-background-file disabled>
           <i data-lucide="download"></i>
           <span>다운로드</span>
         </button>
       </div>
-      <div class="background-path-row">
-        <span>${escapeHtml(worshipBackgroundPath(selectedFileName))}</span>
-        ${renderWorshipBackgroundStatus(selectedFileName)}
-      </div>
+      <div class="background-path-row"></div>
       <section class="background-grid" aria-label="예배 배경">
-        ${targets.map((target) => renderWorshipBackgroundTile(target, selectedFileName)).join("")}
+        ${targets.map((target) => renderWorshipBackgroundTile(target)).join("")}
       </section>
     </div>
   `;
+  selectWorshipBackgroundTarget(selectedFileName);
+  refs.detailPane.querySelector(".background-grid").addEventListener("error", ({target}) => {
+    if (!target.matches("img[data-original-background]")) return;
+    const original = target.dataset.originalBackground;
+    delete target.dataset.originalBackground;
+    target.src = original;
+  }, true);
   refreshIcons();
 }
 
-function renderWorshipBackgroundTile(target, selectedFileName) {
+function renderWorshipBackgroundTile(target) {
   const entry = state.worshipBackgroundRegistry[target.fileName];
   const isStatic = WORSHIP_BACKGROUND_STATIC_FILES.has(target.fileName);
-  const source = entry?.dataUrl || (isStatic ? target.path : "");
-  const active = target.fileName === selectedFileName ? " active" : "";
+  const source = entry?.dataUrl || (isStatic ? presenterPreviewBackgroundSource(target.path) : "");
+  const fallback = !entry?.dataUrl && isStatic && source !== target.path
+    ? ` data-original-background="${escapeAttr(target.path)}"` : "";
   const canDownload = Boolean(entry) || isStatic;
   return `
-    <article class="background-tile${active}">
+    <article class="background-tile">
       <button class="background-preview-button" type="button" data-background-select="${escapeAttr(target.fileName)}" aria-label="${escapeAttr(target.fileName)}">
         ${source
-          ? `<img src="${escapeAttr(source)}" alt="" loading="lazy" />`
+          ? `<img src="${escapeAttr(source)}" alt="" loading="lazy" decoding="async"${fallback} />`
           : `<span>${escapeHtml(target.fileName.replace(/\.(?:jpe?g|png)$/i, ""))}</span>`}
       </button>
       <div class="background-tile-main">
