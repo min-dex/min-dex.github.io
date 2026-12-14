@@ -52,7 +52,12 @@ try:
                         ...structuredClone(rows),slides:[]};
                       service._worshipSourceRef=structuredClone(db.service.source_ref);
                       const writes=[];let failure=false,duringSave=null;
-                      state.client={from(){throw Error('Legacy table write attempted')},rpc:async(name,{sid:readId,req})=>{
+                      state.client={from(){throw Error('Legacy table write attempted')},rpc:async(name,{sid:readId,req,after_id}={})=>{
+                        if(name==='get_praise_storage_status_v1')return {data:{protocol:1,phase:'native',epoch:'fixture',manifest:'fixture',recordCount:records.length}};
+                        if(name==='get_single_praise_catalog_page_v1'){
+                          const page=records.filter(r=>!after_id||r.id>after_id).sort((a,b)=>a.id.localeCompare(b.id));
+                          return {data:{epoch:'fixture',manifest:'fixture',records:structuredClone(page),after:page.at(-1)?.id??null}};
+                        }
                         if(name==='get_worship_service_v1')return {data:structuredClone(db)};
                         check(name==='save_worship_service_v1','wrong RPC');
                         if(failure)return {error:{code:'P0001',message:'INJECTED_FAILURE'}};
