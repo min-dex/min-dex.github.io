@@ -1411,3 +1411,9 @@ Build the relationship picker when its details open, preserving selection on reo
 Measure synchronous work separately from painted output with
 `python3 tests/benchmark_presenter_output.py --workspace` (1,400 synthetic songs,
 300 slides, eight tabs, warm median). This is a diagnostic, not a timing gate.
+
+### 주보 첫 조회와 부서 전환
+
+주보 저장본과 목록의 부서에 해당하는 공통 양식은 병렬로 읽는다. 월 설정은 저장본을 읽은 뒤 반영한다. 공통 양식은 최신 연결 원본의 부서 키가 일치할 때만 사용하며 키가 다르면 올바른 양식을 다시 읽는다. 이전 화면의 응답이나 오류는 현재 화면에 적용하지 않는다.
+
+한 주보 편집기 안에서 최근 세 가지 예배 ID·일정 월·위원 월 조합의 원본과 리비전을 보관한다. 다시 열 때마다 서버에 변경 여부를 확인하며 서버 응답이 누락되면 실패로 처리한다. 로컬 초안과 저장 절차는 기존대로 유지한다.

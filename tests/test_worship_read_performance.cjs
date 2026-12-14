@@ -55,5 +55,32 @@ vm.runInContext('const servicePraiseLookupNamesCache = new WeakMap()',c);
  assert.ok(c.state.loadedWorshipServiceIds.has('s'));assert.equal(manifests,1,'fresh entry loads scores');
  await c.loadServiceItems('s');assert.equal(manifests,1,'loaded manifest is reused');
  c.state.hymnScoreManifestLoaded=false;await c.loadServiceItems('s');assert.equal(manifests,2,'cached rows still load missing scores');assert.equal(reads,1,'cached entry does not reread worship rows');
+ // A single hydration owns linked-song loading. Scripture warmers must not refetch it.
+ for(const name of ['hydratePresenterServiceData','warmWorshipScriptureReferencesForService',
+   'warmServiceItemScriptureReferencesForService','preloadPresenterServiceScripturesBeforeOutput']){
+  vm.runInContext(require('./helpers/runtime-source.cjs').extractFunction(source,name),c);
+ }
+ const linked=Array.from({length:7},(_,i)=>({song_id:'song'+i}));
+ const requests=[];
+ Object.assign(c,{
+  refs:{},worshipScripturePreloadPromises:new Map(),serviceItemScripturePreloadPromises:new Map(),
+  worshipPresenterSlideLoadPromises:new Map(),hymnScoreManifestLoadPromise:null,
+  ensureFullServiceSourceRef:async()=>{},getServiceOutputItems:()=>linked,
+  warmSelectedServiceAudio:()=>{},refreshPresenterForService:()=>{},
+  preloadPresenterServiceAssetsBeforeOutput:()=>{},preloadServiceItemScriptureReferences:async()=>false,
+  preloadWorshipScriptureReferences:async()=>false,
+  fetchWorshipRowsForServiceIds:async()=>({sections:[{id:'section',service_id:'s'}],elements:linked.slice(0,7)}),
+  loadSongsForIds:async ids=>{requests.push([...ids])}
+ });
+ c.state.singleSongRepository={};
+ c.state.loadedWorshipServiceIds.clear();
+ await c.hydratePresenterServiceData('s');
+ assert.deepEqual(requests,[linked.map(i=>i.song_id)],'one linked read on cold entry');
+ await c.hydratePresenterServiceData('s');
+ assert.equal(requests.length,2,'recheck on a later visit');
+ c.state.loadedWorshipServiceIds.clear();
+ linked.push({song_id:'added'});
+ await c.hydratePresenterServiceData('s');
+ assert.deepEqual(requests.slice(2),[linked.slice(0,7).map(i=>i.song_id),['added']],'load additional projected IDs');
  console.log('PASS view fast path, legacy/offline fallback, lookup cache invalidation, single aggregate read and full document adoption');
 })().catch(e=>{console.error(e);process.exitCode=1});

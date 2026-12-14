@@ -26,14 +26,16 @@ try:
       window.row={template_key:key,revision:1,...B.templateValue(doc)};
       window.savedRow={revision:4,...B.storedValue(doc)};
       window.docs=new Map();window.writes=0;window.blocked=false;window.holdTemplate=false;
-      window.editor=B.mount(document.querySelector('#host'),{serviceId:'fixture',scope:'live-'+department,documents:docs,services:[{id:'fixture',label:'이번 주'}],
-       loadSource:async()=>structuredClone(source),loadDraft:async()=>structuredClone(savedRow),
-       loadTemplate:async()=>{const captured=structuredClone(row);if(holdTemplate)await new Promise(r=>window.releaseTemplate=r);return captured;},
+      let templateStarted=false;window.parallelRead=false;
+      window.editor=B.mount(document.querySelector('#host'),{serviceId:'fixture',scope:'live-'+department,documents:docs,services:[{id:'fixture',department,label:'이번 주'}],
+       loadSource:async()=>structuredClone(source),loadDraft:async()=>{await Promise.resolve();window.parallelRead=templateStarted;return structuredClone(savedRow);},
+       loadTemplate:async()=>{templateStarted=true;const captured=structuredClone(row);if(holdTemplate)await new Promise(r=>window.releaseTemplate=r);return captured;},
        saveDraft:async(id,value,revision)=>{if(revision!==savedRow.revision)throw Error('revision');writes++;return savedRow={revision:revision+1,...structuredClone(value)};},
        saveTemplate:async(id,value,revision)=>{if(revision!==row.revision)throw Error('revision');return row={template_key:id,revision:revision+1,...structuredClone(value)};},
        remoteBlocked:()=>blocked});
     }""",dict(department=department,design=design,key=key,field=field))
     page.wait_for_function("docs.get('fixture')?.settings.templateRevision===1 && document.querySelector('[data-bulletin-template-edit]').disabled===false")
+    assert page.evaluate("window.parallelRead"), (engine,department)
     # Controls persist metadata through the same server common-template save.
     page.locator("[data-bulletin-template-edit]").click()
     page.wait_for_function("document.querySelector('[data-bulletin-editor-key]')")

@@ -32,7 +32,7 @@ async function run({ cached = null, force = false, fail = false, auth = false, l
       return ids.map(id => ({import_source_id: id}));
     },
   };
-  vm.createContext(ctx); vm.runInContext(fn, ctx);
+  vm.createContext(ctx); vm.runInContext(require('./helpers/runtime-source.cjs').extractFunction(source,'fetchSupabaseBatches')+'\n'+fn, ctx);
   await ctx.loadWorshipSetlistArchive({force});
   return {archive: ctx.state.worshipSetlistArchive, snapshots, peak, writes, cacheReads};
 }

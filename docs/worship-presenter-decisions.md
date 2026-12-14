@@ -6260,3 +6260,9 @@ priority, format ranking, and catalog tie order. Drop the index even on exceptio
 The custom praise picker needs no native datalist. Keep scripture suggestions.
 Slide navigation retains unchanged controller classes and sidebar summaries.
 Measure first frame and controller completion separately using the JSON frame key.
+
+### 예배 진입과 연결 찬양 조회
+
+- 현재 예배를 여는 동안 같은 저장소에서 이미 읽은 곡은 재사용한다. 최종 순서에만 있는 ID는 추가로 조회한다. 성경 본문 준비는 찬양을 다시 요청하지 않는다.
+- 같은 저장소에서 동시에 요청한 곡은 진행 중인 읽기를 공유한다. 실패 시 대기 중인 호출에도 실패를 전달하고 요청을 해제한다. 다음 진입에서는 새로 확인한다.
+- 찬양 콘티의 가져오기 후보와 관계형 찬양 자료는 ID 80개씩 최대 3개 묶음을 동시에 읽는다. 빈자리는 바로 채우되 반환 순서는 유지한다. 첫 실패 이후 새 요청은 시작하지 않고 진행 중인 요청을 마친 뒤 기존 오류 처리로 넘긴다.

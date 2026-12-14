@@ -395,6 +395,34 @@ async function reuseVerifiedSingleSongCatalog(context) {
     && status.manifest === receipt.status.manifest && status.recordCount === receipt.status.recordCount;
 }
 
+// Only join in-flight reads from the same repository. A later visit always
+// starts a new read, including after failure or a project switch.
+async function loadLinkedNativeSongs(ids) {
+  const repository = state.singleSongRepository;
+  const jobs = new Set(), missing = [];
+  for (const id of ids) {
+    const job = linkedSongLoadPromises.get(id);
+    if (job?.repository === repository) jobs.add(job);
+    else missing.push(id);
+  }
+  if (missing.length) {
+    const job = readSingleSongs(missing).then(loaded => {
+      if (state.singleSongRepository !== repository) throw new Error("SINGLE_SONG_REPOSITORY_CHANGED");
+      const map = new Map(state.songs.map(s => [s.id,s]));
+      loaded.forEach(song => map.set(song.id,song));
+      state.songs = [...map.values()];
+      clearSearchCaches();
+    }).finally(() => {
+      for (const id of missing) if (linkedSongLoadPromises.get(id) === job) linkedSongLoadPromises.delete(id);
+    });
+    job.repository = repository;
+    for (const id of missing) linkedSongLoadPromises.set(id,job);
+    jobs.add(job);
+  }
+  const failed = (await Promise.allSettled(jobs)).find(result => result.status === "rejected");
+  if (failed) throw failed.reason;
+}
+
 async function readSingleSongs(ids) {
   const repository = state.singleSongRepository;
   const uniqueIds = [...new Set(ids)];

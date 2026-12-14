@@ -3185,11 +3185,8 @@ async function loadSongsOnce(context = {}) {
 async function loadSongsForIds(songIds = []) {
   await ensureSingleSongActivation();
   if (state.singleSongRepository) {
-    const ids = [...new Set(songIds.filter(Boolean))].map(id => state.singleSongCatalog.resolve(id));
-    const loaded = await readSingleSongs(ids);
-    const map = new Map(state.songs.map(s => [s.id, s]));
-    loaded.forEach(s => map.set(s.id, s)); state.songs = [...map.values()];
-    clearSearchCaches(); return;
+    const ids = [...new Set(songIds.filter(Boolean).map(id => state.singleSongCatalog.resolve(id)))];
+    return loadLinkedNativeSongs(ids);
   }
   if (!state.client) return;
   const ids = [...new Set(songIds.map((id) => String(id || "").trim()).filter(Boolean))];
@@ -3623,16 +3620,23 @@ async function fetchSupabasePaged(table, select = "*", buildQuery = (query) => q
 }
 
 async function fetchSupabaseBatches(ids, fetchBatch, { concurrency = 3 } = {}) {
-  const rows = [];
   const batches = chunkArray([...new Set(ids)], 80);
-  for (const group of chunkArray(batches, concurrency)) {
-    // Settle the whole group before releasing a load lock or falling back to cache.
-    const results = await Promise.allSettled(group.map((batch) => fetchBatch(batch)));
-    const failure = results.find((result) => result.status === "rejected");
-    if (failure) throw failure.reason;
-    rows.push(...results.flatMap((result) => result.value));
+  const rows = new Array(batches.length);
+  let cursor = 0, failed = false, failure;
+  async function worker() {
+    while (!failed && cursor < batches.length) {
+      const index = cursor++;
+      try { rows[index] = await fetchBatch(batches[index]); }
+      catch (error) {
+        if (!failed) failure = error;
+        failed = true;
+      }
+    }
   }
-  return rows;
+  // Drain outstanding reads before unlocking or falling back to the previous snapshot.
+  await Promise.all(Array.from({length: Math.min(batches.length, concurrency)}, worker));
+  if (failed) throw failure;
+  return rows.flat();
 }
 
 function yieldToBrowser() {
@@ -4128,19 +4132,12 @@ async function loadWorshipSetlistArchive({ force = false } = {}) {
     if (failure) throw failure.reason;
     const live = snapshots[0].value;
     const sources = snapshots[1].value;
-    const candidates = [];
-    const batches = chunkArray(sources.map((source) => source.id).filter(Boolean), 80);
-    // Bound concurrency so a growing archive cannot flood the API.
-    for (const group of chunkArray(batches, 3)) {
-      const results = await Promise.all(group.map((batch) =>
-        fetchSupabasePaged("mindex_worship_import_candidates", WORSHIP_IMPORT_CANDIDATE_LIST_SELECT, (query) =>
-          query
-            .in("import_source_id", batch)
-            .eq("candidate_level", "element")
-            .order("import_source_id", { ascending: true })
-            .order("sort_order", { ascending: true }))));
-      candidates.push(...results.flat());
-    }
+    const candidates = await fetchSupabaseBatches(sources.map(source => source.id).filter(Boolean), batch =>
+      fetchSupabasePaged("mindex_worship_import_candidates", WORSHIP_IMPORT_CANDIDATE_LIST_SELECT, query =>
+        query.in("import_source_id", batch)
+          .eq("candidate_level", "element")
+          .order("import_source_id", { ascending: true })
+          .order("sort_order", { ascending: true })));
     if (useCache) writeStaticSupabaseCache("worship_setlist_archive", cacheKey, [{ sources, candidates, live }]);
     state.worshipSetlistArchive = {
       sources,
@@ -5963,7 +5960,7 @@ async function loadPresenterHymnScoresForService(serviceId) {
   await loadHymnScoreManifest({ silent: true });
 }
 
-async function loadServiceItems(serviceId) {
+async function loadServiceItems(serviceId, hydratedSongs = null) {
   if (!serviceId) return;
   if (state.loadedWorshipServiceIds.has(serviceId)) {
     loadFullServiceSourceRefInBackground(serviceId);
@@ -6019,6 +6016,9 @@ async function loadServiceItems(serviceId) {
       && (state.module === "presenter" || isServiceDataModule());
     if (shouldHydrateLinkedSongsBeforeRender) {
       await loadSongsForIds(linkedSongIds);
+      if (hydratedSongs && hydratedSongs.repository === state.singleSongRepository) {
+        for (const id of linkedSongIds) hydratedSongs.ids.add(id);
+      }
     }
     if (state.selectedServiceId === serviceId && !state.dirty.service) {
       captureCleanFingerprint("service");
@@ -12408,9 +12408,7 @@ function warmWorshipScriptureReferencesForService(serviceId = state.selectedServ
   ) return Promise.resolve(false);
   const loadKey = String(serviceId);
   if (worshipScripturePreloadPromises.has(loadKey)) return worshipScripturePreloadPromises.get(loadKey);
-  const songIds = getServiceOutputItems(serviceId).map((item) => item.song_id).filter(Boolean);
-  const loadPromise = loadSongsForIds(songIds).then(() =>
-    preloadWorshipScriptureReferences(state.worshipSections, state.worshipElements, { serviceId })).then((loaded) => {
+  const loadPromise = preloadWorshipScriptureReferences(state.worshipSections, state.worshipElements, { serviceId }).then((loaded) => {
     if (loaded) refreshPresenterForService(serviceId);
     return loaded;
   }).finally(() => {
@@ -12424,8 +12422,7 @@ function warmServiceItemScriptureReferencesForService(serviceId = state.selected
   if (!serviceId || !state.client || !state.loadedWorshipServiceIds.has(serviceId)) return Promise.resolve(false);
   const loadKey = String(serviceId);
   if (serviceItemScripturePreloadPromises.has(loadKey)) return serviceItemScripturePreloadPromises.get(loadKey);
-  const songIds = getServiceOutputItems(serviceId).map((item) => item.song_id).filter(Boolean);
-  const loadPromise = loadSongsForIds(songIds).then(() => preloadServiceItemScriptureReferences(serviceId)).then((loaded) => {
+  const loadPromise = preloadServiceItemScriptureReferences(serviceId).then((loaded) => {
     if (loaded) refreshPresenterForService(serviceId);
     return loaded;
   }).finally(() => {
@@ -12458,11 +12455,15 @@ async function hydratePresenterServiceData(serviceId = state.selectedServiceId) 
     return presenterServiceHydrationPromises.get(targetServiceId);
   }
   const hydrationPromise = (async () => {
-    await loadServiceItems(targetServiceId);
+    // Reuse only reads completed by this hydration, never a previous visit.
+    const hydrated = state.singleSongRepository ? {repository:state.singleSongRepository, ids:new Set()} : null;
+    await loadServiceItems(targetServiceId, hydrated);
     await ensureFullServiceSourceRef(targetServiceId);
     const outputItems = getServiceOutputItems(targetServiceId);
     const songIds = outputItems.map((item) => item.song_id).filter(Boolean);
-    await loadSongsForIds(songIds);
+    const remaining = hydrated && hydrated.repository === state.singleSongRepository
+      ? songIds.filter(id => !hydrated.ids.has(id)) : songIds;
+    if (remaining.length) await loadSongsForIds(remaining);
     // Audio sources are ready now; scripture/score hydration must not delay buffering.
     warmSelectedServiceAudio(targetServiceId, state.services.find(service => service.id === targetServiceId), []);
     if (
@@ -15272,7 +15273,7 @@ function mountServiceBulletinWorkbench(service) {
     onStateChange: () => syncSaveButtonChrome(),
     serviceId: service.id,
     services: state.services.filter(serviceSupportsBulletin).sort((a,b) => b.date.localeCompare(a.date))
-      .map(s => ({id:s.id, label:`${formatServiceDate(s)} · ${serviceNavigationName(s)}`})),
+      .map(s => ({id:s.id, department:worshipAppServiceTypeId(s.type_id || s.service_type_id), label:`${formatServiceDate(s)} · ${serviceNavigationName(s)}`})),
     scope: state.client?.supabaseUrl || window.MINDEX_SUPABASE?.url || "local",
     getBackgrounds: () => worshipBackgroundTargets()
       .filter(({fileName}) => state.worshipBackgroundRegistry[fileName]?.dataUrl || WORSHIP_BACKGROUND_STATIC_FILES.has(fileName))

@@ -48,6 +48,14 @@ async function sourceLoader() {
   assert.equal(calls[5].roster_month,"2027-01");
   await assert.rejects(load("service-a",{rosterMonth:"2027-01"}), /확인하지 못했습니다/);
 
+  const hits=[];
+  const switchService=createSourceLoader({rpc:async(_,args)=>{
+    hits.push(!!args.known.aggregate);
+    const aggregate={...values.aggregate,service:{...values.aggregate.service,id:args.service_id}};
+    return {data:{tokens:initialTokens,changed:args.known.aggregate?{}:{...values,aggregate}}};
+  }},async(id,_,data)=>assert.equal(data.aggregate.service.id,id));
+  for(const id of ['a','b','c','a','d','b']) await switchService(id);
+  assert.deepEqual(hits,[false,false,false,true,false,false],'revalidate the last three service/month combinations');
   let probes = 0, fallbacks = 0;
   const legacy = createSourceLoader({rpc:async()=>{probes++;return {error:{
     code:"PGRST202",message:"Could not find the function public.get_bulletin_source_delta_v1",

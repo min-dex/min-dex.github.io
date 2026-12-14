@@ -422,12 +422,13 @@
   function createSourceLoader(client, projectSource) {
     const rpc = "get_bulletin_source_delta_v1";
     const groups = ["aggregate", "songs", "scriptures", "calendar", "services", "history", "monthly"];
-    let supported = typeof client?.rpc === "function", cache = null, request = 0;
+    const cache = new Map();
+    let supported = typeof client?.rpc === "function", request = 0;
     return async (id, settings = {}) => {
       if (!supported) return projectSource(id, settings);
       const eventsMonth = settings.eventsMonth || null, rosterMonth = settings.rosterMonth || null;
       const key = JSON.stringify([id, eventsMonth, rosterMonth]);
-      const prior = cache?.key === key ? cache : null;
+      const prior = cache.get(key);
       const serial = ++request;
       const {data, error} = await client.rpc(rpc, {
         service_id: id, events_month: eventsMonth, roster_month: rosterMonth,
@@ -435,7 +436,7 @@
       });
       if (error?.code === "PGRST202" && String(error.message).includes(rpc)) {
         supported = false;
-        cache = null;
+        cache.clear();
         return projectSource(id, settings);
       }
       if (error) throw error;
@@ -464,10 +465,12 @@
         ? prior.songMetadata : linkedSongMetadata(ids, songs.native, songs.legacy);
       const source = await projectSource(id, settings, {...values, songs: songMetadata,
         monthly: values.monthly === null ? null : validateMonthlySchedule(values.monthly, eventsMonth || aggregate.service.service_date.slice(0, 7))});
-      if (serial === request) {
+      if (supported && serial === request) {
         const songRevisions = sameSongs ? prior.songRevisions
           : Object.fromEntries(songs.native.map(record => [record.id, record.revision]));
-        cache = {key, tokens, values, ids, songMetadata, songRevisions};
+        cache.delete(key);
+        cache.set(key, {tokens, values, ids, songMetadata, songRevisions});
+        if (cache.size > 3) cache.delete(cache.keys().next().value);
       }
       return source;
     };
@@ -2092,6 +2095,13 @@
       }
       doc=documents.get(id);saveError=doc.saveError||"";const target=doc;q("[data-bulletin-service]").value=id;properties();status();
       try{
+        // Start the independent template read alongside the draft. Only the
+        // committed source can authorize applying it. Observe early rejections.
+        const department=options.services.find(service=>service.id===id)?.department;
+        const hint=TEMPLATE_KEYS[department];
+        const pending=hint&&options.loadTemplate
+          ? Promise.resolve().then(()=>options.loadTemplate(hint)).then(row=>({row}),error=>({error}))
+          : null;
         if(!target.dbLoaded||force){
           if(!options.loadDraft)throw new Error("주보 DB 연결이 필요합니다.");
           const beforeRead=JSON.stringify(snapshot(target));
@@ -2117,11 +2127,15 @@
         if(!target.settings.design&&source.date>="2026-10-01"&&!target.revision&&!target.hasLocal){target.settings.design="simple";target.frames=defaultFrames("simple");}
         if(TEMPLATE_KEYS[source.department]&&options.loadTemplate){
           try{
-            const row=await options.loadTemplate(templateKey());if(request!==serial||signal.aborted)return;
+            const key=templateKey();
+            const result=pending&&hint===key ? await pending : {row:await options.loadTemplate(key)};
+            if(request!==serial||signal.aborted)return;
+            if(Object.hasOwn(result,"error"))throw result.error;
+            const row=result.row;
             templateRow=row?normalizeTemplate(row):null;templateError="";
             if(templateRow&&!target.revision&&!target.hasLocal&&!target.settings.templateKey&&source.date>=templateRow.effective_from){applyTemplate(target,templateRow);}
             else if(templateRow)followTemplate(target,templateRow);
-          }catch(e){templateError=e.message;}
+          }catch(e){if(request!==serial||signal.aborted)return;templateError=e?.message||"공통 양식을 불러오지 못했습니다.";}
           target.templateChecked=true;
         }
         if(Object.hasOwn(target.fields,"eventsText")){target.months[source.eventsMonth]=target.fields.eventsText;delete target.fields.eventsText;}

@@ -28,6 +28,7 @@ def main():
                       state.songById = new Map();
                       state.songLookupSource = state.songs;
                       state.client = { from: () => ({}) };
+                      ensureSingleSongActivation = async () => false; // Legacy relational adapter fixture.
                       state.selectedServiceId = service.id;
                       let requests = 0;
                       let release;
@@ -46,8 +47,11 @@ def main():
                       for (let i = 0; i < 20; i++) renderPicker();
                       check(requests === 0, 'rendering must not start network requests');
                       check(renderPicker().includes('data-service-song-retry'), 'unavailable link needs retry');
+                      // The repository activation check yields before dispatching each read.
+                      const dispatched = () => new Promise(resolve => setTimeout(resolve, 0));
                       const first = loadSongsForIds([songId]);
                       const duplicate = loadSongsForIds([songId]);
+                      await dispatched();
                       const html = renderServiceSongPicker(item, 0, model);
                       check(html.includes('연결된 찬양 불러오는 중'), 'pending state');
                       check(!html.includes('data-service-song-retry'), 'no concurrent retry');
@@ -64,6 +68,7 @@ def main():
                       check(!serviceItemSongSelectionInvalid({...item, song_id: null, version_id: null, song_version_id: null, raw_title: ''}, service), 'genuinely empty slot stays valid');
                       fail = false;
                       const empty = loadSongsForIds([songId]);
+                      await dispatched();
                       release();
                       await empty;
                       for (let i = 0; i < 20; i++) renderPicker();
@@ -101,6 +106,7 @@ def main():
                       const retry = host.querySelector('[data-service-song-retry]');
                       handleDetailClick({target: retry});
                       handleDetailClick({target: retry});
+                      await dispatched();
                       check(retry.disabled && requests === 3, 'retry click must deduplicate and disable');
                       state.selectedServiceId = 'another-service';
                       item.raw_title = '사용자 편집 중';
@@ -109,7 +115,8 @@ def main():
                       check(renders === 0, 'late response must not redraw another service');
                       check(item.raw_title === '사용자 편집 중', 'late response overwrote draft');
                       check(item.song_version_id === '22222222-2222-4222-8222-222222222222', 'late response cleared version');
-                      check(renderPicker().includes('data-service-song-clear'), 'success restores linked picker');
+                      check(serviceItemEditorModel(item,{service}).linkedSong?.id===songId,'success restores saved link');
+                      check(renderPicker().includes('svc-song-picker--linked')&&!renderPicker().includes('연결된 찬양을 불러오지 못했습니다'),'success restores linked picker');
                       check(requests === 3, 'unexpected extra requests');
                       return 'PASS bounded loading, retry, save guard and late response';
                     }

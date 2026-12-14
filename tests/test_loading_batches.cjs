@@ -21,6 +21,15 @@ const pause = ms => new Promise(resolve=>setTimeout(resolve,ms));
  });
  assert.equal(peak,3);assert.deepEqual(Array.from(rows),ids,'all rows in input order despite out-of-order completion');
  assert.equal((await ctx.fetchSupabaseBatches([],()=>assert.fail())).length,0);
+ let releaseSlow, started=[];
+ const staggered=ctx.fetchSupabaseBatches(ids,async batch=>{
+  started.push(batch[0]);
+  if(!batch[0])await new Promise(resolve=>releaseSlow=resolve);
+  return batch;
+ });
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(started,[0,80,160,240,320],'free workers should advance during slow first read');
+ releaseSlow();assert.deepEqual(Array.from(await staggered),ids);
  let settled=0,calls=0;
  await assert.rejects(ctx.fetchSupabaseBatches(ids,async batch=>{
   calls++;await pause(batch[0]===0?1:10);settled++;if(batch[0]===0)throw Error('offline');return batch;
