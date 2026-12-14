@@ -205,6 +205,40 @@ class PublishedUpgradeIdentity(unittest.TestCase):
     upgrade.obtain_published_installer(root/'fourth.exe',row,'1.0.0','')
     self.assertEqual(len(downloads),3)
 
+ def test_readonly_installer_cache_links_and_copy_fallback(self):
+  import verify_published_upgrade as upgrade
+  data=b'verified installer'
+  row={'file':'Mindex-1.0.0-win-x64.exe','bytes':len(data),'sha256':hashlib.sha256(data).hexdigest()}
+  with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ,{'MINDEX_PUBLISHED_CACHE':folder}):
+   root=pathlib.Path(folder)
+   cached=root/(row['sha256']+'-'+row['file'])
+   first,second,third=(root/name for name in ('first','second','third'))
+   with patch.object(upgrade,'download_published_installer',side_effect=lambda dest,*_:dest.write_bytes(data)) as download:
+    with patch.object(upgrade.shutil,'copyfile',side_effect=AssertionError('unnecessary copy')):
+     upgrade.obtain_published_installer(first,row,'1.0.0','')
+     self.assertTrue(first.samefile(cached))
+     first.unlink()
+     with patch.object(upgrade,'file_matches',wraps=upgrade.file_matches) as verify:
+      upgrade.obtain_published_installer(second,row,'1.0.0','')
+      verify.assert_called_once_with(second,row)
+     self.assertTrue(second.samefile(cached))
+     second.unlink()
+    with patch.object(upgrade.os,'link',side_effect=OSError('cross-device')):
+     upgrade.obtain_published_installer(third,row,'1.0.0','')
+     self.assertEqual(third.read_bytes(),data)
+     self.assertFalse(third.samefile(cached))
+     third.unlink()
+     with patch.object(upgrade.shutil,'copyfile',side_effect=lambda src,dst:dst.write_bytes(b'x'*len(data))):
+      with self.assertRaisesRegex(RuntimeError,'integrity mismatch'):
+       upgrade.obtain_published_installer(third,row,'1.0.0','')
+     third.unlink()
+     cached.unlink()
+     upgrade.obtain_published_installer(third,row,'1.0.0','')
+     self.assertEqual(cached.read_bytes(),data)
+     self.assertFalse(third.samefile(cached))
+    self.assertEqual(download.call_count,2)
+    self.assertFalse(list(root.glob('*.partial')))
+
  def test_failed_old_install_acceptance_stops_before_candidate_install(self):
   import io, types, verify_published_upgrade as upgrade
   with tempfile.TemporaryDirectory() as folder:

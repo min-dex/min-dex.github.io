@@ -289,16 +289,19 @@ upgrade checks remain part of the desktop gate.
 
 Because a published asset is immutable, each runner OS/architecture restores it
 from an `actions/cache` entry keyed by that fixture file. The verifier uses a
-cached file only after its size and SHA-256 match the receipt; otherwise it
-downloads the asset again and refreshes the cache. The cache only removes the
-variable release-CDN transfer (0.7–17.6 minutes observed on 2026-12-06).
+cached file only after its size and SHA-256 match the receipt. On the same
+volume the disposable installer path and cache may hard-link the immutable
+file. Check the actual installer path before use and never modify the linked
+file. If linking fails, verify both the cache and its independent copy. A
+damaged cache entry is replaced atomically after verified download. This
+does not change any install, restart, preservation or publication checks.
 
 Intel acceptance downloads only `mindex-mac-x64-test` and
 `mindex-mac-x64-internal`. The Mac `mindex-mac-test`/`mindex-mac-internal`
 artifacts exclude those x64 installers, and internal publication still merges
 every `mindex-*-internal` artifact into the same three-installer set.
 
-The retained published baseline is 1.2.10. Update
+The retained published baselines are 1.2.10, 1.2.12, 1.2.16, 1.2.17 and 1.2.18. Update
 `tests/fixtures/published-desktop-upgrades.json` and the required baseline in
 `tests/verify_published_upgrade.py` before retiring a baseline release. Wait
 for the full desktop gate on main and for earlier runs that use the old

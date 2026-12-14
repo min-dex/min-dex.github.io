@@ -86,6 +86,42 @@ class DesktopDelta(unittest.TestCase):
             self.assertIsNone(delta.installer_patch(root, other, '1.2.18'))
             self.assertFalse(list(root.glob('new.exe.*')))
 
+    def test_preflight_reuses_blocks_and_emits_identical_patch(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            original = random.Random(413).randbytes(4 * delta.LIMIT)
+            (root / 'app.asar').write_bytes(original)
+            candidate = root / 'sample.dmg'
+            raw = b'prefix' + original + b'suffix'
+            candidate.write_bytes(raw)
+            reference = io.BytesIO()
+            sha, size, reused = delta.build(root, io.BytesIO(raw), reference)
+            reads = []
+            original_open = Path.open
+
+            def tracked(path, *args, **kwargs):
+                stream = original_open(path, *args, **kwargs)
+                if path == candidate:
+                    read = stream.read
+
+                    def measure(*args):
+                        block = read(*args)
+                        reads.append(len(block))
+                        return block
+                    stream.read = measure
+                return stream
+
+            with mock_patch.object(Path, 'open', tracked):
+                patch, got_sha, got_size = delta.installer_patch(root, candidate, '1.2.18')
+            self.assertEqual((sha, size), (got_sha, got_size))
+            self.assertEqual(patch.read_bytes(), reference.getvalue())
+            self.assertEqual(sum(reads), size + (size - reused))
+            patch.unlink()
+            with mock_patch.object(delta, 'restore', side_effect=ValueError('bad output')):
+                with self.assertRaisesRegex(ValueError, 'bad output'):
+                    delta.installer_patch(root, candidate, '1.2.18')
+            self.assertFalse(patch.exists())
+
     def test_no_delimiter_boundaries(self):
         raw = bytes(delta.LIMIT * 2 + 1)
         self.assertEqual([len(b) for b in delta.blocks(io.BytesIO(raw))], [delta.LIMIT, delta.LIMIT, 1])

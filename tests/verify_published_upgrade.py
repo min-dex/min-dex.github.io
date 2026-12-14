@@ -146,18 +146,37 @@ def obtain_published_installer(installer, record, version, token):
     """
     folder = os.environ.get('MINDEX_PUBLISHED_CACHE', '')
     cached = Path(folder) / (record['sha256'] + '-' + record['file']) if folder else None
-    if cached and file_matches(cached, record):
-        shutil.copyfile(cached, installer)
-        if not file_matches(installer, record):
-            raise RuntimeError('Published installer integrity mismatch')
-        print(f'Published installer {version}: verified runner cache', flush=True)
-        return
+    if cached and cached.is_file() and not cached.is_symlink():
+        # A read-only installer can share an inode in the disposable runner.
+        # Verify the exact path handed to the installer, including on copy fallback.
+        try:
+            os.link(cached, installer)
+        except FileExistsError:
+            raise
+        except OSError:
+            if file_matches(cached, record):
+                shutil.copyfile(cached, installer)
+                if not file_matches(installer, record):
+                    raise RuntimeError('Published installer integrity mismatch')
+                print(f'Published installer {version}: verified cache copy', flush=True)
+                return
+        else:
+            if file_matches(installer, record):
+                print(f'Published installer {version}: verified runner cache', flush=True)
+                return
+            installer.unlink()
     download_published_installer(installer, record, version, token)
     if cached:
         cached.parent.mkdir(parents=True, exist_ok=True)
-        partial = cached.with_name(cached.name + '.partial')
-        shutil.copyfile(installer, partial)
-        os.replace(partial, cached)
+        partial = cached.with_name(cached.name + '.' + uuid.uuid4().hex + '.partial')
+        try:
+            try:
+                os.link(installer, partial)
+            except OSError:
+                shutil.copyfile(installer, partial)
+            os.replace(partial, cached)
+        finally:
+            partial.unlink(missing_ok=True)
 
 
 def main():

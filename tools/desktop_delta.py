@@ -55,24 +55,39 @@ def index(resources):
     return result
 
 
-def build(resources, src, dest, known=None):
-    if known is None:
-        known = index(resources)
-    digest = hashlib.sha256()
-    reused = total = 0
+def reference(known, data):
+    key = hashlib.sha256(data).digest()
+    match = known.get(key)
+    if match is None:
+        return None
+    file_id, offset, length = match
+    return b'R' + file_id + struct.pack('>QI', offset, length) + key
+
+
+def literal(data):
+    return b'L' + struct.pack('>I', len(data)) + data
+
+
+@contextmanager
+def encoder(dest):
     with gzip.GzipFile(filename='', fileobj=dest, mode='wb', mtime=0, compresslevel=6) as out:
         out.write(MAGIC)
+        yield out
+        out.write(b'E')
+
+
+def build(resources, src, dest):
+    known = index(resources)
+    digest = hashlib.sha256()
+    reused = total = 0
+    with encoder(dest) as out:
         for data in blocks(src):
             digest.update(data)
             total += len(data)
-            key = hashlib.sha256(data).digest()
-            if key in known:
-                file_id, offset, length = known[key]
-                out.write(b'R' + file_id + struct.pack('>QI', offset, length) + key)
+            ref = reference(known, data)
+            if ref:
                 reused += len(data)
-            else:
-                out.write(b'L' + struct.pack('>I', len(data)) + data)
-        out.write(b'E')
+            out.write(ref or literal(data))
     return digest.hexdigest(), total, reused
 
 
@@ -128,7 +143,7 @@ def restore(resources, patch, expected, size, dest=None):
 
 @contextmanager
 def exclusive_output(path):
-    stream = path.open('xb')
+    stream = path.open('x+b')
     try:
         with stream:
             yield stream
@@ -141,22 +156,38 @@ def installer_patch(resources, candidate, base_version):
     """Only transport exact installer bytes when at least 20% can be reused."""
     known = index(resources)
     budget = candidate.stat().st_size * 4 // 5
+    # Plan offsets only. Never buffer the full installer or compress a rejected one.
     remaining = budget
+    digest = hashlib.sha256()
+    plan = []
+    size = 0
     with candidate.open('rb') as src:
         for data in blocks(src):
-            if hashlib.sha256(data).digest() not in known:
+            ref = reference(known, data)
+            if ref is None:
                 remaining -= len(data)
                 if remaining < 0:
                     return None
-    patch = candidate.with_name(candidate.name + '.from-' + base_version + '.delta')
-    with candidate.open('rb') as src, exclusive_output(patch) as out:
-        sha, size, reused = build(resources, src, out, known)
-    if patch.stat().st_size > budget:
-        patch.unlink()
-        return None
-    with patch.open('rb') as stream:
-        restore(resources, stream, sha, size)
-    return patch, sha, size
+            plan.append(ref or (size, len(data)))
+            digest.update(data)
+            size += len(data)
+        sha = digest.hexdigest()
+        patch = candidate.with_name(candidate.name + '.from-' + base_version + '.delta')
+        with exclusive_output(patch) as dest:
+            with encoder(dest) as out:
+                for item in plan:
+                    if isinstance(item, bytes):
+                        out.write(item)
+                    else:
+                        offset, length = item
+                        src.seek(offset)
+                        out.write(literal(src.read(length)))
+            if dest.tell() <= budget:
+                dest.seek(0)
+                restore(resources, dest, sha, size)
+                return patch, sha, size
+    patch.unlink()
+    return None
 
 
 if __name__ == '__main__':

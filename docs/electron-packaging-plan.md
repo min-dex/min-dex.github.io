@@ -556,7 +556,9 @@ to the full installer for missing or corrupt resources.
 The church updater uses the actual DMG or EXE as its reconstruction target.
 The tar measurement above is a separate diagnostic. During the latest pinned
 upgrade check, generate an optional patch against the old installed resources
-before replacing the fixture. Skip if less than 20% of the installer bytes
+before replacing the fixture. During the eligibility scan, hash the target
+and retain D2 references and literal offsets only. Re-read just the literal
+ranges to emit the patch. Skip if less than 20% of the installer bytes
 are reusable or the patch exceeds 80% of the full download. Verify the exact
 installer by both the Python builder and Node desktop decoder. Bind patch
 bytes to the same tested source and run as the full candidate, and check
