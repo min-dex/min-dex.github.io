@@ -40,3 +40,20 @@ assert.equal(fixed.public[0].entries.length,1);
 assert.equal(fixed.public[1].entries.length,0);
 assert.deepEqual(fixed.special.map(s=>s.source.service_date),['2026-11-02','2026-11-05']);
 console.log('PASS Wednesday month/week, fixed empty slots and date-ordered special services');
+
+// A growing archive must not reread every date once per week.
+let dateReads=0;
+const history=Array.from({length:208},(_,i)=>{
+  const day=new Date(Date.UTC(2023,0,1+i*7)).toISOString().slice(0,10);
+  return {source:{get service_date(){dateReads++;return day},service_type_id:'wed'},candidates:[{}]};
+});
+const weeks=build(history);
+assert.equal(weeks.length,208);
+assert.equal(dateReads,history.length);
+assert.equal(weeks[0].key,'2026-12-20');
+assert.equal(weeks.at(-1).key,'2023-01-01');
+const crossing=build([entry('2025-12-28','sun_3rd',['온세대']),entry('invalid','wed')],
+  [{id:'jan',service_date:'2026-01-02',service_type_id:'children'}]);
+assert.equal(crossing.length,1);
+assert.equal(crossing[0].entries[1].weeklyStatus,'집회 없음');
+console.log('PASS single date scan, invalid date exclusion and cross-year shared week');

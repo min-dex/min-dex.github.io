@@ -27,12 +27,19 @@
     return {public:row(publicSlots),departments:row(departmentSlots),special};
   }
   function build(entries = [], services = []) {
-    const usable = services.filter(s=>type(s.service_type_id)!=='sunday-first');
-    const keys=[...entries.map(e=>week(e.source.service_date)),...usable.map(s=>week(s.service_date))].filter(Boolean).sort();
+    // Index once per build. Keep input order within each week, including across years.
+    const weeks=new Map();
+    function addRow(day,kind,row) {
+      const key=week(day);
+      if(!key)return;
+      if(!weeks.has(key))weeks.set(key,{actual:[],scheduled:[]});
+      weeks.get(key)[kind].push(row);
+    }
+    for(const entry of entries)addRow(entry.source.service_date,'actual',entry);
+    for(const service of services)if(type(service.service_type_id)!=='sunday-first')addRow(service.service_date,'scheduled',service);
     const groups=[];
-    for(const key of new Set(keys)) {
-      const actual=entries.filter(e=>week(e.source.service_date)===key);
-      const scheduled=usable.filter(s=>week(s.service_date)===key);
+    for(const key of [...weeks.keys()].sort().reverse()) {
+      const {actual,scheduled}=weeks.get(key);
       const main=actual.find(e=>type(e.source.service_type_id)==='sunday-main')?.source || scheduled.find(s=>type(s.service_type_id)==='sunday-main');
       const allGeneration=main && /온세대/.test(aliases(main));
       const cells=actual.map(e=>{
@@ -50,7 +57,7 @@
       }
       if(cells.length)groups.push({...info(key),entries:cells});
     }
-    return groups.reverse();
+    return groups;
   }
   root.MindexWorshipWeek={build,info,layout};
 })(typeof window==='undefined'?globalThis:window);

@@ -34,6 +34,12 @@ try:
     const week=worshipSetlistArchiveWeek('2027-01-01');check(week.title==='12월 5주'&&week.range.includes('2026년')&&week.range.includes('2027년'),'Wednesday grouping');
     state.worshipSetlistArchiveYear='2026';state.worshipSetlistArchiveMonth='01';renderServiceSetlistArchiveDetail();
     check(refs.detailPane.querySelectorAll('.svc-setlist-entry').length===1,'combined month');
+    const originalLinks=worshipSetlistCandidateLinks,lookedUp=[];
+    worshipSetlistCandidateLinks=c=>{lookedUp.push(c.raw_title);return originalLinks(c)};
+    state.search='곡-1';renderServiceSetlistArchiveDetail();
+    check(lookedUp.length>0&&lookedUp.every(t=>t==='곡-1'),'resolved songs outside selected month');
+    check(refs.detailPane.querySelectorAll('.svc-setlist-entry').length===1,'filtered search lost matching card');
+    worshipSetlistCandidateLinks=originalLinks;
     state.search='no match';renderServiceSetlistArchiveDetail();check(refs.detailPane.querySelector('option[value="2025"]'),'search removed year');
     check(before===JSON.stringify(state.worshipSetlistArchive),'original mutated');
     return 'PASS 2025–2027 card IDs, aliases, leaders, year/month, Wednesday boundary, both views and originals unchanged';

@@ -25123,7 +25123,7 @@ function filterWorshipSetlistArchivePeriod(entries = []) {
   });
 }
 
-function renderWorshipSetlistArchiveNavigation(entries, allEntries = entries) {
+function renderWorshipSetlistArchiveNavigation(groups, allEntries) {
   const year = normalizedSetlistArchiveYear(state.worshipSetlistArchiveYear);
   const period = `<div class="svc-setlist-navigation svc-setlist-period" role="group" aria-label="콘티 기간 선택">
     <select data-setlist-period="year" aria-label="연도">${worshipSetlistArchiveYears(allEntries).map(value => `<option value="${value}" ${value === year ? "selected" : ""}>${value}년</option>`).join("")}</select>
@@ -25131,7 +25131,7 @@ function renderWorshipSetlistArchiveNavigation(entries, allEntries = entries) {
   </div>`;
   const filters = `<div class="svc-setlist-filters">${period}${renderSetlistDefaultLeader()}</div>`;
   if (state.worshipSetlistArchiveView !== "service") return filters;
-  return filters + `<nav class="svc-setlist-navigation" aria-label="예배별 바로가기">${groupWorshipSetlistArchiveEntries(entries, "service").map(group =>
+  return filters + `<nav class="svc-setlist-navigation" aria-label="예배별 바로가기">${groups.map(group =>
     `<button type="button" data-setlist-jump="setlist-group-${escapeAttr(group.key)}">${escapeHtml(group.title)}</button>`).join("")}</nav>`;
 }
 
@@ -25145,7 +25145,8 @@ function renderServiceSetlistArchiveDetail({ background = false } = {}) {
   const allEntries = window.MindexWorshipWeek
     ? window.MindexWorshipWeek.build(rawEntries, archive.live?.services || []).flatMap(group => group.entries)
     : rawEntries;
-  const entries = filterWorshipSetlistArchivePeriod(filterWorshipSetlistArchiveEntries(allEntries));
+  const entries = filterWorshipSetlistArchiveEntries(filterWorshipSetlistArchivePeriod(allEntries));
+  const groups = groupWorshipSetlistArchiveEntries(entries);
   refs.detailPane.innerHTML = `
     <div class="service-date-list service-date-list--setlists">
       <div class="service-section-head">
@@ -25162,8 +25163,8 @@ function renderServiceSetlistArchiveDetail({ background = false } = {}) {
         </div>
       </div>
       ${archive.error ? `<p class="service-no-results">${escapeHtml(archive.error)}</p>` : ""}
-      ${renderWorshipSetlistArchiveNavigation(entries, allEntries)}
-      ${archive.loading && !archive.loaded ? renderLoadingDetail() : renderWorshipSetlistArchiveGroups(entries)}
+      ${renderWorshipSetlistArchiveNavigation(groups, allEntries)}
+      ${archive.loading && !archive.loaded ? renderLoadingDetail() : renderWorshipSetlistArchiveGroups(groups)}
     </div>`;
   finishDetailRender();
 }
@@ -25198,8 +25199,7 @@ function groupWorshipSetlistArchiveEntries(entries = [], view = state.worshipSet
   return result;
 }
 
-function renderWorshipSetlistArchiveGroups(entries = []) {
-  const groups = groupWorshipSetlistArchiveEntries(entries);
+function renderWorshipSetlistArchiveGroups(groups) {
   if (!groups.length) return `<p class="service-no-results">${normalizedSetlistArchiveYear(state.worshipSetlistArchiveYear)}년${state.worshipSetlistArchiveMonth ? ` ${Number(state.worshipSetlistArchiveMonth)}월` : ""}에 표시할 찬양 콘티가 없습니다.</p>`;
   return `
     <div class="svc-setlist-month-groups">
