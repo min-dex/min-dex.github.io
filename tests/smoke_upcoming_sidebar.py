@@ -71,6 +71,14 @@ try:
       refreshUpcomingTodayLabels(new Date('2026-11-03T15:00:00Z'));
       check(document.querySelectorAll('[data-upcoming-date="2026-11-01"].is-today').length===0,'previous today retained');
       check(document.querySelectorAll('[data-upcoming-date="2026-11-04"][aria-current="date"]').length===1,'midnight highlight missing');
+      const query=document.querySelectorAll;
+      let scans=0;
+      Object.defineProperty(document,'hidden',{configurable:true,value:true});
+      try {
+        document.querySelectorAll=function(...args){scans++;return query.apply(this,args)};
+        for(let i=0;i<240;i++)check(departmentRefreshBlocked(),'hidden refresh allowed');
+        check(scans===0,'hidden refresh scanned the DOM');
+      } finally {delete document.hidden;document.querySelectorAll=query}
       check(before===JSON.stringify(rows),'data changed');return {width:innerWidth,groups:groups.length};
      }''')
      print(engine,theme,'PASS',result,flush=True)

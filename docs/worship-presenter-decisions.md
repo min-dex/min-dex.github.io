@@ -6278,3 +6278,6 @@ Measure first frame and controller completion separately using the JSON frame ke
 배경 관리의 기본 타일은 기존 1280px WebP 미리보기를 사용하고, 실패하면 원본 PNG로 한 번만 대체한다. 등록한 이미지는 그대로 사용한다. 선택을 바꿀 때 타일 이미지를 다시 만들지 않고 경로·상태·등록 및 다운로드 대상을 갱신한다. 미등록 파일 선택은 다른 대상으로 넘기지 않는다. 송출·인쇄·다운로드 원본은 유지한다.
 
 송출 이미지 예열은 현재 장과 실시간 말씀을 먼저 처리하고, 거리가 같으면 앞 장부터 읽는다. 서로 다른 이미지 360개를 확보하면 탐색을 끝낸다. 예배 진입 시 동영상 예열은 첫 재생 가능 위치부터 서로 다른 영상 두 개를 찾으면 끝낸다.
+
+### 2026-12-14 · Keynote playback cache lifetime
+Release per-client manifest watchers after success or failure. Trim settled manifests toward 12 entries while protecting pending work, the latest completion, loaded players and decks referenced by the selected or presenting slide list. Protect by deck URL and hash, since the same service can replace a deck. Retain up to 64 recent preview references and 128 retry identifiers. A delayed failure must not remove a newer player request for the same key. These are in-memory playback caches only. Original files, downloaded worship assets and persisted checkpoints stay intact.

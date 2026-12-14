@@ -165,6 +165,19 @@ try:
    last=page.evaluate('state.presenter.index');page.evaluate('runPresenterAction("next","cards-service",{scroll:false})')
    page.wait_for_function('!root._keynoteHtml')
    assert page.evaluate('state.presenter.index')==last+1
+   page.evaluate('''async()=>{
+    const asset=cardAsset.keynoteHtml,key=asset.url+'|'+asset.sha256;
+    const saved=presenterKeynoteHtmlManifests.get(key);
+    check(saved.value&&!saved.watchers.size,'settled manifest retained clients');
+    const pending={watchers:new Map()};
+    presenterKeynoteHtmlManifests.set('pending',pending);
+    for(let i=0;i<30;i++)presenterKeynoteHtmlManifests.set('old'+i,{value:cardManifest});
+    trimKeynoteManifests('old29');
+    check(presenterKeynoteHtmlManifests.size===12&&presenterKeynoteHtmlManifests.get(key)===saved,'lost active deck or retained old decks');
+    check(presenterKeynoteHtmlManifests.get('pending')===pending,'pending manifest evicted');
+    for(let i=0;i<200;i++)rememberKeynoteReconnect('retry'+i);
+    check(presenterKeynoteHtmlReconnects.size===128&&presenterKeynoteHtmlReconnects.has('retry199'),'reconnect retention');
+   }''')
    assert not errors,errors
    print('PASS',engine,'24 common cards, offline selection, exact native jump/build sync, one frame, races, restore, last-build handoff and memo preservation',flush=True)
    browser.close()

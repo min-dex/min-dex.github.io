@@ -116,6 +116,33 @@ try:
               check(firstRect.bottom>pane.top&&firstRect.top<pane.bottom&&firstRect.left<pane.right&&firstRect.right>pane.left,
                 'superseded deferred scroll moved away from the latest slide');
               check(viewport.style.overflowAnchor===anchor,'overflow anchor not restored');
+              // A tab can close without any later scroll event on its old viewport.
+              const oldObserver=window.IntersectionObserver, groupSlides=groupPresenterSlidesBySection;
+              const prepare=syncPresenterPreparedPreview;
+              let callback, passes=0, previews=0;
+              const listeners=new Set(), add=viewport.addEventListener, remove=viewport.removeEventListener;
+              try {
+                viewport.addEventListener=function(k,f,o){if(k==='scroll')listeners.add(f);add.call(this,k,f,o)};
+                viewport.removeEventListener=function(k,f,o){if(k==='scroll')listeners.delete(f);remove.call(this,k,f,o)};
+                window.IntersectionObserver=class{constructor(fn){callback=fn}observe(){}unobserve(){}disconnect(){}};
+                const board=root.querySelector('.svc-slide-board');
+                board.innerHTML=new DOMParser().parseFromString(renderPresenterSlideBoard(slides,0,service.id),'text/html').body.firstElementChild.innerHTML;
+                mountDeferredPresenterBoardSections(root,service.id,slides);
+                const stale=callback;
+                mountDeferredPresenterBoardSections(root,service.id,slides);
+                const entries=[...board.querySelectorAll('[data-presenter-deferred-board-section]')].slice(0,4).map(target=>({target,isIntersecting:true}));
+                check(entries.length===4&&listeners.size===1,'remount duplicated handler');
+                groupPresenterSlidesBySection=(...args)=>{passes++;return groupSlides(...args)};
+                syncPresenterPreparedPreview=()=>previews++;
+                stale(entries);check(!passes,'stale observer ran');
+                callback(entries);
+                check(passes===1&&!previews&&entries.every(e=>!e.target.isConnected),'deferred batch repeated work');
+                root.remove();await Promise.resolve();
+                check(!listeners.size&&!root._presenterBoardObserver,'closed board retained listeners');
+              } finally {
+                groupPresenterSlidesBySection=groupSlides;syncPresenterPreparedPreview=prepare;
+                window.IntersectionObserver=oldObserver;viewport.addEventListener=add;viewport.removeEventListener=remove;
+              }
               return 'PASS '+(focused?'horizontal':'vertical')+' one-pass scroll, viewport ownership and deferred thumbnails';
             }''', focused), flush=True)
             browser.close()

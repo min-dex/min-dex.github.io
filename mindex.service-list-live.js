@@ -118,7 +118,7 @@ function refreshUpcomingTodayLabels(now = new Date()) {
 }
 (() => {
   if (isPresenterOutputRoute()) return;
-  const refresh = () => refreshUpcomingTodayLabels();
+  const refresh = () => { if (!document.hidden) refreshUpcomingTodayLabels(); };
   document.addEventListener('visibilitychange', refresh);
   window.addEventListener('focus', refresh);
   window.addEventListener('pageshow', refresh);

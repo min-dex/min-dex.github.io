@@ -70,39 +70,33 @@ function renderDeferredPresenterBoardSection(group, serviceId, groupIndex) {
 function mountDeferredPresenterBoardSections(root, serviceId, slides) {
   root?._presenterBoardObserver?.disconnect?.();
   if (!root?.isConnected || !serviceId || typeof IntersectionObserver === "undefined") return;
-  const deferredSections = [...root.querySelectorAll("[data-presenter-deferred-board-section]")];
+  const deferredSections = root.querySelectorAll("[data-presenter-deferred-board-section]");
   if (!deferredSections.length) return;
   const viewport = root.dataset.focusView === "true" ? root.querySelector(".svc-slide-board")
     : refs.detailPane?.isConnected ? refs.detailPane : null;
-  const hydrateVisible = () => hydrateVisibleDeferredPresenterBoardSections(root, serviceId, slides, viewport);
-  if (root._presenterBoardDeferredScrollHandler && root._presenterBoardDeferredScrollViewport) {
-    root._presenterBoardDeferredScrollViewport.removeEventListener("scroll", root._presenterBoardDeferredScrollHandler);
-  }
-  if (viewport) {
-    root._presenterBoardDeferredScrollViewport = viewport;
-    root._presenterBoardDeferredScrollHandler = () => {
-      if (!root.isConnected) {
-        viewport.removeEventListener("scroll", root._presenterBoardDeferredScrollHandler);
-        return;
-      }
-      // A fast wheel/touch scroll can cross the observer margin before its callback.
-      // Fill visible placeholders in the scroll event so the controller never rests blank.
-      hydrateVisible();
-    };
-    viewport.addEventListener("scroll", root._presenterBoardDeferredScrollHandler, { passive: true });
-  }
-  const observer = new IntersectionObserver((entries) => {
-    entries.forEach((entry) => {
-      if (!entry.isIntersecting) return;
-      observer.unobserve(entry.target);
-      hydrateDeferredPresenterBoardSection(root, serviceId, slides, Number(entry.target.dataset.presenterBoardGroupIndex));
-    });
+  const scroll = () => hydrateVisibleDeferredPresenterBoardSections(root, serviceId, slides, viewport);
+  const removal = new MutationObserver(() => { if (!root.isConnected) binding.disconnect(); });
+  const observer = new IntersectionObserver(entries => {
+    if (!root.isConnected || root._presenterBoardObserver !== binding) return;
+    const sections = entries.filter(e => e.isIntersecting && root.contains(e.target)).map(e => e.target);
+    if (sections.length) hydratePresenterSectionBatch(root, serviceId, slides, sections);
   }, { root: viewport, rootMargin: root.dataset.focusView === "true" ? "0px 720px" : "720px 0px" });
-  root._presenterBoardObserver = observer;
-  deferredSections.forEach((section) => observer.observe(section));
-  // Initial groups are already mounted. Let the observer measure the new board
-  // after layout; synchronous rectangle reads here block first paint. Explicit
-  // scrolling still hydrates visible placeholders immediately via the handler.
+  const binding = root._presenterBoardObserver = {
+    observer,
+    disconnect() {
+      observer.disconnect();
+      removal.disconnect();
+      viewport?.removeEventListener("scroll", scroll);
+      if (root._presenterBoardObserver === binding) delete root._presenterBoardObserver;
+    },
+  };
+  // Observe only ancestor replacement, never thumbnail mutations inside the board.
+  for (let parent = root.parentElement; parent; parent = parent.parentElement) {
+    removal.observe(parent, { childList: true });
+    if (parent === refs.detailPane) break;
+  }
+  viewport?.addEventListener("scroll", scroll, { passive: true });
+  deferredSections.forEach(section => observer.observe(section));
 }
 
 function hydrateVisibleDeferredPresenterBoardSections(root, serviceId, slides, viewport = refs.detailPane) {
@@ -115,10 +109,7 @@ function hydrateVisibleDeferredPresenterBoardSections(root, serviceId, slides, v
       return rect.bottom > viewportRect.top - padding && rect.top < viewportRect.bottom + padding
         && (root.dataset.focusView !== "true" || (rect.right > viewportRect.left - padding && rect.left < viewportRect.right + padding));
     }).slice(0, 3);
-    batch = 0;
-    for (const section of candidates) {
-      if (hydrateDeferredPresenterBoardSection(root, serviceId, slides, Number(section.dataset.presenterBoardGroupIndex))) batch++;
-    }
+    batch = candidates.length ? hydratePresenterSectionBatch(root, serviceId, slides, candidates) : 0;
     hydratedCount += batch;
     // Replacing estimates can reveal more sections. Stop prefetching after the first pass.
     padding = 0;
@@ -126,46 +117,56 @@ function hydrateVisibleDeferredPresenterBoardSections(root, serviceId, slides, v
   return hydratedCount;
 }
 
-function hydrateDeferredPresenterBoardSection(root, serviceId, slides, groupIndex) {
-  return withServiceItemsScope(() => hydrateDeferredPresenterBoardSectionUnscoped(root, serviceId, slides, groupIndex));
+function hydrateDeferredPresenterBoardSection(root, serviceId, slides, groupIndex, groups) {
+  if (!root?.isConnected || !Number.isInteger(groupIndex)) return false;
+  const target = root.querySelector(`[data-presenter-deferred-board-section][data-presenter-board-group-index="${groupIndex}"]`);
+  return !!target && hydratePresenterSectionBatch(root, serviceId, slides, [target], groups) > 0;
 }
 
-function hydrateDeferredPresenterBoardSectionUnscoped(root, serviceId, slides, groupIndex) {
-  if (!root?.isConnected || !Number.isInteger(groupIndex)) return false;
-  const placeholder = root.querySelector(`[data-presenter-deferred-board-section][data-presenter-board-group-index="${groupIndex}"]`);
-  if (!placeholder) return false;
-  const groups = groupPresenterSlidesBySection(slides, serviceId);
-  const group = groups[groupIndex];
-  if (!group) return false;
-  const activeIndex = presenterBoardActiveIndex(slides, state.presenter.serviceId === serviceId, state.presenter.index);
-  const template = document.createElement("template");
-  template.innerHTML = renderPresenterBoardSection(group, activeIndex, serviceId).trim();
-  // An estimated section above the viewport can grow after an outline jump.
-  // Keep the following content stationary when the real thumbnails replace it.
-  const pane = refs.detailPane;
-  const next = placeholder.nextElementSibling;
-  const keep = next && pane && root.dataset.focusView !== "true"
-    && placeholder.getBoundingClientRect().bottom <= pane.getBoundingClientRect().top + presenterViewportStickyTopOffset(pane);
-  const top = keep ? next.getBoundingClientRect().top : 0;
-  placeholder.replaceWith(template.content.firstElementChild);
-  if (keep) {
-    const shift = next.getBoundingClientRect().top - top;
-    if (getComputedStyle(pane).overflowY === "visible") window.scrollBy(0, shift);
-    else pane.scrollTop += shift;
-  }
-  syncPresenterBoardSelectionClasses(root);
-  refreshIcons();
-  observePresenterPreviewScaleFrames(root);
-  schedulePresenterPreviewLayoutUpdate(root);
-  return true;
+function hydratePresenterSectionBatch(root, serviceId, slides, sections, groups) {
+  return withServiceItemsScope(() => {
+    groups ??= groupPresenterSlidesBySection(slides, serviceId);
+    const active = presenterBoardActiveIndex(slides, state.presenter.serviceId === serviceId, state.presenter.index);
+    const pane = refs.detailPane;
+    const edge = pane && root.dataset.focusView !== "true"
+      ? pane.getBoundingClientRect().top + presenterViewportStickyTopOffset(pane) : null;
+    // Anchor just below the lowest replaced row above the viewport. Read all
+    // positions before insertion, then compensate once even if that anchor changed.
+    const changes = new Map(), template = document.createElement("template");
+    let anchor = null, lowest = -Infinity;
+    for (const placeholder of sections) {
+      const group = groups[Number(placeholder.dataset.presenterBoardGroupIndex)];
+      if (!group || !root.contains(placeholder)) continue;
+      const bottom = edge === null ? Infinity : placeholder.getBoundingClientRect().bottom;
+      if (edge !== null && bottom <= edge && bottom > lowest && placeholder.nextElementSibling) {
+        lowest = bottom; anchor = placeholder.nextElementSibling;
+      }
+      template.innerHTML = renderPresenterBoardSection(group, active, serviceId).trim();
+      changes.set(placeholder, template.content.firstElementChild);
+    }
+    const top = anchor?.getBoundingClientRect().top;
+    for (const [placeholder, section] of changes) {
+      root._presenterBoardObserver?.observer.unobserve(placeholder);
+      placeholder.replaceWith(section);
+      syncPresenterBoardSelectionClasses(section, false);
+      refreshIcons(section);
+    }
+    if (anchor) {
+      const shift = (changes.get(anchor) || anchor).getBoundingClientRect().top - top;
+      if (getComputedStyle(pane).overflowY === "visible") window.scrollBy(0, shift);
+      else pane.scrollTop += shift;
+    }
+    if (changes.size) schedulePresenterPreviewLayoutUpdate(root);
+    if (!root.querySelector("[data-presenter-deferred-board-section]")) root._presenterBoardObserver?.disconnect();
+    return changes.size;
+  });
 }
 
 function hydrateDeferredPresenterBoardSectionForSlide(root, serviceId, slideIndex) {
   const slides = presenterSlidesForService(serviceId);
-  const groupIndex = groupPresenterSlidesBySection(slides, serviceId)
-    .findIndex((group) => group.slides.some((entry) => entry.slideIndex === slideIndex));
-  if (groupIndex < 0) return false;
-  return hydrateDeferredPresenterBoardSection(root, serviceId, slides, groupIndex);
+  const groups = groupPresenterSlidesBySection(slides, serviceId);
+  const groupIndex = groups.findIndex((group) => group.slides.some((entry) => entry.slideIndex === slideIndex));
+  return groupIndex >= 0 && hydrateDeferredPresenterBoardSection(root, serviceId, slides, groupIndex, groups);
 }
 
 // A late scripture read can push a previously mounted anchor into a deferred section.
@@ -197,11 +198,11 @@ function hydrateDeferredPresenterBoardSectionForServiceItem(root, serviceId, ite
   if (!item) return false;
   const slides = options.slides || presenterSlidesForService(serviceId);
   const itemId = String(item.id || "").trim();
-  const groupIndex = groupPresenterSlidesBySection(slides, serviceId).findIndex((group) =>
+  const groups = groupPresenterSlidesBySection(slides, serviceId);
+  const groupIndex = groups.findIndex((group) =>
     (group.subgroups || []).some((subgroup) => String(subgroup.id || "") === itemId)
     || group.slides.some(({ slide }) => presenterSlideBelongsToItem(slide, item)));
-  if (groupIndex < 0) return false;
-  return hydrateDeferredPresenterBoardSection(root, serviceId, slides, groupIndex);
+  return groupIndex >= 0 && hydrateDeferredPresenterBoardSection(root, serviceId, slides, groupIndex, groups);
 }
 
 function presenterSlideElementKey(serviceId, slideIndex) {
@@ -286,9 +287,9 @@ function clearPresenterBoardSelection(options = {}) {
   if (options.render !== false) syncPresenterBoardSelectionClasses();
 }
 
-function syncPresenterBoardSelectionClasses(root = document.getElementById("servicePresenterControls")) {
+function syncPresenterBoardSelectionClasses(root = document.getElementById("servicePresenterControls"), syncPreview = true) {
   if (!root) return;
-  syncPresenterFocusView();syncPresenterPreparedPreview();
+  if (syncPreview) { syncPresenterFocusView(); syncPresenterPreparedPreview(); }
   const selected = selectedPresenterBoardIndexes(state.selectedServiceId);
   root.querySelectorAll(".svc-slide-thumb[data-presenter-index][data-service-id]").forEach((thumb) => {
     const serviceId = thumb.dataset.serviceId;

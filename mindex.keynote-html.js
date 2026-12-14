@@ -4,6 +4,27 @@ const presenterKeynoteHtmlLoads = new Map();
 const presenterKeynoteHtmlPreviews = new Map();
 const presenterKeynoteHtmlReconnects = new Set();
 const presenterKeynoteHtmlManifests = new Map();
+// A pending manifest can still be needed by another open tab. Retire only
+// settled entries outside the current editor, live service and loaded players.
+function trimKeynoteManifests(keep) {
+  if (presenterKeynoteHtmlManifests.size <= 12) return;
+  const protectedKeys = new Set([keep, ...presenterKeynoteHtmlLoads.keys()]);
+  for (const slides of [state.presenter.slides, presenterSlideBuildCache.get(state.selectedServiceId)?.slides]) {
+    for (const slide of slides || []) {
+      const descriptor = slide.asset?.keynoteHtml;
+      if (descriptor) protectedKeys.add(descriptor.url + '|' + descriptor.sha256);
+    }
+  }
+  for (const [key, entry] of presenterKeynoteHtmlManifests) {
+    if (protectedKeys.has(key) || (!entry.value && !entry.error)) continue;
+    presenterKeynoteHtmlManifests.delete(key);
+    if (presenterKeynoteHtmlManifests.size <= 12) break;
+  }
+}
+function rememberKeynoteReconnect(id) {
+  presenterKeynoteHtmlReconnects.add(id);
+  if (presenterKeynoteHtmlReconnects.size > 128) presenterKeynoteHtmlReconnects.delete(presenterKeynoteHtmlReconnects.values().next().value);
+}
 function keynoteHtmlRuntime() { return presenterKeynoteHtmlModule ||= import(`./mindex.keynote-html-engine.mjs?v=${encodeURIComponent(window.MINDEX_RELEASE || 'local')}`); }
 function presenterKeynoteHtmlSlide(slide) { return slide?.asset?.keynoteHtml && slide.asset.original?.format === 'key' ? slide : null; }
 function presenterKeynoteHtmlKey(payload, slide) { return JSON.stringify([payload.serviceId, slide.elementId, slide.asset.original.sha256, slide.asset.keynoteHtml.sha256]); }
@@ -18,7 +39,10 @@ function loadPresenterKeynoteHtmlManifest(descriptor, original) {
       if (await presenterPptxDigest(bytes) !== descriptor.sha256) throw Error('Keynote 재생 정보가 손상됐습니다.');
       const manifest = module.validateKeynoteHtmlManifest(JSON.parse(new TextDecoder().decode(bytes)), descriptor);
       module.assertKnownKeynoteHtmlRuntime(manifest);entry.value = manifest;return manifest;
-    })().catch(error => { entry.error = error;throw error; });
+    })().catch(error => { entry.error = error;throw error; }).finally(() => {
+      entry.watchers.clear();
+      trimKeynoteManifests(key);
+    });
     presenterKeynoteHtmlManifests.set(key, entry);
   }
   return presenterKeynoteHtmlManifests.get(key).promise;
@@ -52,7 +76,7 @@ function presenterKeynoteHtmlDeckAsset(asset, serviceId) {
   const descriptor = asset.keynoteHtml, key = descriptor.url + '|' + descriptor.sha256;
   const promise = loadPresenterKeynoteHtmlManifest(descriptor, asset.original), entry = presenterKeynoteHtmlManifests.get(key);
   const watcher = state.config.url + '|' + serviceId;
-  if (entry.watchers.get(watcher) !== state.client) {
+  if (!entry.value && !entry.error && entry.watchers.get(watcher) !== state.client) {
     entry.watchers.set(watcher, state.client);const client = state.client, project = state.config.url;
     void promise.then(() => {
       if (state.client !== client || state.config.url !== project) return;
@@ -78,7 +102,7 @@ async function loadPresenterKeynoteHtml(descriptor, original) {
       if (player.byteLength !== file.size || await presenterPptxDigest(player) !== file.sha256
         || file.sha256 !== '17c0c938caa49d5c70bd83bd5b84f57381faa51602932ca733aa965055026d91') throw Error('Keynote 재생 엔진을 확인해 주세요.');
       return { manifest, player: module.patchKeynoteHtmlPlayer(new TextDecoder().decode(player)), module };
-    })().catch(error => { presenterKeynoteHtmlLoads.delete(key);throw error; });
+    })().catch(error => { if (presenterKeynoteHtmlLoads.get(key) === promise) presenterKeynoteHtmlLoads.delete(key);throw error; });
     presenterKeynoteHtmlLoads.set(key, promise);
     // Retain only tiny metadata/player strings for two idle decks, never media.
     while (presenterKeynoteHtmlLoads.size > 2) presenterKeynoteHtmlLoads.delete(presenterKeynoteHtmlLoads.keys().next().value);
@@ -121,7 +145,11 @@ function adoptPresenterKeynoteHtmlMetadata(metadata) {
       if (image.origin === base.origin && image.pathname.startsWith(base.pathname) && /\.(jpeg|jpg|png)$/.test(image.pathname)) {
         const previewKey = `${slide.elementId}|${slide.asset.keynoteHtml.sha256}`, page = (metadata.checkpoint?.slide || 0) + 1;
         const before = presenterKeynoteHtmlPreviews.get(previewKey);previewChanged = before?.url !== image.href || before?.page !== page;
-        presenterKeynoteHtmlPreviews.set(previewKey, { url: image.href, page });
+        if (previewChanged) {
+          presenterKeynoteHtmlPreviews.delete(previewKey);
+          presenterKeynoteHtmlPreviews.set(previewKey, { url: image.href, page });
+          if (presenterKeynoteHtmlPreviews.size > 64) presenterKeynoteHtmlPreviews.delete(presenterKeynoteHtmlPreviews.keys().next().value);
+        }
       }
     } catch {}
   }
@@ -224,7 +252,7 @@ function renderPresenterKeynoteHtmlOutput(root, payload) {
     const session = { key, host, frame, token: crypto.randomUUID(), disposed: false, ready: false, initialized: false,
       version: 0, sent: new Set(), obsolete: new Set(), payload, cardId: slide.id, hadProgress: Boolean(payload.pptxProgress?.key === key), selecting: false, initialCommand: payload.pptxProgress?.key === key ? payload.pptxProgress.command?.id || '' : '', initialUnknown: payload.pptxProgress?.command?.action !== 'status', checkpoint: null, lastCheckpoint: '', inFlight: null };
     root._keynoteHtml = session;
-    if (session.initialCommand && !session.initialUnknown) presenterKeynoteHtmlReconnects.add(session.initialCommand);
+    if (session.initialCommand && !session.initialUnknown) rememberKeynoteReconnect(session.initialCommand);
     const active = () => root._keynoteHtml === session && !session.disposed;
     const metadata = value => {
       if (!active()) return;
@@ -339,7 +367,7 @@ function renderPresenterKeynoteHtmlOutput(root, payload) {
   if (progress?.command?.action === 'status' && !session.initialized) {
     const id = progress.command.id;
     if (!session.ready && root.dataset.pptxError && !presenterKeynoteHtmlReconnects.has(id)) {
-      presenterKeynoteHtmlReconnects.add(id);releasePresenterKeynoteHtmlOutput(root, true);return renderPresenterKeynoteHtmlOutput(root, payload);
+      rememberKeynoteReconnect(id);releasePresenterKeynoteHtmlOutput(root, true);return renderPresenterKeynoteHtmlOutput(root, payload);
     }
     if (session.ready && progress.checkpoint && !session.sent.has(id)) {
       if (session.inFlight) session.obsolete.add(session.inFlight);

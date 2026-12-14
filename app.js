@@ -5338,10 +5338,11 @@ function publishDepartmentTabChange(calendar, serviceIds = [], { calendarOnly = 
 
 }
 function departmentRefreshBlocked({projection=false}={}) {
-  const playingMedia = [...document.querySelectorAll("audio,video")].some(media => !media.paused && !media.ended);
-  const dialogOpen = [...document.querySelectorAll('dialog[open],[aria-modal="true"]')].some(node => node.getClientRects().length);
-  return dialogOpen || serviceMusicHasActivePlayback() || state.serviceMusic.pending || playingMedia || !canUseClientData() || document.hidden || state.calendarLoading || state.calendarCellSaves.size || departmentCalendarWrites.size
+  if (document.hidden || !canUseClientData() || state.calendarLoading || state.calendarCellSaves.size || departmentCalendarWrites.size
     || state.saving || state.loading || isPresenterOutputWindowOpen() || state.presenter.outputPendingAt
+    || serviceMusicHasActivePlayback() || state.serviceMusic.pending) return true;
+  return [...document.querySelectorAll("audio,video")].some(media => !media.paused && !media.ended)
+    || [...document.querySelectorAll('dialog[open],[aria-modal="true"]')].some(node => node.getClientRects().length)
     || (!projection && document.activeElement?.matches('input,textarea,select,[contenteditable="true"]'))
     || (!projection && ["service", "presenter"].includes(state.module) && sundayEditSyncHasLocalDraft(state.selectedServiceId));
 }
