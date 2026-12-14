@@ -11,6 +11,7 @@ try:
    page.goto(url+'?mindexSmokeRaw=1',wait_until='load')
    page.wait_for_function("typeof goHome==='function' && typeof renderServiceDashboard==='function'")
    page.evaluate('''async()=>{
+    state.client={};songCatalogLoaded=true;
     state.serviceTypes=[{id:'young-adult',name:'청년부 예배'}];state.services=[];
     state.serviceError='';state.connectionError='';
     document.body.classList.remove('ui-booting');
@@ -31,7 +32,10 @@ try:
     check(serviceDateStatus({date:day(-1),date_end:day(1)}).key==='today','ongoing multi-day service');
     check(renderServiceDateStatus({date:''})==='','unknown date');
    }''')
-   page.locator('#detailPane [data-service-list]').click()
+   def open_week():
+    page.locator('#songList [data-service-week]').first.click()
+   open_week()
+   page.locator('#detailPane [data-service-list]').first.click()
    assert page.evaluate("state.selectedServiceTypeId===SERVICE_LIST_PANEL_ID"),'home all-services button did not navigate'
    page.evaluate('goHome()')
    for width in [1440,1000,390,320]:
@@ -40,6 +44,8 @@ try:
      refs.detailPane.scrollTop=300;
     }''')
     page.evaluate('goHome()');page.wait_for_timeout(100)
+    assert page.evaluate("refs.detailPane.scrollTop===0 && !!refs.detailPane.querySelector('.home-start')")
+    open_week()
     result=page.evaluate('''()=>({scroll:refs.detailPane.scrollTop,
      canvasFits:document.documentElement.scrollWidth<=Math.max(innerWidth,700)+1,
      paneOverflow:refs.detailPane.scrollWidth>refs.detailPane.clientWidth+1,
@@ -53,7 +59,7 @@ try:
     return {current:today.getAttribute('aria-current'),label:today.innerText,bg:getComputedStyle(today).backgroundColor,stroke:getComputedStyle(today).boxShadow};
    }''')
    assert result['current']=='date' and '오늘' in result['label'] and result['bg'] not in ['transparent','rgba(0, 0, 0, 0)'],result
-   assert 'inset' in result['stroke'] and '1px' in result['stroke'],result
+   assert 'inset' in result['stroke'] and '2px' in result['stroke'],result
    print('PASS home list navigation, reset scroll, 14 days, current empty day, responsive layout',engine,flush=True)
    page.screenshot(path='/tmp/mindex-home-checked.png')
    browser.close()

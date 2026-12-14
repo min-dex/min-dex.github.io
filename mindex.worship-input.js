@@ -1802,7 +1802,9 @@ function unlinkServiceMedley(serviceId, itemId) {
 // Read-only form reference. Opening it never commits or re-renders the editor.
 let serviceFormHelpSerial = 0;
 function renderServiceFormHelpInput(input, options = {}) {
-  const id = `service-form-help-${++serviceFormHelpSerial}`;
+  // Stable board markup keeps unchanged sections eligible for reuse.
+  const key = options.formHelpKey ? "board-" + encodeURIComponent(options.formHelpKey) : ++serviceFormHelpSerial;
+  const id = `service-form-help-${key}`;
   const examples = ['Verse 1', 'verse1', 'v1', 'Verse 1 A', 'Verse 1 B@', 'v - c - c b - tags'];
   return `<span class="svc-form-hint-slot${options.compact ? ' compact' : ''}">${input}
     <button type="button" class="svc-form-help-button" data-form-help="${id}" aria-label="송폼 입력 도움말" aria-controls="${id}" aria-expanded="false" title="송폼 입력 도움말">ⓘ</button>

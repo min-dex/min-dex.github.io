@@ -224,11 +224,13 @@ Inactive module tabs should stay visually quiet. Active tabs may show a clearer 
 - Preparation input rows reserve 55px for labels with a 5px column gap.
   Longer labels wrap without covering the flexible value input.
 
-- The right-panel slide navigation row groups number input, total count and
-  jump command on the left; previous/next remain on the right. Use a 48px
-  input, 34px square command buttons and a 34px row with tabular numerals.
-  The jump icon has a tooltip and accessible label. Do not change keyboard
-  navigation or blank/invalid-number behavior for visual alignment.
+- The right-panel slide navigation row uses a 48px number input, tabular
+  total, and 35px square command buttons aligned in a 35px row. Enter jumps
+  directly without a second jump button. Keep the input accessible and
+  preserve blank and invalid-number behavior. The scoped app renderer owns
+  both the service toolbar and its board.
+- In presenter view the sidebar provides media management. In focus view
+  the toolbar launcher sits before Save and anchors the same popover.
 
 - With the right panel open, the start command beside the preview is primary;
   the left start command remains available with a neutral surface. Closing the

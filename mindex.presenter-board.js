@@ -1,7 +1,5 @@
 function renderPresenterSlideBoard(slides, index, serviceId) {
-  if (!slides.length) {
-    return `<div class="svc-slide-board svc-slide-board--empty">슬라이드 없음</div>`;
-  }
+  if (!slides.length) return `<div class="svc-slide-board svc-slide-board--empty">슬라이드 없음</div>`;
   const groups = groupPresenterSlidesBySection(slides, serviceId);
   const service = state.services.find((svc) => svc.id === serviceId);
   const nextTarget = nextPreparationTarget(service);
@@ -1050,6 +1048,7 @@ function renderPresenterBoardSubgroupInputControls(serviceId, subgroup = {}, opt
       presenterServiceInputItem(context.item, context.service)?.mode);
     let controls = presenterServiceInputControls(context.item, context.index, context.service, {
       headerActions: true, inlineChoices: false, hideAssetName: options.hideAssetName,
+      formHelpKey: JSON.stringify([serviceId, subgroup.id, context.index]),
     });
     if (!controls && !choices && !options.headerChoices) return "";
     const label = contexts.length > 1 && !medleyRows ? serviceElementDisplayLabel(serviceItemOrdinalDisplayLabel(context.item, context.service)) || "항목" : "";

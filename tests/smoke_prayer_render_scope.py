@@ -28,6 +28,10 @@ def main():
                 const actual = renderServicePresenterControls(service, slides);
                 const optimized = {ms:performance.now()-start, projections:count};
                 check(actual === expected, 'render output changed');
+                const host = document.createElement('div'); host.innerHTML = actual;
+                const buttons = [...host.querySelectorAll('[data-form-help]')];
+                check(buttons.length > 1 && new Set(buttons.map(b=>b.dataset.formHelp)).size===buttons.length,'duplicate help IDs');
+                for(const button of buttons) check(button.getAttribute('aria-controls')===button.nextElementSibling.id,'wrong help target');
                 check(count === 1, 'board rebuild repeats template projection: '+count);
                 const item = state.serviceItems[service.id].find((entry) => isMonthlyCorporatePrayerGroupItem(entry));
                 const memo = parseServiceItemMemo(item.memo);

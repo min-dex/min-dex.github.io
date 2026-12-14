@@ -448,18 +448,6 @@ function renderPresenterHelpControl() {
     </details>`;
 }
 
-function renderServicePresenterControls(service, slides, active, index) {
-  const boardKey = presenterControlBoardKey(service, slides, active, presenterServiceUsesChromakey(service));
-  return `
-    <section id="servicePresenterControls" class="${escapeAttr(presenterControlsClassName(active, presenterServiceUsesChromakey(service)))}" aria-label="${escapeAttr(uiText("presenter.controls"))}" data-board-key="${escapeAttr(boardKey)}" data-service-id="${escapeAttr(service.id)}">
-      <div class="svc-presenter-workspace">
-        <div class="svc-presenter-board-column">
-          ${renderPresenterSlideBoard(slides, presenterBoardActiveIndex(slides, active, index), service.id)}
-        </div>
-      </div>
-    </section>`;
-}
-
 function presenterControlPreviewIndex(serviceId, slides, index) {
   const live = presenterControllerIsLive(serviceId);
   const selection = state.presenterBoardSelection;

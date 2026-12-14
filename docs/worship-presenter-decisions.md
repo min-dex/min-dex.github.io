@@ -6285,3 +6285,8 @@ Release per-client manifest watchers after success or failure. Trim settled mani
 ### 2026-12-14 · 송출 중 볼륨 표시 갱신
 - 슬라이드 이동 중 공통·인라인 음량 표시는 syncServiceMusicVolumeControls 한 곳에서 동기화한다. 값이 같으면 출력 텍스트와 슬라이더 속성을 다시 쓰지 않는다. 같은 텍스트 노드 교체도 대형 보드의 스크롤 위치를 읽을 때 스타일 재계산을 일으킬 수 있다.
 - 송출 시작·종료에 따른 잠금과 실제 음량 변경 시 양쪽 수치·접근성 라벨 동기화를 유지한다. smoke_global_playback.py에서 같은 상태의 반복 갱신과 65% 변경을 함께 검증한다.
+
+### 2026-12-14 · Stable song form help
+Use the service, subgroup and item index to identify each board help popover.
+An unchanged render must keep section signatures stable and each help button
+must point at its own panel. Outside the board, keep per-instance IDs.

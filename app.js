@@ -27112,7 +27112,7 @@ function renderServiceEditorTitleControl(item, origIndex, attrs = {}, model = se
       />
       ${medley ? link : ""}
       ${renderServiceSongPicker(item, origIndex, model)}
-      ${attrs.hideFormControls ? "" : renderServiceEditorFormControls(item, origIndex, model, { compact: true, placeholder: "송폼", hideProgression: attrs.hideProgression })}
+      ${attrs.hideFormControls ? "" : renderServiceEditorFormControls(item, origIndex, model, { compact: true, placeholder: "송폼", hideProgression: attrs.hideProgression, formHelpKey: attrs.formHelpKey })}
       ${medley ? "" : link}
     </div>`;
 }
@@ -29256,7 +29256,7 @@ function renderPresenterServicePraiseInput(item, index, model, options = {}) {
   return `
     <div class="svc-presenter-input-field svc-presenter-input-field--song" role="group" aria-label="찬양 입력">
       <span>찬양</span>
-      ${renderServiceEditorTitleControl(item, index, { service: model.service, titleAriaLabel: "곡명", hideProgression: options.headerActions }, model)}
+      ${renderServiceEditorTitleControl(item, index, { service: model.service, titleAriaLabel: "곡명", hideProgression: options.headerActions, formHelpKey: options.formHelpKey }, model)}
     </div>
     ${model.showAssignee ? `
       <label class="svc-presenter-input-field svc-presenter-input-field--assignee">

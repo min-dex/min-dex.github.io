@@ -12,6 +12,10 @@ const html = read('index.html').toString();
 const version = html.match(/const fallbackVersion = "([^"]+)"/)[1];
 const compiled = html.match(/const compiledAppVersion = "([^"]+)"/)[1];
 const runtime = read('app.runtime.js');
+// Only the scoped app renderer owns the toolbar and slide board.
+const renderer = /^function renderServicePresenterControls\(/m;
+assert.match(read('app.js').toString(), renderer);
+assert.doesNotMatch(read('mindex.presenter-ui.js').toString(), renderer);
 assert.equal(metadata.version, compiled);
 assert.equal(sha(runtime), metadata.runtime_sha256);
 assert.equal(runtime.length, metadata.runtime_bytes);
