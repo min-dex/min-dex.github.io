@@ -45,7 +45,7 @@ try:
               state.module='home';state.selectedServiceId=absent.id;
               const opening=openHomeNextService('service',regular.id);
               await Promise.resolve();
-              check(state.module==='service','home kept its dashboard while service data loaded');
+              check(state.module==='presenter' && state.selectedServiceId===regular.id && typeof releaseLoad==='function','home kept its dashboard while service data loaded');
               releaseLoad();await opening;
               loadServiceItems=async()=>{loads++};
               state.client={};state.serviceError='';state.selectedServiceId=absent.id;

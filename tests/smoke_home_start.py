@@ -234,7 +234,12 @@ try:
      check(document.querySelectorAll('[data-home-overview-retry]').length===2,'summary error has no retry');
      responses.mindex_songs=Promise.resolve({count:0,error:null});
      responses.mindex_bible_translations=Promise.resolve({data:[],error:null});
+     const renders=[];
+     const homeObserver=new MutationObserver(records=>renders.push(...records.flatMap(r=>[...r.addedNodes].filter(n=>n.matches?.('.home-start')))));
+     homeObserver.observe(refs.detailPane,{childList:true});
      await loadHomeOverviewStats({force:true});
+     homeObserver.disconnect();
+     check(renders.length===2,'summary should only render each independent result once');
      check(homeOverviewStats.songs===0&&homeOverviewStats.editions===0,'zero treated as unknown');
      return 'PASS lightweight independent catalogue totals, coalescing, read errors and zero';
     } finally {state.client=originalClient;canUseClientData=originalCanRead;homeOverviewStats=null;}

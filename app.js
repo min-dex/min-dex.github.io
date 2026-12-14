@@ -8372,7 +8372,6 @@ async function saveSongVersions(song, { detached = false, planOnly = false } = {
   const versionOrders = assignStableVersionOrders(versions, existingCanonicalVersions, song.id);
   const versionRows = buildPraiseVersionSaveRows(song, versions, canonicalSongId, versionOrders, state.songVersionPraiseTypesSupported);
 
-  const existingVersionIds = existingVersions.map((version) => version.id);
   assignUniqueVersionLyricSignatures(versionRows, existingCanonicalVersions);
 
   if (!planOnly) {
@@ -8542,10 +8541,6 @@ function isCompatibleCanonicalSong(existing, song) {
   const existingSubtitle = normalizeCanonicalTitle(existing?.subtitle || "");
   const songSubtitle = normalizeCanonicalTitle(song?.subtitle || "");
   if (existingSubtitle && songSubtitle && existingSubtitle !== songSubtitle) return false;
-
-  const existingTypes = normalizePraiseTypes(existing?.praise_types || []);
-  const songTypes = normalizePraiseTypes(song?.praise_types || aggregateSongPraiseTypes(song));
-
 
   return true;
 }
@@ -16550,7 +16545,6 @@ async function loadHomeOverviewStats({ force = false } = {}) {
   ]).finally(() => {
     stats.readAt = Date.now();
     stats.promise = null;
-    refresh();
   });
   return stats.promise;
 }
@@ -16562,9 +16556,10 @@ function renderHomeStart() {
   const editionCount = stats?.editions ?? (state.bibleTranslations.length ? state.bibleTranslations.length : null);
   const week = recentServiceWeeks(now)[0];
   const servicesReady = state.serviceTypes.length > 0 && !state.serviceError;
-  const services = serviceUpcomingDisplayServices(state.services).filter(service => !service._expected && !serviceIsNoGathering(service));
+  const upcoming = serviceUpcomingDisplayServices(state.services);
+  const services = upcoming.filter(service => !service._expected && !serviceIsNoGathering(service));
   const thisWeek = services.filter(service => service.date >= toLocalDateStr(week.start) && service.date <= toLocalDateStr(week.end));
-  const next = getHomeNextService(now);
+  const next = getHomeNextService(now, upcoming);
   const bulletins = services.filter(serviceSupportsBulletin);
   const departments = [...new Set(bulletins.map(service => serviceNavigationName(service)))];
   const calendarName = state.calendarLoaded && !state.calendarError ? String(state.calendarData.find(row => row.date === toLocalDateStr(now))?.liturgical || "").trim() : "";
@@ -24276,10 +24271,10 @@ function serviceTimeWindow(service, baseDate = new Date()) {
   return { start: atTime(range.start), end: atTime(range.end), timed: true };
 }
 
-function getHomeNextService(baseDate = new Date()) {
+function getHomeNextService(baseDate = new Date(), upcoming = null) {
   const now = new Date(baseDate);
   if (Number.isNaN(now.getTime())) return null;
-  const candidates = serviceUpcomingDisplayServices(state.services)
+  const candidates = (upcoming ?? serviceUpcomingDisplayServices(state.services))
     .filter(service => !serviceIsNoGathering(service))
     .map((service) => ({ service, window: serviceTimeWindow(service, baseDate) }))
     .filter(({ window }) => window && window.end >= now);

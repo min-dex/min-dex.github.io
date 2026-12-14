@@ -13,7 +13,12 @@ def run(browser, url, engine):
           const external={availLeft:1440,availTop:0,availWidth:1920,availHeight:1080,isPrimary:false};
           window.testScreenDetails=new EventTarget();
           testScreenDetails.screens=[primary,external];testScreenDetails.currentScreen=primary;
-          if(screenTestMode==='saved') localStorage.setItem('mindex.presenter.targetScreen.v1','0:0:1440:900:primary');
+          if(screenTestMode==='saved') Object.defineProperty(window,'MINDEX_SERVER_STORAGE',{configurable:true,set(store){
+            const read=store.getItem.bind(store);
+            store.getItem=(scope,key,...args)=>scope==='local'&&key==='mindex.presenter.targetScreen.v1'
+              ? '0:0:1440:900:primary' : read(scope,key,...args);
+            Object.defineProperty(window,'MINDEX_SERVER_STORAGE',{value:store,configurable:true,writable:true});
+          }});
           Object.defineProperty(navigator,'permissions',{configurable:true,value:{query:async()=>{
             permissionCalls++;
             if(screenTestMode==='error') throw new Error('unsupported permission');
@@ -42,14 +47,20 @@ def run(browser, url, engine):
             assert page.evaluate('state.presenter.screens.length') == 0
         assert page.evaluate('screenCalls') == (1 if expected or mode == 'pending' else 0)
         # Exercise the real launch path with only transport/window side effects stubbed.
-        launch = page.evaluate('''() => {
+        launch = page.evaluate('''async () => {
           preparePresenterService=()=>{};publishPresenterState=()=>{};
           renderPresenterControlState=()=>{};startPresenterOutputWindowMonitor=()=>{};
-          hydratePresenterOutputInBackground=()=>{};presenterOutputWindowRef=()=>null;
+          hydratePresenterOutputInBackground=()=>{};presenterOutputWindowRef=()=>state.presenter.outputWindow;
+          state.services=[{id:'screen-fixture'}];
+          hydratePresenterServiceData=async()=>{};
+          state.client={from:()=>({select:()=>({eq:()=>({single:async()=>({data:{id:'screen-fixture',save_revision:1}})})})})};
           isPresenterOutputHeartbeatOpen=()=>false;
           window.opened=[];window.toasts=[];showToast=(...args)=>toasts.push(args);
-          window.open=(url,name,features)=>{opened.push(features);return {focus(){},addEventListener(){},closed:false};};
-          openPresenterOutput('screen-fixture');
+          window.open=(url,name,features)=>{opened.push(features);return {focus(){},addEventListener(){},closed:false,close(){this.closed=true},location:{replace(url){window.screenUrl=url}}};};
+          const start=openPresenterOutput('screen-fixture',{throwOnError:true});
+          if(opened.length!==1)throw Error('launch delayed');
+          await start;
+          if(!window.screenUrl)throw Error('reserved window not navigated');
           return {count:opened.length,features:opened[0]};
         }''')
         assert launch['count'] == 1, (mode, 'launch waited for detection')

@@ -391,18 +391,6 @@
     return result;
   }
   const digestBytes = async bytes => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), b => b.toString(16).padStart(2, '0')).join('');
-  async function decodedDuration(blob) {
-    const url = URL.createObjectURL(blob);
-    const audio = new Audio(); audio.preload = 'metadata';
-    try {
-      return await new Promise((resolve, reject) => {
-        const timer = setTimeout(() => reject(Error('음원 확인 시간이 초과됐습니다.')), 15000);
-        audio.onloadedmetadata = () => { clearTimeout(timer); Number.isFinite(audio.duration) && audio.duration > 0 ? resolve(audio.duration) : reject(Error('음원 길이를 확인하지 못했습니다.')); };
-        audio.onerror = () => { clearTimeout(timer); reject(Error('공유 음원을 재생할 수 없습니다.')); };
-        audio.src = url;
-      });
-    } finally { audio.removeAttribute('src'); audio.load(); URL.revokeObjectURL(url); }
-  }
   function audioFor(entries = [], elementId = '') {
     const slide = entries.map(entry => entry.slide || entry).find(slide =>
       slide.songTimingKey && (slide.songTimingElementId || slide.elementId) === elementId);
@@ -751,7 +739,6 @@
       <div class="song-timing-actions"><button type="button" class="btn secondary" data-timing-close>닫기</button><button type="button" class="btn primary" data-timing-save>${serviceTiming ? '예배에 저장' : '곡 버전에 저장'}</button></div>`;
     const audio = dialog.querySelector('audio');
     const status = dialog.querySelector('[data-timing-status]');
-    const saveButton = dialog.querySelector('[data-timing-save]');
     if (previewUrl) audio.src = previewUrl;
     dialog.querySelector('[data-timing-filename]').textContent = draft.audioName;
     let beatSerial = 0, beatAbort = null;

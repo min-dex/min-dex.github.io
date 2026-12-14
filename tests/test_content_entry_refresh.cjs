@@ -50,17 +50,26 @@ async function enter(module){state.module=module;live.enter();await flush()}
  fail=true;await enter('calendar');assert.equal(state.calendarData[0].note,'race');fail=false;await flush();assert.equal(state.calendarData[0].note,'wrong page');
  db.mindex_reference_links=[{id:'ref',title:'fresh'}];await enter('references');assert.equal(state.referenceLinks[0].title,'fresh');
  db.mindex_scriptures=[{id:'scripture',title:'fresh'}];await enter('scripture');assert.equal(state.scriptures[0].title,'fresh');
+ for(const module of ['scripture','references']){
+  state.module=module;
+  const prior=reads;
+  events.focus();events.online();events.visibilitychange();await flush();
+  assert.equal(reads-prior,1,module+' should refresh once per wake');
+ }
  for(const module of ['home','service','presenter','bulletin'])await enter(module);
  assert.equal(listReads,4);state.selectedServiceId='service';await enter('service');assert.equal(serviceReads,1);state.selectedServiceId=null;
  await enter('setlists');assert.equal(archiveReads,1);
- state.singleSongRepository={read:async ids=>db.native.filter(record=>ids.includes(record.id))};state.singleSongCatalog=single.createCatalog([record(a,'old')]);state.songs=[state.singleSongCatalog.appSong(a)];
+ let targetedReads=0;
+ state.singleSongRepository={read:async ids=>{targetedReads++;return db.native.filter(record=>ids.includes(record.id))}};state.singleSongCatalog=single.createCatalog([record(a,'old')]);state.songs=[state.singleSongCatalog.appSong(a)];
  state.selectedSongId=state.selectedVersionId=a;db.native=[record(a,'updated'),record(b,'added')];
  await enter('praise');assert.equal(state.songs.length,2);assert.equal(state.songs[0].title,'updated');assert.equal(state.forms[0].lyrics,'updated');assert.equal(state.singleSongCatalog.get(b).metadata.title,'added');
  db.native=[record(a,'updated')];await enter('praise');assert.equal(state.songs.length,1,'remove deleted non-selected song');
  db.native=[record(b,'only other')];await enter('praise');assert.equal(state.selectedSongId,a);assert.equal(state.songs.find(s=>s.id===a).title,'updated','retain deleted open record');
  db.native=[record(a,'racing')];onRead=()=>{dirty=true};await enter('praise');assert.equal(state.songs.find(s=>s.id===a).title,'updated');dirty=false;await flush();assert.equal(state.songs[0].title,'racing');
  const before=fullLoads;events.focus();await flush();assert(fullLoads>before,'window focus refreshes catalog');
+ assert.equal(targetedReads,0,'catalog entry already covers the visible song');
  const targeted=fullLoads;live.receive({id:'saved-native',project:'fixture',kind:'song',recordId:a});await flush();
+ assert.equal(targetedReads,1,'explicit song notification still refreshes one song');
  assert.equal(fullLoads,targeted,'saved notification must not reload entire native catalog');
  state.singleSongRepository=null;state.singleSongCatalog=null;state.selectedSongId=state.selectedVersionId=null;
  db.mindex_songs=[{id:'legacy',title:'legacy refreshed',versions:[]}];await enter('praise');assert.equal(state.songs[0].title,'legacy refreshed');

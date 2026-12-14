@@ -2941,28 +2941,6 @@ body[data-module="scripture"] .scripture-editor .meta-attribute-label {
   width: 16px;
   height: 16px;
 }
-.version-type-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  min-width: 0;
-}
-.version-type-tag {
-  padding: 2px 7px;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--ink) 20%, transparent);
-  background: transparent;
-  color: color-mix(in srgb, var(--ink) 40%, transparent);
-  font-size: var(--ui-meta-size);
-  font-weight: 500;
-  cursor: pointer;
-  line-height: 1.5;
-}
-.version-type-tag.on {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--accent);
-}
 .linked-version-badge {
   display: inline-flex;
   flex: 0 0 auto;
@@ -3099,13 +3077,6 @@ body[data-module="praise"] .version-title-actions {
   gap: 5px;
 }
 
-body[data-module="praise"] .version-type-tag {
-  color: var(--ink-3);
-  font-size: var(--ui-meta-size);
-}
-body[data-module="praise"] .version-type-tag.on {
-  color: var(--accent);
-}
 body[data-module="praise"] .version-attention-status,
 body[data-module="praise"] .form-type-select,
 body[data-module="praise"] .form-variant-input,
@@ -3126,19 +3097,6 @@ body[data-module="praise"] .song-count-badge {
   }
 }
 
-.loading-status-dot {
-  width: 8px;
-  height: 8px;
-  flex: 0 0 auto;
-  border-radius: 999px;
-  border: 1.5px solid color-mix(in srgb, var(--ink-4) 30%, transparent);
-  border-top-color: var(--ink-3);
-  background: transparent;
-  animation: loading-status-spin 1s linear infinite;
-}
-@keyframes loading-status-spin {
-  to { transform: rotate(360deg); }
-}
 .toast-region { display: grid; min-width: 0; gap: var(--s2); }
 .toast { --toast-tone: var(--info); display: flex; align-items: flex-start; gap: 8px; border: 1px solid var(--line-soft); border-left: 3px solid var(--toast-tone); border-radius: var(--r); background: var(--ui-surface-panel); color: var(--ink-2); box-shadow: var(--shadow-soft); padding: var(--s3); }
 .toast[hidden] { display: none; }

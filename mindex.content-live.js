@@ -270,7 +270,15 @@
   }
   try{channel=new BroadcastChannel(key);channel.onmessage=e=>receive(e.data);}catch{}
   window.addEventListener('storage',e=>{if(e.key===key&&e.newValue)try{receive(JSON.parse(e.newValue));}catch{}});
-  function wake(){enter();schedule();void reconcile();}
+  function wake(){
+    // Entry already refreshes the visible module. Keep targeted remote events
+    // in the queue and only add work that the entry pass does not cover.
+    enter();
+    if(departmentRefreshBlocked())return;
+    if(['home','service'].includes(state.module)&&isSetlistArchiveView())window.MINDEX_SERVICE_LIST_LIVE?.reconcile();
+    if(!sharedBlocked('service-settings'))receive({id:createUuid(),project:state.config.url,kind:'service-settings',recordId:'all'});
+    if(state.module==='praise'&&state.selectedSongId)globalThis.MindexPresenterFreshness?.notify(state.selectedSongId);
+  }
   window.addEventListener('focus',wake);window.addEventListener('online',wake);document.addEventListener('visibilitychange',wake);
   setInterval(()=>void reconcile(),60000);
   window.MINDEX_CONTENT_LIVE={publish,receive,reconcile,enter};

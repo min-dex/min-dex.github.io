@@ -21,7 +21,7 @@ try:
     state.worshipSetlistArchive={loaded:true,loading:false,error:'',sources:[],candidates:[],live:{services:[],sections:[],elements:[]}};
     state.client={channel:()=>({on(){return this},subscribe(){return this},send(m){sent.push(m);return Promise.resolve()}}),removeChannel:async()=>{},from(table){let fields='',filters=[],start=0,end=999;
       const q={select(value){fields=value;return q},order(){return q},eq(key,value){filters.push(row=>row[key]===value);return q},not(key,op,value){filters.push(row=>row[key]!==value);return q},in(key,values){filters.push(row=>values.includes(row[key]));return q},range(a,b){start=a;end=b;return q},
-      async then(resolve,reject){try{reads.push({table,fields});if(window.onRead){const fn=onRead;onRead=null;fn()};if(window.failRead)return resolve({error:{message:'Offline'}});if(window.nullRead)return resolve({data:null});
+      async then(resolve,reject){try{reads.push({table,fields});if(window.onRead){const fn=onRead;onRead=null;fn()};if(window.waitForReads)await new Promise(resolve=>waitForReads.push(resolve));if(window.failRead)return resolve({error:{message:'Offline'}});if(window.nullRead)return resolve({data:null});
         let records=(db[table]||[]).filter(row=>filters.every(fn=>fn(row))).slice(start,end+1);
         if(fields==='id,save_revision')records=records.map(({id,save_revision})=>({id,save_revision}));
         if(fields==='id,updated_at')records=records.map(({id,updated_at})=>({id,updated_at}));
@@ -35,12 +35,25 @@ try:
    assert page.evaluate("state.worshipSetlistArchive.sources[0].leader==='Old leader'&&state.worshipSetlistArchive.live.elements[0].title==='Song'&&refs.detailPane.scrollTop===320")
    page.evaluate('reads=[];window.beforeRender=renders');assert page.evaluate('MINDEX_ARCHIVE_LIVE.refresh()') is True
    assert page.evaluate('reads.length===3&&renders===beforeRender'), 'Only revision scans when unchanged'
+   page.evaluate('reads=[];window.waitForReads=[];void(window.checking=MINDEX_ARCHIVE_LIVE.refresh())')
+   page.wait_for_function("waitForReads.length===3",timeout=5000)
+   assert page.evaluate("MINDEX_ARCHIVE_LIVE.refresh()") is False
+   assert page.evaluate("waitForReads.splice(0).forEach(done=>done());window.waitForReads=null;checking") is True
    page.evaluate("db.mindex_worship_services[0].save_revision='2';void(window.onRead=()=>{window.onRead=()=>{window.onRead=()=>{window.onRead=()=>{db.mindex_worship_services[0].save_revision='3'}}}})")
    assert page.evaluate('MINDEX_ARCHIVE_LIVE.refresh().catch(()=>false)') is False
    assert page.evaluate('MINDEX_ARCHIVE_LIVE.refresh()') is True
    page.evaluate("db.mindex_worship_import_sources[0].leader='New leader';db.mindex_worship_import_sources[0].updated_at='2';db.mindex_worship_import_candidates[0].raw_title='New song';db.mindex_worship_import_candidates[0].updated_at='2';MINDEX_CONTENT_LIVE.publish('setlist-archive','all')")
    page.wait_for_function("state.worshipSetlistArchive.sources[0].leader==='New leader'")
    assert page.evaluate("state.worshipSetlistArchive.candidates[0].raw_title==='New song'&&refs.detailPane.scrollTop===320")
+   page.evaluate('''()=>{
+    const newSource={...db.mindex_worship_import_sources[0],id:'moved'};
+    db.mindex_worship_import_sources.push(newSource);
+    db.mindex_worship_import_candidates[0].import_source_id=newSource.id;
+   }''')
+   assert page.evaluate('MINDEX_ARCHIVE_LIVE.refresh()') is True
+   assert page.evaluate("state.worshipSetlistArchive.candidates.length===1&&state.worshipSetlistArchive.candidates[0].import_source_id==='moved'")
+   page.evaluate("db.mindex_worship_import_sources.pop();db.mindex_worship_import_candidates[0].import_source_id=db.mindex_worship_import_sources[0].id")
+   assert page.evaluate('MINDEX_ARCHIVE_LIVE.refresh()') is True
    page.evaluate("document.getElementById('draft').focus();db.mindex_worship_services[0].save_revision='4';db.mindex_worship_elements[0].title='Deferred song';signal()")
    page.wait_for_timeout(300);assert page.evaluate("state.worshipSetlistArchive.live.elements[0].title==='Song'")
    page.evaluate("document.activeElement.blur();worshipSetlistLeaderDrafts.set('import',{value:'unsaved',original:'New leader'})")
