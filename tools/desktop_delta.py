@@ -1,4 +1,4 @@
-"""Offline build tool. Reconstruct an uncompressed app archive, never install it."""
+"""Offline build tool. Reconstruct exact installer bytes, never install it."""
 import argparse
 from contextlib import contextmanager
 import gzip
@@ -45,8 +45,9 @@ def index(resources):
     return result
 
 
-def build(resources, src, dest):
-    known = index(resources)
+def build(resources, src, dest, known=None):
+    if known is None:
+        known = index(resources)
     digest = hashlib.sha256()
     reused = total = 0
     with gzip.GzipFile(filename='', fileobj=dest, mode='wb', mtime=0, compresslevel=6) as out:
@@ -117,6 +118,28 @@ def exclusive_output(path):
     except BaseException:
         path.unlink(missing_ok=True)
         raise
+
+
+def installer_patch(resources, candidate, base_version):
+    """Only transport exact installer bytes when at least 20% can be reused."""
+    known = index(resources)
+    budget = candidate.stat().st_size * 4 // 5
+    remaining = budget
+    with candidate.open('rb') as src:
+        for data in blocks(src):
+            if hashlib.sha256(data).digest() not in known:
+                remaining -= len(data)
+                if remaining < 0:
+                    return None
+    patch = candidate.with_name(candidate.name + '.from-' + base_version + '.delta')
+    with candidate.open('rb') as src, exclusive_output(patch) as out:
+        sha, size, reused = build(resources, src, out, known)
+    if patch.stat().st_size > budget:
+        patch.unlink()
+        return None
+    with patch.open('rb') as stream:
+        restore(resources, stream, sha, size)
+    return patch, sha, size
 
 
 if __name__ == '__main__':

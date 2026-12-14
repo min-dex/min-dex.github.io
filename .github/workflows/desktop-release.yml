@@ -18,6 +18,9 @@ on:
       - internal-release.json
       - scripts/desktop_candidate.py
       - scripts/publish-internal.py
+      - tools/desktop_delta.py
+      - tests/test_desktop_delta.py
+      - tests/verify_installer_delta.cjs
       - tests/test_internal_updater.cjs
       - tests/test_internal_publication.py
       - package.json
@@ -398,6 +401,7 @@ jobs:
             dist/internal/*.exe
             dist/internal/encoder-*.json
             dist/internal/verified-*.json
+            dist/internal/*.delta
             !dist/internal/*-mac-x64.dmg
             !dist/internal/encoder-mac-x64.json
       - name: Retain verified Intel church installer
@@ -545,7 +549,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: verified-intel-installer
-          path: dist/internal/verified-mac-x64.json
+          path: |
+            dist/internal/verified-mac-x64.json
+            dist/internal/*-mac-x64.dmg.from-*.delta
           if-no-files-found: error
           retention-days: 1
 

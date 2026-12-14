@@ -11,6 +11,7 @@ function bindElectronDesktopEvents() {
       "updates-unavailable": "이 앱에서는 업데이트를 확인할 수 없습니다.",
       "update-not-ready": "업데이트 다운로드가 아직 끝나지 않았습니다.",
       "partial-unavailable": "변경 파일을 확인하지 못했습니다. 업데이트 버튼을 다시 누르면 전체 설치본을 받을 수 있습니다.",
+      "insufficient-space": "설치 파일을 받을 공간이 부족합니다. 디스크 공간을 확보한 뒤 다시 시도해 주세요.",
       "installer-open-failed": "설치 화면을 열지 못했습니다. 업데이트 버튼으로 다시 시도해 주세요.",
     };
     showToast(messages[result?.reason] || "업데이트를 진행하지 못했습니다. 다시 확인해 주세요.", "error");

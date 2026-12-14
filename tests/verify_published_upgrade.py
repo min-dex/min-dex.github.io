@@ -193,6 +193,22 @@ def main():
             exe = json.loads(state.read_text(encoding='utf-8'))['exe']
             for phase in ('seed', 'restart'):
                 subprocess.run(['node', 'tests/test_desktop_upgrade.cjs', exe, str(proof), phase, SOURCES[previous], previous], check=True)
+            if previous == max(published, key=lambda v: tuple(map(int, v.split('.')))) and previous != version:
+                resources = (Path(exe).parent / 'resources' if target == 'win-x64'
+                             else Path(exe).parent.parent / 'Resources')
+                sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+                try:
+                    from desktop_delta import installer_patch
+                finally:
+                    sys.path.pop(0)
+                result = installer_patch(resources, candidate, previous)
+                if result:
+                    patch, digest, size = result
+                    subprocess.run(['node', 'tests/verify_installer_delta.cjs', str(resources),
+                                    str(patch), str(size), digest], check=True)
+                    print(f'Verified delta {patch.stat().st_size} / {size} bytes', flush=True)
+                else:
+                    print('Installer reuse below threshold, retaining full download', flush=True)
             subprocess.run([sys.executable, 'tests/install_test_fixture.py', str(candidate), str(state), 'internal'], check=True)
             for phase in ('upgrade', 'restart'):
                 subprocess.run(['node', 'tests/test_desktop_upgrade.cjs', exe, str(proof), phase, sha, version], check=True)

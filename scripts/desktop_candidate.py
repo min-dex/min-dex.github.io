@@ -115,6 +115,10 @@ def installer_record(folder, version, target):
     file = folder / f'Mindex-{version}-{target}.{extension}'
     if not file.is_file() or file.is_symlink() or file.stat().st_size <= 1000000:
         raise ValueError(f'Missing or invalid installer: {file.name}')
+    return file_record(file)
+
+
+def file_record(file):
     digest = hashlib.sha256()
     with file.open('rb') as stream:
         for block in iter(lambda: stream.read(1024 * 1024), b''):
@@ -123,8 +127,18 @@ def installer_record(folder, version, target):
 
 
 def installer_receipt(folder, version, target, sha, source_run):
-    return {'sourceCommit': sha, 'runId': source_run, 'version': version, 'target': target,
+    receipt = {'sourceCommit': sha, 'runId': source_run, 'version': version, 'target': target,
             'asset': installer_record(folder, version, target)}
+    name = receipt['asset']['file']
+    patches = list(folder.glob(name + '.from-*.delta'))
+    if patches:
+        patch, = patches
+        if (not re.fullmatch(re.escape(name) + r'\.from-\d+\.\d+\.\d+\.delta', patch.name)
+                or patch.is_symlink() or not patch.is_file()
+                or not 0 < patch.stat().st_size <= receipt['asset']['bytes'] * 4 // 5):
+            raise ValueError('Invalid installer delta')
+        receipt['delta'] = file_record(patch)
+    return receipt
 
 
 def verified_installers(folder, version, sha, source_run):
@@ -134,6 +148,8 @@ def verified_installers(folder, version, sha, source_run):
         if json.loads(receipt_path(folder, target).read_text(encoding='utf-8')) != receipt:
             raise ValueError(f'Installer bytes or verification receipt mismatch: {target}')
         records.append(receipt['asset'])
+        if 'delta' in receipt:
+            records.append(receipt['delta'])
     return records
 
 

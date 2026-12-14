@@ -529,7 +529,7 @@ subset, runtime font segments, full fallback fonts and licenses. Verify the
 packaged file list against the renderer identity. These packaging changes
 belong to a desktop release and change the shell compatibility hash.
 
-## Local offline delta experiment
+## Verified installer deltas
 
 Build the complete desktop bundle first. Keep the normal full installer as
 the independent offline bootstrap and fallback. For measurements, stream an
@@ -548,7 +548,29 @@ Compare with the independent build digest and length. References contain
 only SHA-256 values for matching content in ASAR or media blobs. The tool
 never extracts archives or replaces applications. Use only trusted local
 artifacts, discard incomplete outputs on any pipeline failure and fall back
-to the full installer for missing or corrupt resources. A release updater
-would need authenticated target metadata, package verification, disk-space
-checks and atomic replacement. This experiment does not change publishing,
-automatic updates, media paths or offline availability.
+to the full installer for missing or corrupt resources.
+
+The church updater uses the actual DMG or EXE as its reconstruction target.
+The tar measurement above is a separate diagnostic. During the latest pinned
+upgrade check, generate an optional patch against the old installed resources
+before replacing the fixture. Skip if less than 20% of the installer bytes
+are reusable or the patch exceeds 80% of the full download. Verify the exact
+installer by both the Python builder and Node desktop decoder. Bind patch
+bytes to the same tested source and run as the full candidate, and check
+the draft asset size and digest before publication.
+
+Clients match platform, architecture, installed native version (even after
+a UI-only update), and the same release's exact full asset. The compatible
+Windows UI update remains first. Stage patches only when both files fit
+with 256 MiB spare. If only the full installer fits with that reserve,
+use it directly. When neither fits, tell the user to free disk space before
+downloading. Verify the patch using GitHub release asset metadata.
+Rebuild in a worker, stop on live output and verify the complete installer
+again before offering the unchanged manual open flow. Never open a patch.
+On missing or corrupt base data, discard staging and fall back once to the
+regular download. Keep the normal quarantine or Zone.Identifier marking.
+Only clients with the new decoder can consume this transport.
+
+For media export and profile seeding, request filesystem copy-on-write
+clones with normal copy fallback. The two paths stay independently writable
+and every managed copy still passes SHA-256 verification.

@@ -71,7 +71,8 @@ def main():
     records=verified_installers(directory,version,sha,source_run)
     files=[directory/item['file'] for item in records]
     receipt=root/'release-artifacts'/'internal-build.json'
-    receipt.write_text(json.dumps({'version':version,'channel':'internal','sourceCommit':sha,'assets':records,'build':ui_build(sha,version)},indent=2)+'\n',encoding='utf-8')
+    receipt.write_text(json.dumps({'version':version,'channel':'internal','sourceCommit':sha,'assets':[r for r in records if not r['file'].endswith('.delta')],
+        'deltas':[r for r in records if r['file'].endswith('.delta')],'build':ui_build(sha,version)},indent=2)+'\n',encoding='utf-8')
     sums=root/'release-artifacts'/'SHA256SUMS.txt'
     sums.write_text(''.join(f"{x['sha256']}  {x['file']}\n" for x in records),encoding='utf-8')
     notes=root/'release-artifacts'/'release-notes.md'

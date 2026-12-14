@@ -25,6 +25,7 @@ const archive = path.join(resources, 'app.asar');
 const packagedPaths = new Set(asar.listPackage(archive).map(name => name.replace(/\\/g, '/').replace(/^\//, '')));
 for (const name of ['electron/offline-worship.js','electron/offline-keynote.js','mindex.offline-worship.js'])
  assert.ok(packagedPaths.has(name),'Offline worship dependency missing: '+name);
+assert.ok(packagedPaths.has('electron/installer-delta.js'), 'missing desktop delta worker');
 assert.ok(!packagedPaths.has('tools/broadcast-prototype/encoder-test.mjs'), 'unused encoder rehearsal must stay out of the installer');
 for (const input of [
   "vendor/lucide.min.js",

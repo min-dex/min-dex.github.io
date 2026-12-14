@@ -237,12 +237,17 @@ function configureAutoUpdater() {
     const build = require('../mindex-build.json');
     if (build.channel === 'internal') {
       const { createInstallerDownloader, verifyInstaller, markInstaller, discardInstaller } = require('./internal-installer');
+      const presenterOpen = () => Boolean(presenterWindow && !presenterWindow.isDestroyed()) || require('./youtube-window').isActive();
+      const temp = app.getPath('temp');
       updateController = require('./internal-updater').createInternalUpdateController({
         version: uiPack?.build.productVersion || app.getVersion(), platform: process.platform, arch: process.arch, rendererTree: uiPack?.build.rendererTree || build.rendererTree, uiPack,
         enabled: updatesEnabled,
-        presenterOpen: () => Boolean(presenterWindow && !presenterWindow.isDestroyed()) || require('./youtube-window').isActive(),
+        presenterOpen,
+        baseVersion: app.getVersion(),
         notify: state => { if(mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('mindex:update-state',state); },
-        downloadInstaller: createInstallerDownloader(session.fromPartition('mindex-installer'), app.getPath('temp')),
+        downloadInstaller: require('./installer-delta').withDelta(
+          createInstallerDownloader(session.fromPartition('mindex-installer'), temp),
+          process.resourcesPath, temp, () => updatesEnabled() && !presenterOpen()),
         verifyInstaller, markInstaller, discardInstaller,
         openInstaller: file => require('electron').shell.openPath(file),
       });

@@ -63,4 +63,12 @@ test("export stages only the public shared media allowlist", t => {
   for (const name of [...sharedMedia, "extra.mp4"]) fs.writeFileSync(path.join(source, name), name);
   assert.deepEqual(buildMediaPack(source, output, 1).entries.map(entry => entry.name), sharedMedia);
   assert.equal(fs.readdirSync(path.join(output, "blobs")).length, sharedMedia.length);
+  const profile = path.join(root, "profile");
+  const [entry] = applyMediaPack(output, profile).entries;
+  const bundled = mediaBlobPath(output, entry);
+  const installed = mediaBlobPath(profile, entry);
+  fs.writeFileSync(installed, "changed");
+  assert.equal(fs.readFileSync(bundled, "utf8"), entry.name);
+  fs.writeFileSync(bundled, "replaced");
+  assert.equal(fs.readFileSync(path.join(source, entry.name), "utf8"), entry.name);
 });

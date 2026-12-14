@@ -52,7 +52,7 @@ function applyMediaPack(source, destination, retire = []) {
       if (verifyBlob(targetFile, entry)) continue;
       const copied = targetFile + "." + randomUUID();
       try {
-        fs.copyFileSync(mediaBlobPath(source, entry), copied);
+        fs.copyFileSync(mediaBlobPath(source, entry), copied, fs.constants.COPYFILE_FICLONE);
         if (!verifyBlob(copied, entry)) throw new Error("Media checksum mismatch: " + entry.name);
         const isNew = !fs.existsSync(targetFile);
         fs.renameSync(copied, targetFile);

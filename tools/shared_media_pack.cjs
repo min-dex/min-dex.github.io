@@ -21,7 +21,7 @@ function buildMediaPack(source, output, version) {
     const sourceFile = path.join(source, name);
     const entry = { name, sha256: mediaDigest(sourceFile), size: fs.statSync(sourceFile).size };
     const blob = mediaBlobPath(output, entry);
-    fs.copyFileSync(sourceFile, blob);
+    fs.copyFileSync(sourceFile, blob, fs.constants.COPYFILE_FICLONE);
     if (!verifyBlob(blob, entry)) throw new Error("Media changed during export: " + name);
     return entry;
   });

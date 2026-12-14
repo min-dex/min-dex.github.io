@@ -118,3 +118,14 @@ test('Windows UI-only update stages once, without opening installer',async()=>{
  assert.equal(f.counts().installs,0);assert.equal(f.counts().confirms,1);
  assert.ok(f.messages.some(m=>m.includes('다음 실행')));
 });
+
+test('insufficient staging space prompts cleanup without opening the installer',async()=>{
+ const f=fixture({status:'current',manualInstall:true},'darwin');
+ await tick();
+ f.bridge.downloadUpdate=async()=>({ok:false,reason:'insufficient-space'});
+ f.set({status:'available',manualInstall:true,version:'1.3.2'});
+ await f.buttons.desktopUpdateBtn.click();
+ await tick();
+ assert.ok(f.messages.some(text=>text.includes('디스크 공간')));
+ assert.equal(f.counts().installs,0);
+});

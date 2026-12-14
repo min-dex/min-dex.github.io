@@ -177,3 +177,60 @@ test('clean installed downloads only after upgrade, preserving unrelated and new
  assert.ok(!fs.existsSync(old)&&!fs.existsSync(now)&&other.every(f=>fs.existsSync(f)));
  assert.equal(await pruneInstallers(root,'1.3.0','win32','x64'),0);
 });
+
+test('only a smaller patch for the installed shell and exact release is eligible',()=>{
+ for(const [platform,arch,target] of [
+  ['darwin','arm64','mac-arm64.dmg'],['darwin','x64','mac-x64.dmg'],['win32','x64','win-x64.exe']
+ ]){
+  const row=release('1.3.2',target);
+  const base=row.assets[0];
+  base.size=1000;
+  const suffix='.from-1.3.0.delta';
+  const patch={...base,id:456,size:800,name:base.name+suffix,browser_download_url:base.browser_download_url+suffix};
+  const pick=override=>chooseRelease([{...row,assets:[base,{...patch,...override}]}],'1.3.1',platform,arch,'1.3.0');
+  assert.equal(pick({}).delta.name,patch.name);
+  for(const bad of [{id:123},{size:801},{name:base.name+'.from-1.3.1.delta'},{digest:''},{browser_download_url:'https://example.org'},{state:'new'}]){
+   assert.equal(pick(bad).delta,undefined);
+  }
+ }
+});
+
+test('worker restores exact installer or falls back once and never opens on download',async t=>{
+ const {withDelta}=require('../electron/installer-delta');
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'mindex-worker-'));
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const original=Buffer.alloc(1024*1024,55);
+ const sum=b=>createHash('sha256').update(b).digest('hex');
+ const base=path.join(root,'app.asar');
+ const bytes=Buffer.concat([original,Buffer.from('end')]);
+ const patch=require('node:zlib').gzipSync(Buffer.concat([Buffer.from('MINDEX-D1R'),Buffer.from(sum(original),'hex'),
+   Buffer.from('L\0\0\0\x03endE')]));
+ const asset={name:'fixture.exe',size:bytes.length,sha256:sum(bytes),
+   delta:{name:'fixture.delta',size:patch.length,sha256:sum(patch)}};
+ for(const mode of ['valid','damaged','bad digest','low disk','full disk','wrong target','live']){
+  fs.writeFileSync(base,mode==='damaged'?Buffer.from('changed'):original);
+  const calls=[];
+  let live=false;
+  const download=withDelta(async a=>{
+   calls.push(a.name);
+   const file=path.join(fs.mkdtempSync(path.join(root,'transfer-')),a.name);
+   fs.writeFileSync(file,a.name===asset.name?bytes:mode==='bad digest'?Buffer.alloc(patch.length):patch);
+   if(mode==='live')live=true;
+   return file;
+  },root,root,()=>!live,async()=>({bsize:1,bavail:mode==='full disk'?0:mode==='low disk'?256*1024**2+asset.size:500*1024**2}));
+  const selected=mode==='wrong target'?{...asset,sha256:'0'.repeat(64)}:asset;
+  if(mode==='full disk'){
+   await assert.rejects(download(selected,()=>{}),{code:'ENOSPC'});
+   assert.deepEqual(calls,[]);
+  }else if(mode==='live'){
+   await assert.rejects(download(selected,()=>{}),/Busy/);
+   assert.deepEqual(calls,['fixture.delta']);
+  }else{
+   const file=await download(selected,()=>{});
+   assert.deepEqual(calls,mode==='valid'?['fixture.delta']:mode==='low disk'?['fixture.exe']:['fixture.delta','fixture.exe']);
+   await verifyInstaller(file,asset);
+   await discardInstaller(file);
+  }
+  assert.deepEqual(fs.readdirSync(root),['app.asar']);
+ }
+});

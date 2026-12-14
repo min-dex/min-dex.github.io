@@ -53,6 +53,9 @@ class Publication(unittest.TestCase):
     if not missing:(root/'release-artifacts'/('Mindex-1.0.0-'+target)).write_bytes(b'x'*1000001)
    folder = root/'release-artifacts'
    if not missing:
+    if tamper in ('delta','changed delta'):
+     patch_file=folder/'Mindex-1.0.0-win-x64.exe.from-0.9.0.delta'
+     patch_file.write_bytes(b'proof')
     for target in candidate.TARGETS:
      receipt = candidate.installer_receipt(folder,'1.0.0',target,sha,reused or '3')
      if tamper == 'wrong run' and target == 'mac-x64':
@@ -64,6 +67,7 @@ class Publication(unittest.TestCase):
      (folder/'Mindex-1.0.0-win-x64.exe').write_bytes(b'y'*1000001)
     if tamper == 'no Intel proof':
      candidate.receipt_path(folder,'mac-x64').unlink()
+   if tamper=='changed delta':patch_file.write_bytes(b'other')
    def gh(*args):
     calls.append(args)
     if args[0]=='api':
@@ -82,6 +86,15 @@ class Publication(unittest.TestCase):
      except Exception as e:error=e
    finally:os.chdir(old)
   return calls,error
+ def test_delta_is_bound_to_verified_installer_receipt(self):
+  calls,error=self.run_case(tamper='delta')
+  self.assertIsNone(error)
+  upload=next(args for args in calls if args[:2]==('release','upload'))
+  self.assertTrue(any(name.endswith('.exe.from-0.9.0.delta') for name in upload))
+  calls,error=self.run_case(tamper='changed delta')
+  self.assertIsInstance(error,ValueError)
+  self.assertFalse(any(args[:2]==('release','create') for args in calls))
+
  def test_verified_release_keeps_draft_until_all_assets_verified(self):
   calls,error=self.run_case();self.assertIsNone(error)
   steps=[x[1] for x in calls if x[0]=='release'];self.assertEqual(steps,['create','upload','view','edit'])
