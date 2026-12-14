@@ -37,7 +37,23 @@ def main():
                 withOutlinePraiseLookup(() => {
                   check(!findServicePraiseSong('Other') && findServicePraiseSong('Renamed')===a,'stale sidebar index');
                 });
-              } finally { state.songs = catalog; }
+                clearSearchCaches();
+                const resolve=resolveExistingPraiseSongForServiceInput;
+                let reads=0;
+                resolveExistingPraiseSongForServiceInput=(...args)=>{reads++;return resolve(...args)};
+                try {
+                  const initial=serviceSongPickerResults('irst Song');
+                  check(initial.length===2 && reads===1,'partial title lookup');
+                  check(serviceSongPickerResults('irst Song')===initial && reads===1,'cache hit rescanned catalog');
+                  const audio={memo:serializeServiceItemMemo({elementType:'praise',inputMode:'children_audio'})};
+                  check(!serviceSongPickerResults('irst Song',audio).length && reads===2,'audio reused lyric matches');
+                  state.songs=[{...a,id:'replacement',title:'First Song'},{...b,title:'Another'}];
+                  check(serviceSongPickerResults('irst Song')[0]?.id==='replacement' && reads===3,'same-size replacement stale');
+                  state.songs[0].title='Changed';
+                  clearSearchCaches();
+                  check(!serviceSongPickerResults('irst Song').length && reads===4,'edit retained lookup');
+                } finally { resolveExistingPraiseSongForServiceInput=resolve; }
+              } finally { state.songs = catalog; clearSearchCaches(); }
 
               // --- serviceSourceRef cache
               const service = { id: 's', type_id: 'sunday-main', date: '2026-09-13', _worshipSourceRef: { friday_variant: 'x', [DOC]: doc('one') } };

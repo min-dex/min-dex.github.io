@@ -467,7 +467,7 @@ async function readSingleSongs(ids) {
   for (const id of ids) catalog.get(id);
   if (repository !== state.singleSongRepository) throw new Error("SINGLE_SONG_REPOSITORY_CHANGED");
   const visible = state.singleSongCatalog;
-  if (visible.matchesRevision && rows.every(visible.matchesRevision)) return ids.map(id => visible.appSong(id));
+  if (visible.matchesRecord && rows.every(visible.matchesRecord)) return ids.map(id => visible.appSong(id));
   const cached = new Map(visible.ids().map(id => [id, visible.get(id)]));
   for (const row of rows) {
     for (const alias of row.previousIds || []) cached.delete(alias);
@@ -635,9 +635,9 @@ function populateSingleSongRelations(event) {
 // A sidebar may resolve dozens of unlinked titles. Index only for this synchronous
 // pass, never across edits. Keep title and alias paths separate and ties in catalog order.
 let outlinePraiseLookup = null;
-function withOutlinePraiseLookup(renderRows) {
+function withOutlinePraiseLookup(renderRows, index = {}) {
   const previous = outlinePraiseLookup;
-  outlinePraiseLookup = {};
+  outlinePraiseLookup = index;
   try { return renderRows(); }
   finally { outlinePraiseLookup = previous; }
 }

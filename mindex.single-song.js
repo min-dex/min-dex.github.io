@@ -161,8 +161,12 @@
       return fields;
     }
     // Compare canonical IDs only. A renamed ID must still rebuild the alias index.
-    const matchesRevision = row => Number.isSafeInteger(row.revision) && byId.get(row.id)?.revision === row.revision;
-    return Object.freeze({ get, resolve, appSong, singleItem, legacyElement, nativeElement, sourceFields, matchesRevision,
+    const matchesRecord = row => {
+      const current = byId.get(row.id);
+      return Number.isSafeInteger(row.revision) && current?.revision === row.revision
+        && JSON.stringify(current) === JSON.stringify(row);
+    };
+    return Object.freeze({ get, resolve, appSong, singleItem, legacyElement, nativeElement, sourceFields, matchesRecord,
       displayCount: () => {
         const rows = [...byId.values()].map(r => ({id:r.id, _singleSongRecord:true,
           metadata:r.metadata.metadata || {}, same_song_ids:r.relations?.same_song || []}));

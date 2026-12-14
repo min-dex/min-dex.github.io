@@ -16051,7 +16051,11 @@ function renderLoadingStatus() {
 function clearSearchCaches(options = {}) {
   songTitlePeers = null;
   state.searchCache.global.clear();
-  if (options.songs !== false) state.searchCache.songPicker.clear();
+  if (options.songs !== false) {
+    state.searchCache.songPicker.clear();
+    state.searchCache.pickerLookup = null;
+    state.searchCache.pickerSource = null;
+  }
   state.searchCache.songFields = new WeakMap();
   state.searchCache.presenterPreparationSongs = null;
   state.searchCache.presenterPreparationSongSource = null;
@@ -20268,7 +20272,7 @@ function getSongSearchMatch(song, tokens = getSearchTokens(state.search), option
   let query = songScriptureQueryCache.get(tokens);
   if (!query || query.books !== state.scriptureBooks) {
     const text = tokens.map(token => token.normalized).join(" ");
-    query = { books: state.scriptureBooks, reference: parseBibleReference(text),
+    query = { books: state.scriptureBooks, phrase: getSearchPhrase(tokens), reference: parseBibleReference(text),
       edition: /^(새|통)/u.test(text) ? presenterPreparationNumberOnlyHymnReference(text) : null };
     songScriptureQueryCache.set(tokens, query);
   }
@@ -20278,30 +20282,36 @@ function getSongSearchMatch(song, tokens = getSearchTokens(state.search), option
     : null;
 
   const fields = getSongSearchFields(song, options);
-  const phrase = getSearchPhrase(tokens);
+  const phrase = query.phrase;
   let bestMatch = null;
-
+  const combined = options.crossFields && tokens.length > 1 ? Array(tokens.length).fill(null) : null;
   for (const field of fields) {
-    const matches = tokens.map((token) => matchSearchField(field, token));
-    if (matches.some((match) => !match)) continue;
+    let total = 0, complete = true;
+    for (let i = 0; i < tokens.length; i++) {
+      const match = matchSearchField(field, tokens[i]);
+      if (!match) {
+        complete = false;
+        if (!combined || bestMatch) break;
+      } else {
+        total += match.score;
+        if (combined && !bestMatch && (!combined[i] || match.score > combined[i].score)) combined[i] = match;
+      }
+    }
+    if (!complete) continue;
 
     const candidate = field.candidate;
     const phraseMatched = phrase.compact.length > 1 && candidate.compact.includes(phrase.compact);
     const exactMatch = phrase.compact.length > 1 && candidate.compact === phrase.compact;
     const phraseBoost = exactMatch ? 200 : phraseMatched ? 26 : 0;
-    const score = matches.reduce((sum, match) => sum + match.score, 0) + phraseBoost;
+    const score = total + phraseBoost;
 
     if (!bestMatch || score > bestMatch.score) {
       bestMatch = { score, field, phraseMatched };
     }
   }
 
-  if (bestMatch || tokens.length < 2 || options.crossFields !== true) return bestMatch;
-  // Allow a title and artist (or hymn number) to match separate fields.
-  const combined = tokens.map((token) => fields.reduce((best, field) => {
-    const match = matchSearchField(field, token);
-    return match && (!best || match.score > best.score) ? match : best;
-  }, null));
+  if (bestMatch || !combined) return bestMatch;
+  // Only use cross-field scores when no single field matched every token.
   if (combined.some((match) => !match)) return null;
   return {
     score: combined.reduce((sum, match) => sum + match.score, 0) / combined.length,
@@ -27219,26 +27229,30 @@ function renderServiceManualPraiseLyricsEditor(item, index, options = {}) {
 
 function serviceSongPickerResults(query, item = {}, service = selectedServiceForEditor(), limit = 6, { unrestricted = false } = {}) {
   const normalizedQuery = presenterPreparationSongContent(query);
-  const directMatch = resolveExistingPraiseSongForServiceInput(normalizedQuery, item, service);
   const tokens = getSearchTokens(normalizedQuery);
   if (!tokens.length) return [];
-  const requiresNewHymnal = !unrestricted && serviceItemRequiresNewHymnalScoreSong(item);
-  const requiresChildren = !unrestricted && servicePraiseInputMode(item, parseServiceItemMemo(item.memo), service) === "children_audio";
+  const mode = servicePraiseInputMode(item, parseServiceItemMemo(item.memo), service);
+  const score = serviceItemRequiresNewHymnalScoreSong(item);
+  const includeLyrics = getSearchPhrase(tokens).compact.length >= 4;
+  const cacheKey = JSON.stringify([normalizedQuery, mode, score, unrestricted, includeLyrics,
+    service?.id, item.song_id, item.version_id || item.song_version_id, state.hymnScoreManifestLoaded, limit]);
+  const cache = state.searchCache;
+  if (cache.pickerSource !== state.songs || cache.pickerCount !== state.songs.length) {
+    cache.songPicker.clear();
+    cache.pickerSource = state.songs;
+    cache.pickerCount = state.songs.length;
+    cache.pickerLookup = null;
+  }
+  if (cache.songPicker.has(cacheKey)) return cache.songPicker.get(cacheKey);
   const rank = unrestricted ? () => 0 : serviceSongMediaRank(item, service);
+  const directMatch = withOutlinePraiseLookup(
+    () => resolveExistingPraiseSongForServiceInput(normalizedQuery, item, service),
+    cache.pickerLookup ||= {},
+  );
   if (presenterPreparationNumberOnlyHymnReference(normalizedQuery)) {
     return directMatch && isSelectablePraiseSong(directMatch)
       && Number.isFinite(rank(directMatch)) ? [songForHymnNumberResult(directMatch)] : [];
   }
-  const includeLyrics = getSearchPhrase(tokens).compact.length >= 4;
-  const cacheKey = [
-    normalizeSearchValue(normalizedQuery),
-    requiresNewHymnal ? `score:${state.hymnScoreManifestLoaded}` : requiresChildren ? "audio" : unrestricted ? "all" : "preferred",
-    includeLyrics ? "lyrics" : "summary",
-    service?.id || "",
-    state.songs.length,
-    limit,
-  ].join("::");
-  if (state.searchCache.songPicker.has(cacheKey)) return state.searchCache.songPicker.get(cacheKey);
   const groupMatches = praiseGroupSearchMatches(tokens, {includeLyrics});
   const candidates = state.songs
     .filter(isSelectablePraiseSong)

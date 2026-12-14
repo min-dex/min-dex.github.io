@@ -1573,7 +1573,7 @@ function resolvePresenterPreparationSong(value, item, service) {
   if (exact.length) return null;
   const firstLine = resolvePraiseFirstLine(songInput, item, service);
   if (firstLine.candidates.length) return firstLine.song;
-  return findConfidentServicePraiseSong(songInput, item, service);
+  return findConfidentServicePraiseSong(songInput, item, service, firstLine);
 }
 
 function resolveExistingPraiseSongForServiceInput(value, item = {}, service = selectedServiceForEditor()) {
@@ -1599,7 +1599,7 @@ function presenterPreparationSongContentHasConnection(value = "") {
   return /\s[+＋]\s/u.test(String(value || "").normalize("NFKC"));
 }
 
-function findConfidentServicePraiseSong(value, item = {}, service = selectedServiceForEditor()) {
+function findConfidentServicePraiseSong(value, item = {}, service = selectedServiceForEditor(), checkedFirstLine = null) {
   const songInput = presenterPreparationSongContent(value);
   const tokens = getSearchTokens(songInput);
   if (!tokens.length) return null;
@@ -1617,8 +1617,11 @@ function findConfidentServicePraiseSong(value, item = {}, service = selectedServ
     .some((label) => compactSearchValue(label) === query));
   if (exact.length) return exact.sort((a,b) => rank(a.song) - rank(b.song))[0].song;
 
-  const firstLine = resolvePraiseFirstLine(songInput, item, service);
-  if (firstLine.candidates.length || praiseFirstLineMatches(songInput).length) return firstLine.song;
+  const firstLine = checkedFirstLine || resolvePraiseFirstLine(songInput, item, service);
+  if (firstLine.candidates.length) return firstLine.song;
+  // Only a media restriction can hide a first line from the scoped lookup.
+  if ((serviceItemRequiresNewHymnalScoreSong(item) || servicePraiseInputMode(item, parseServiceItemMemo(item.memo), service) === "children_audio")
+      && praiseFirstLineMatches(songInput).length) return null;
 
   const [best, second] = ranked;
   const gap = best.match.score - (second?.match.score || 0);
@@ -2217,9 +2220,10 @@ function praiseFirstLineAliases(song, versions = song?.versions || []) {
 function praiseFirstLineMatches(value, item = null, service = null) {
   const tokens = getSearchTokens(value), key = compactSearchValue(value);
   if (!key || !tokens.length) return [];
-  const rank = item ? serviceSongMediaRank(item, service) : () => 0;
+  const restricted = item && (serviceItemRequiresNewHymnalScoreSong(item) || servicePraiseInputMode(item, parseServiceItemMemo(item.memo), service) === "children_audio");
+  const rank = restricted ? serviceSongMediaRank(item, service) : () => 0;
   return (state.songs || []).filter(song => isSelectablePraiseSong(song) && Number.isFinite(rank(song))).flatMap(song => {
-    const versions = item ? serviceSelectableSongVersions(song, item, service) : song.versions || [];
+    const versions = restricted ? serviceSelectableSongVersions(song, item, service) : song.versions || [];
     const fields = praiseFirstLineAliases(song, versions).map(text => searchField("incipit", text, 95, "첫 소절"));
     const exact = fields.some(field => field.candidate.compact === key);
     return exact || fields.some(field => tokens.every(token => matchSearchField(field, token))) ? [{song, exact}] : [];
