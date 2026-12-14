@@ -410,14 +410,18 @@ function renderServiceMusicVolumeControl() {
 function syncServiceMusicVolumeControls() {
   const enabled = isPresenterOutputWindowOpen();
   const level = state.serviceMusic.volumeLevel;
+  const value = String(level), percent = Math.round(level * 20) + "%";
+  const title = enabled ? "음악 볼륨" : "송출 중에만 볼륨을 조절할 수 있습니다";
+  // Replacing identical volume text on each slide invalidates styles across large boards.
   document.querySelectorAll("[data-service-music-volume]").forEach(input => {
-    input.disabled = !enabled;
-    input.value = String(level);
-    input.setAttribute("aria-valuetext", `${Math.round(level * 20)}%`);
-    input.closest(".svc-volume-control").title = enabled ? "음악 볼륨" : "송출 중에만 볼륨을 조절할 수 있습니다";
+    if (input.disabled !== !enabled) input.disabled = !enabled;
+    if (input.value !== value) input.value = value;
+    if (input.getAttribute("aria-valuetext") !== percent) input.setAttribute("aria-valuetext", percent);
+    const control = input.closest(".svc-volume-control");
+    if (control && control.title !== title) control.title = title;
   });
   document.querySelectorAll("[data-service-music-volume-value]").forEach(output => {
-    output.textContent = `${Math.round(level * 20)}%`;
+    if (output.textContent !== percent) output.textContent = percent;
   });
 }
 

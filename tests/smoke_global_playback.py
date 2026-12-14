@@ -48,8 +48,15 @@ def main():
                       updateServiceMusicTransportControls();
                       const volume=host.querySelector('[data-service-music-volume]');
                       check(!volume.disabled&&volume.step==='0.25','live volume unavailable or wrong step');
+                      const labels=[host,inline].map(node=>node.querySelector('[data-service-music-volume-value]'));
+                      const volumeChanges=new MutationObserver(()=>{});
+                      for(const label of labels)volumeChanges.observe(label.closest('.svc-volume-control'),{subtree:true,childList:true,attributes:true,characterData:true});
+                      for(let i=0;i<5;i++)updateServiceMusicTransportControls();
+                      check(!volumeChanges.takeRecords().length,'unchanged volume rewrote the controls during navigation');
+                      volumeChanges.disconnect();
                       volume.value='3.25';volume.dispatchEvent(new Event('input',{bubbles:true}));
                       check(audio.volume===0.65&&inline.querySelector('input').value==='3.25','global volume not shared');
+                      check([host,inline].every(node=>node.querySelector('[data-service-music-volume-value]').textContent==='65%'&&node.querySelector('[data-service-music-volume]').getAttribute('aria-valuetext')==='65%'),'volume labels out of sync');
                       setServiceMusicVolume(3.13);check(audio.volume===0.65,'setter did not quantize to 5%');
                       state.presenter.outputWindow.closed=true;renderGlobalPlaybackControls();
                       check(host.querySelector('[data-service-music-volume]').disabled&&inline.querySelector('input').disabled,'off-air slider enabled');

@@ -29991,13 +29991,6 @@ function updateServiceMusicTransportControls() {
       repeat.hidden = music.repeatAllowed === false;
       repeat.setAttribute("aria-pressed", String(Boolean(music.repeat)));
     }
-    const volume = root.querySelector('[data-service-music-volume]');
-    if (volume) {
-      volume.value = String(music.volumeLevel);
-      volume.setAttribute("aria-valuetext", `${Math.round(music.volumeLevel * 20)}%`);
-    }
-    const volumeValue = root.querySelector("[data-service-music-volume-value]");
-    if (volumeValue) volumeValue.textContent = `${Math.round(music.volumeLevel * 20)}%`;
   });
 }
 
