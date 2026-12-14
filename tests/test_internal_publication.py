@@ -174,7 +174,7 @@ class PublishedUpgradeIdentity(unittest.TestCase):
   self.assertEqual(fixtures.keys(),upgrade.PUBLISHED_SOURCES.keys())
   for version,receipt in fixtures.items():
    targets = ['mac-arm64','win-x64']
-   if tuple(map(int,version.split('.'))) < (1,3,0):
+   if tuple(map(int,version.split('.'))) < (1,3,1):
     targets.append('mac-x64')
    for target in targets:
     self.assertGreater(upgrade.asset_record(receipt,version,target)['bytes'],1000000)

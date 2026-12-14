@@ -296,13 +296,13 @@ file. If linking fails, verify both the cache and its independent copy. A
 damaged cache entry is replaced atomically after verified download. This
 does not change any install, restart, preservation or publication checks.
 
-Starting with 1.3.0, publish only Apple Silicon Mac and Windows x64.
+Starting with 1.3.1, publish only Apple Silicon Mac and Windows x64.
 Both platforms run all TEST, internal, RTMPS and upgrade checks. Refuse an
 unexpected Intel DMG during publication. Preserve historical Intel release
 assets and their historical upgrade receipts. Older Intel clients can report
 an incomplete release because no matching new installer exists.
 
-The retained published baselines are 1.2.10, 1.2.12, 1.2.16, 1.2.17 and 1.2.18. Update
+The retained published baselines are 1.2.10, 1.2.12, 1.2.16, 1.2.17, 1.2.18 and 1.3.0. Update
 `tests/fixtures/published-desktop-upgrades.json` and the required baseline in
 `tests/verify_published_upgrade.py` before retiring a baseline release. Wait
 for the full desktop gate on main and for earlier runs that use the old

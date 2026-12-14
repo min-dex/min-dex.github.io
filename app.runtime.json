@@ -1,6 +1,6 @@
 {
   "generator": "terser@5.44.0",
-  "version": "20261214-worship-offline-130",
+  "version": "20261214-presenter-131",
   "options": {
     "compress": false,
     "mangle": {
