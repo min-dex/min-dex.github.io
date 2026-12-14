@@ -528,3 +528,27 @@ Exclude those four inputs from the desktop archive. Ship the generated icon
 subset, runtime font segments, full fallback fonts and licenses. Verify the
 packaged file list against the renderer identity. These packaging changes
 belong to a desktop release and change the shell compatibility hash.
+
+## Local offline delta experiment
+
+Build the complete desktop bundle first. Keep the normal full installer as
+the independent offline bootstrap and fallback. For measurements, stream an
+uncompressed tar of the finished bundle into the local builder. BASE is a
+known previous installation's Resources directory with app.asar and the
+shared media seed. It must never be a user profile.
+
+```sh
+set -o pipefail
+COPYFILE_DISABLE=1 tar -C "$OUT" -cf - "$APP" | python3 tools/desktop_delta.py "$BASE" update.delta
+python3 tools/desktop_delta.py "$BASE" update.delta --verify "$TARGET_SHA256" "$TARGET_SIZE" --output rebuilt.tar
+```
+
+The builder prints the target tar SHA-256, byte count and reused byte count.
+Compare with the independent build digest and length. References contain
+only SHA-256 values for matching content in ASAR or media blobs. The tool
+never extracts archives or replaces applications. Use only trusted local
+artifacts, discard incomplete outputs on any pipeline failure and fall back
+to the full installer for missing or corrupt resources. A release updater
+would need authenticated target metadata, package verification, disk-space
+checks and atomic replacement. This experiment does not change publishing,
+automatic updates, media paths or offline availability.
