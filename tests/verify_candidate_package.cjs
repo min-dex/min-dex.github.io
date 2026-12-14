@@ -26,6 +26,15 @@ const packagedPaths = new Set(asar.listPackage(archive).map(name => name.replace
 for (const name of ['electron/offline-worship.js','electron/offline-keynote.js','mindex.offline-worship.js'])
  assert.ok(packagedPaths.has(name),'Offline worship dependency missing: '+name);
 assert.ok(!packagedPaths.has('tools/broadcast-prototype/encoder-test.mjs'), 'unused encoder rehearsal must stay out of the installer');
+for (const input of [
+  "vendor/lucide.min.js",
+  "vendor/fonts/pretendard/MindexSans-Common.woff2",
+  "vendor/fonts/pretendard/ui-segments.json",
+  "vendor/fonts/freesentation/common-manifest.json"
+]) {
+  assert.ok(!packagedPaths.has(input), 'build input must not ship: ' + input);
+}
+assert.ok(packagedPaths.has('mindex.icons.js'), 'runtime icon subset must ship');
 assert.ok(!packagedPaths.has('assets/hymn-scores/manifest.json'), 'score authoring index must stay out of the installer');
 assert.ok(packagedPaths.has('assets/hymn-scores/manifest.runtime.json'), 'offline score runtime index must ship');
 for (const video of ['chromakey-ready-loop.mp4', 'chromakey-ready-loop-fast.mp4']) {

@@ -519,3 +519,12 @@ profile in a worker and can play the bundled copy while that runs. The pack is
 kept across app replacement. The first installer still transports the initial
 media bytes to support an offline first install. The local app-only variant
 excludes the initial pack and uses a previously prepared profile pack.
+
+## Icon and font build inputs
+
+Keep the Lucide source library, the unsegmented MindexSans common font and
+the two font generation manifests in source control for reproducible builds.
+Exclude those four inputs from the desktop archive. Ship the generated icon
+subset, runtime font segments, full fallback fonts and licenses. Verify the
+packaged file list against the renderer identity. These packaging changes
+belong to a desktop release and change the shell compatibility hash.

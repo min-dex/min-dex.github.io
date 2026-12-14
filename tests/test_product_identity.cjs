@@ -113,3 +113,20 @@ test('UI manifest lets unchanged native shells share UI releases and rejects eng
   assert.notEqual(first.shell,manifest().shell);
  }finally{f.close();}
 });
+
+test('desktop omits icon/font build inputs and retains runtime chunks',()=>{
+ const {build}=require('../package.json');
+ const inputs=["vendor/lucide.min.js", "vendor/fonts/pretendard/MindexSans-Common.woff2", "vendor/fonts/pretendard/ui-segments.json", "vendor/fonts/freesentation/common-manifest.json"];
+ const f=fixture();
+ try {
+  const runtime=['mindex.icons.js','vendor/fonts/pretendard/MindexSans-segment.woff2','vendor/fonts/freesentation/MindexPresenterCommon-500.woff2'];
+  for(const name of [...inputs,...runtime]){
+   fs.mkdirSync(path.dirname(path.join(f.root,name)),{recursive:true});fs.writeFileSync(path.join(f.root,name),name);
+  }
+  fs.writeFileSync(path.join(f.root,'package.json'),JSON.stringify({version:'0.1.1',build}));
+  f.commit();
+  const paths=new Set(identity(f.root).files.map(file=>file.name));
+  for(const name of inputs)assert.ok(!paths.has(name),name);
+  for(const name of runtime)assert.ok(paths.has(name),name);
+ }finally{f.close();}
+});
