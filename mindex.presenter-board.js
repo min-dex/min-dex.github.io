@@ -1233,10 +1233,8 @@ function presenterVisibleTitle(label, title, context = null) {
   // Titles stay in the model and on the output slide. The controller header
   // only removes information already expressed by its own row or parent section.
   if (compactTitle === compactSearchValue(label)) return "";
-  const item = context?.item || null;
-  const sectionTitle = item
-    ? serviceCanonicalSectionTitle(item._worshipSectionKey || item.section_key || "")
-    : "";
+  const item = context?.item;
+  const sectionTitle = item && serviceCanonicalSectionTitle(item._worshipSectionKey || item.section_key || "");
   return sectionTitle && compactTitle === compactSearchValue(sectionTitle) ? "" : cleanTitle;
 }
 
@@ -1251,18 +1249,19 @@ function presenterBoardSlideBlocks(entries = []) {
     const slide = entry.slide;
     if (slide?.controllerEditorOnly) continue;
     const owner = presenterSlideElementGroupKey(slide) || "";
-    let key = "";
-    let label = "";
+    let key = "", label = "";
     if (presenterSlideElementType(slide) === PRESENTER_ELEMENT_TYPES.SCRIPTURE_TEXT) {
       label = [slide.referenceBook, slide.referenceRange].filter(Boolean).join(" ") || slide.title || "본문";
       key = JSON.stringify([owner, "scripture", label, slide.translationLabel || ""]);
     } else if (scoreSlide(slide) && owner && !namedScoreOwners.has(owner)) {
       label = "악보";
       key = JSON.stringify([owner, "score-whole"]);
-    } else if (presenterSlideSupportsFormGrouping(slide, entry.controllerFormLabel || presenterFormGroupLabel(slide)) && (entry.controllerFormKey || slide.formKey)
-        && (entry.controllerFormLabel || presenterFormGroupLabel(slide))) {
-      label = entry.controllerFormLabel || presenterFormGroupLabel(slide) || "송폼";
-      key = JSON.stringify([owner, "form", entry.controllerFormKey || slide.formKey]);
+    } else if (entry.controllerFormKey || slide?.formKey) {
+      const form = entry.controllerFormLabel || presenterFormGroupLabel(slide);
+      if (form && presenterSlideSupportsFormGrouping(slide, form)) {
+        label = form;
+        key = JSON.stringify([owner, "form", entry.controllerFormKey || slide.formKey]);
+      }
     }
     const previous = blocks[blocks.length - 1];
     if (key && previous?.key === key) previous.entries.push(entry);
@@ -1294,36 +1293,37 @@ function renderPresenterBoardSlideBlocks(entries, activeIndex, serviceId, script
 
 function updatePresenterBoardBlockBackgrounds(host = refs.detailPane) {
   if (!host?.querySelectorAll) return;
+  const updates = []; // Measure the entire board before writing styles.
   for (const grid of host.querySelectorAll(".svc-board-grid")) {
     const origin = grid.getBoundingClientRect();
     if (!origin.width) continue;
     for (const block of grid.querySelectorAll(":scope > .svc-board-slide-block")) {
-      if (block.dataset.formPlain === "true" || block.dataset.scriptureTone) {
-        block.querySelectorAll(":scope > .svc-board-block-background").forEach(background => background.remove());
-        continue;
-      }
-      const rows = [];
-      for (const thumb of block.querySelectorAll(":scope > .svc-slide-thumb-wrap")) {
+      const backgrounds = [...block.querySelectorAll(":scope > .svc-board-block-background")];
+      const rows = [], plain = block.dataset.formPlain === "true" || block.dataset.scriptureTone;
+      for (const thumb of plain ? [] : block.querySelectorAll(":scope > .svc-slide-thumb-wrap")) {
         const rect = thumb.getBoundingClientRect();
         if (!rect.width || !rect.height) continue;
         let row = rows.find((candidate) => Math.abs(candidate.top - rect.top) < 1);
         if (!row) rows.push(row = { top: rect.top, left: rect.left, right: rect.right, bottom: rect.bottom });
         else { row.right = Math.max(row.right, rect.right); row.bottom = Math.max(row.bottom, rect.bottom); }
       }
-      const backgrounds = [...block.querySelectorAll(":scope > .svc-board-block-background")];
-      rows.forEach((row, index) => {
-        const background = backgrounds[index] || document.createElement("span");
+      if (rows.length || backgrounds.length) updates.push({block, backgrounds, rows, origin});
+    }
+  }
+  for (const {block, backgrounds, rows, origin} of updates) {
+    rows.forEach((row, index) => {
+      const background = backgrounds[index] || document.createElement("span");
+      if (!backgrounds[index]) {
         background.className = "svc-board-block-background";
         background.setAttribute("aria-hidden", "true");
-        const css = `left:${row.left - origin.left}px;top:${row.top - origin.top}px;width:${row.right - row.left}px;height:${row.bottom - row.top}px`;
-        if (background.dataset.geometry !== css) {
-          background.style.cssText = css;
-          background.dataset.geometry = css;
-        }
-        if (!background.parentNode) block.append(background);
-      });
-      backgrounds.slice(rows.length).forEach((background) => background.remove());
-    }
+      }
+      const css = `left:${row.left - origin.left}px;top:${row.top - origin.top}px;width:${row.right - row.left}px;height:${row.bottom - row.top}px`;
+      if (background.dataset.geometry === css) return;
+      background.style.cssText = css;
+      background.dataset.geometry = css;
+      if (!background.parentNode) block.append(background);
+    });
+    backgrounds.slice(rows.length).forEach((background) => background.remove());
   }
 }
 

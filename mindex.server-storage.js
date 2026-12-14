@@ -104,6 +104,27 @@
   return !writers.has(id)&&!queued.has(id)&&!failures.has(id)&&!store.pendingKeys().includes(key)
    &&!refreshing.has(name)&&store.getItem(key)===null;
  }
+ // Keep the newest contiguous suffix. A single oversized entry must reach
+ // the existing write error path rather than silently becoming an empty list.
+ function recentRecoveryJson(rows,serialize){
+  const limit=4*1024*1024,parts=rows.slice(-12).map(serialize);
+  // Three UTF-8 bytes per UTF-16 unit is a safe upper bound, even for pairs.
+  if(parts.reduce((n,text)=>n+text.length*3+1,2)<=limit)return '['+parts.join(',')+']';
+  const encoder=new TextEncoder();
+  const capacity=Math.min(limit,3*Math.max(...parts.map(text=>text.length)));
+  const scratch=new Uint8Array(capacity);
+  let bytes=2,start=parts.length;
+  for(let i=parts.length-1;i>=0;i--){
+   const {read,written}=encoder.encodeInto(parts[i],scratch);
+   bytes+=written+(i===parts.length-1?0:1);
+   if(i<parts.length-1&&(read<parts[i].length||bytes>limit))break;
+   start=i;
+  }
+  return '['+parts.slice(start).join(',')+']';
+ }
+ function compactRecoveryHistory(rows){
+  return recentRecoveryJson(rows.filter(row=>row&&typeof row==='object'&&row.serviceId),JSON.stringify);
+ }
  // Recovery copies are not editable canonical documents. Keep both confirmed
  // sides before moving the latest pointer; drafts and atomic journals still require review.
  async function preserveRecoveryConflict(store,key,captured){
@@ -117,12 +138,15 @@
   const encoder=new TextEncoder();
   if(history){
    let left,right;try{left=JSON.parse(review.current);right=JSON.parse(review.local)}catch{return false}
-   if(!Array.isArray(left)||!Array.isArray(right)||[...left,...right].some(row=>!row?.serviceId))return false;
-   const unique=new Map([...left,...right].map(row=>[JSON.stringify(row),row]));
+   if(!Array.isArray(left)||!Array.isArray(right))return false;
+   const unique=new Map();
+   for(const row of left.concat(right)){
+    if(!row?.serviceId)return false;
+    unique.set(JSON.stringify(row),String(row.capturedAt||''));
+   }
    archiveValues=[...unique.keys()];
-   const recent=[...unique.values()].sort((a,b)=>String(a.capturedAt||'').localeCompare(String(b.capturedAt||''))).slice(-12);
-   while(recent.length>1&&encoder.encode(JSON.stringify(recent)).byteLength>4194304)recent.shift();
-   next=JSON.stringify(recent);
+   const recent=[...unique].sort((a,b)=>a[1].localeCompare(b[1]));
+   next=recentRecoveryJson(recent,entry=>entry[0]);
   }
   for(const value of new Set(archiveValues)){
    if(connection!==captured)throw Error('SERVER_STORAGE_PROJECT_CHANGED');
@@ -310,5 +334,5 @@
   setItem:(key,value)=>setItem('local',key,value),removeItem:key=>setItem('local',key,null)};
  window.addEventListener('beforeunload',event=>{if(pending()){event.preventDefault();event.returnValue=''}});
  window.addEventListener('online',()=>{if(ready)void retry()});
- window.MINDEX_SERVER_STORAGE={initialize,keys:scope=>ready?stores[namespace(scope,'')].keys():[],getItem,canSkipEmptyWrite,setItem,updateItem:(scope,key,update)=>setItem(scope,key,update),queue,flush,retry,journal,get ready(){return ready},get pending(){return pending()}};
+ window.MINDEX_SERVER_STORAGE={initialize,compactRecoveryHistory,keys:scope=>ready?stores[namespace(scope,'')].keys():[],getItem,canSkipEmptyWrite,setItem,updateItem:(scope,key,update)=>setItem(scope,key,update),queue,flush,retry,journal,get ready(){return ready},get pending(){return pending()}};
 })();

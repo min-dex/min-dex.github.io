@@ -93,6 +93,18 @@ const {webcrypto}=require('node:crypto');
  assert.equal(bridge.pending,false);
  // Merge limits count UTF-8 bytes; individual archives retain trimmed history.
  const historyRows=Array.from({length:6},(_,i)=>({serviceId:'history-'+i,capturedAt:String(i),text:'가'.repeat(300000)}));
+ const compact=bridge.compactRecoveryHistory;
+ assert.equal(compact(historyRows),JSON.stringify(historyRows.slice(2)));
+ const small=Array.from({length:14},(_,i)=>({serviceId:String(i),text:'"가😀'}));
+ assert.equal(compact([...small,null,{}]),JSON.stringify(small.slice(-12)));
+ const edge=[{serviceId:'first'},{serviceId:'last',text:'가😀'}];
+ edge[1].text+='x'.repeat(4194304-Buffer.byteLength(JSON.stringify(edge)));
+ assert.equal(compact(edge),JSON.stringify(edge));
+ edge[1].text+='x';
+ assert.equal(compact(edge),JSON.stringify(edge.slice(-1)));
+ edge[1].text+='x'.repeat(50);
+ assert.equal(compact(edge),JSON.stringify(edge.slice(-1)));
+ assert.equal(compact([]),'[]');
  const leftHistory=JSON.stringify(historyRows.slice(0,3)),rightHistory=JSON.stringify(historyRows.slice(3));
  await other.load();await other.setItem(historyKey,leftHistory);
  await bridge.setItem('local',historyKey,rightHistory);

@@ -57,8 +57,6 @@ let presenterScreenDetails = null;
 const PRESENTER_ALWAYS_ON_TOP_STORAGE_KEY = "mindex.presenter.alwaysOnTop.v1";
 const WORSHIP_RECOVERY_SNAPSHOTS_STORAGE_KEY = "mindex.worshipRecoverySnapshots.v1";
 const WORSHIP_RECOVERY_LATEST_STORAGE_PREFIX = "mindex.worshipRecoverySnapshot.latest.v1.";
-const WORSHIP_RECOVERY_SNAPSHOT_LIMIT = 12;
-const WORSHIP_RECOVERY_SNAPSHOT_MAX_BYTES = 4 * 1024 * 1024;
 const PRESENTER_JUMP_MAX_DIGITS = 3;
 const PRESENTER_OUTPUT_HEARTBEAT_INTERVAL_MS = 1000;
 const PRESENTER_OUTPUT_HEARTBEAT_TTL_MS = 3000;
@@ -2078,11 +2076,7 @@ function worshipRecoveryLatestSnapshotKey(serviceId = "") {
 }
 
 function compactWorshipRecoverySnapshots(snapshots = []) {
-  const compact = snapshots
-    .filter((snapshot) => snapshot && typeof snapshot === "object" && snapshot.serviceId)
-    .slice(-WORSHIP_RECOVERY_SNAPSHOT_LIMIT);
-  while (compact.length > 1 && JSON.stringify(compact).length > WORSHIP_RECOVERY_SNAPSHOT_MAX_BYTES) compact.shift();
-  return JSON.stringify(compact);
+  return window.MINDEX_SERVER_STORAGE.compactRecoveryHistory(snapshots);
 }
 
 async function writeWorshipRecoverySnapshots(snapshots = []) {
@@ -21172,26 +21166,28 @@ function refreshIcons(root = document) {
     window.lucide.createIcons();
     return;
   }
-  placeholders.forEach(replaceLucideIcon);
+  const templates = new Map();
+  placeholders.forEach(node => replaceLucideIcon(node, templates));
 }
 
-function replaceLucideIcon(node) {
-  const iconName = node?.getAttribute?.("data-lucide");
-  if (!iconName) return;
+function replaceLucideIcon(node, templates) {
+  const iconName = node.getAttribute("data-lucide");
+  const plain = node.attributes.length === 1;
+  const cached = plain && templates?.get(iconName);
+  if (cached) return node.replaceWith(cached.cloneNode(true));
   const icon = window.lucide.icons[lucideIconKey(iconName)];
   if (!icon) return;
-  const attrs = Array.from(node.attributes).reduce((acc, attr) => {
-    acc[attr.name] = attr.value;
-    return acc;
-  }, {});
-  attrs["data-lucide"] = iconName;
+  const attrs = {};
+  for (const attr of node.attributes) attrs[attr.name] = attr.value;
   attrs.focusable = "false";
   const hasAccessibleAttrs = Object.keys(attrs).some((key) =>
     key.startsWith("aria-") || key === "role" || key === "title"
   );
   if (!hasAccessibleAttrs) attrs["aria-hidden"] = "true";
   attrs.class = ["lucide", `lucide-${iconName}`, attrs.class].filter(Boolean).join(" ");
-  node.parentNode?.replaceChild(window.lucide.createElement(icon, attrs), node);
+  const svg = window.lucide.createElement(icon, attrs);
+  if (plain) templates?.set(iconName, svg);
+  node.replaceWith(svg);
 }
 
 function lucideIconKey(name) {
@@ -21199,25 +21195,25 @@ function lucideIconKey(name) {
     .replace(/^([a-z])|[\s-_]+(\w)/g, (_, first, next) => (next ? next.toUpperCase() : first.toUpperCase()));
 }
 
-function resizeFormTextareas() {
-  document.querySelectorAll(".form-textarea").forEach(resizeFormTextarea);
+function resizeFormTextareas(fields = [...document.querySelectorAll(".form-textarea")]) {
+  if (!fields.length) return;
+  // Record shared scroll ancestors once before the temporary collapse.
+  const positions = new Map();
+  for (const field of fields) {
+    for (let p = field.parentElement; p && !positions.has(p); p = p.parentElement) {
+      positions.set(p, [p.scrollTop, p.scrollLeft]);
+    }
+  }
+  for (const field of fields) field.style.height = "auto";
+  const heights = fields.map(field => field.scrollHeight);
+  fields.forEach((field, i) => { field.style.height = heights[i] + "px"; });
+  for (const [parent, [top, left]] of positions) {
+    if (top || left) { parent.scrollTop = top; parent.scrollLeft = left; }
+  }
 }
 
 function resizeFormTextarea(textarea) {
-  if (!textarea) return;
-  // Measuring a shorter height can clamp every scrollable ancestor at the bottom.
-  const scrollPositions = [];
-  for (let parent = textarea.parentElement; parent; parent = parent.parentElement) {
-    if (parent.scrollTop || parent.scrollLeft) {
-      scrollPositions.push([parent, parent.scrollTop, parent.scrollLeft]);
-    }
-  }
-  textarea.style.height = "auto";
-  textarea.style.height = `${textarea.scrollHeight}px`;
-  scrollPositions.forEach(([parent, top, left]) => {
-    parent.scrollTop = top;
-    parent.scrollLeft = left;
-  });
+  if (textarea) resizeFormTextareas([textarea]);
 }
 
 // ─── Service editor, templates, and bulk input ────────────────────────────────

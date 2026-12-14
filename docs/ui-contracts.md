@@ -1433,3 +1433,9 @@ Measure synchronous work separately from painted output with
 전체 검색에서 모든 단어가 한 필드에 맞으면 해당 필드의 점수를 우선한다. 한 필드에 모두 맞지 않을 때만 제목과 아티스트 등 여러 필드의 단어별 최고 점수를 결합한다. 첫 소절 일부만 일치하면 기존처럼 자동 확정하지 않는다.
 
 연결 찬양 본문을 이미 받은 경우에는 리비전과 내용이 모두 같을 때만 기존 카탈로그를 그대로 사용한다. 같은 리비전에서 곡 간 관계가 달라져도 받은 결과를 반영하며 이전 리비전으로 되돌리지 않는다.
+
+### 2026-12-14 · Local render work
+- Measure all controller thumbnail rows before changing background elements. A repeat with unchanged geometry must not write attributes or change children. Keep slide order and output untouched.
+- Batch form textarea auto-height reads between the reset and final height writes. Preserve nested scroll positions and the single-field input path.
+- Reuse plain Lucide SVGs only within one hydration pass, cloning each instance. Custom classes and accessibility attributes stay local to their placeholder.
+- Bulletin change guards serialize the same snapshot fields synchronously. History, recovery, and asynchronous handoff retain detached copies.

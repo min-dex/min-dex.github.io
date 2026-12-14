@@ -23,6 +23,16 @@ def main():
                             page.reload()
                         page.wait_for_function("!document.body.classList.contains('ui-booting')")
                         assert not page.evaluate('Boolean(document.body.dataset.bootFailed)')
+                        page.evaluate("""()=>{
+                            const host=document.createElement('div');
+                            host.innerHTML='<i data-lucide="save"></i>'.repeat(2)+
+                              '<i data-lucide="save" class="custom" aria-label="저장"></i>';
+                            refreshIcons(host);
+                            const [a,b,c]=host.children;
+                            if(a.tagName!=='svg'||a===b||!a.isEqualNode(b)||!b.hasAttribute('aria-hidden')
+                              ||!c.classList.contains('custom')||c.getAttribute('aria-label')!=='저장'
+                              ||c.hasAttribute('aria-hidden')) throw Error('icon attributes leaked');
+                        }""")
                         buttons = page.locator('.module-switcher [data-home-module]')
                         assert buttons.count() == 5
                         for button in buttons.all():

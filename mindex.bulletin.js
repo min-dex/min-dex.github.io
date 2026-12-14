@@ -1644,7 +1644,13 @@
     if(saved?.version===1&&!Object.hasOwn(value.settings,"theme"))value.settings.theme="26-A5.png";
     return {key,...value,hasLocal,savedAt:Number(saved?.savedAt)||0,source:null,history:[],future:[],revision:0,dirty:false,saving:false,backupUnavailable:false};
   }
-  function snapshot(doc){return {fields:clone(doc.fields),settings:clone(doc.settings||{}),frames:clone(doc.frames),months:clone(doc.months||{}),inherited:clone(doc.inherited||{common:{},months:{}}),sourceSnapshot:clone(doc.sourceSnapshot||null)};}
+  // Only history and handoff need detached values. Compare live fields synchronously.
+  function snapshotFields(doc) {
+    return {fields:doc.fields,settings:doc.settings||{},frames:doc.frames,months:doc.months||{},
+      inherited:doc.inherited||{common:{},months:{}},sourceSnapshot:doc.sourceSnapshot||null};
+  }
+  function snapshot(doc){return clone(snapshotFields(doc));}
+  function snapshotSignature(doc){return JSON.stringify(snapshotFields(doc));}
 
   const weeklySourceKeys=["leader","praiseLeader","worshipLeader","announcer","sermon","scripture","news","notices","welcome","outline","outlineTitle","sermonReference","liturgical","liturgicalSeason","commemoration","monthlyTheme","memoryVerse","memoryReference","readingPlan","issue"];
   function normalizeSourceSnapshot(value) {
@@ -1897,7 +1903,7 @@
     }
     async function saveTemplate(){
       const target=doc;if(!templateSession||target.saving||loading||error)return false;
-      endDrag();const value=templateValue(target),before=JSON.stringify(snapshot(target));target.saving=true;saveError="";status();
+      endDrag();const value=templateValue(target),before=snapshotSignature(target);target.saving=true;saveError="";status();
       if(templateRow?.effective_from)value.effective_from=templateRow.effective_from;
       try{
         await readyBackground({...target,...JSON.parse(before)});
@@ -1916,11 +1922,11 @@
       const target=doc;if(!target||target.saving||loading||error||!target.dbLoaded)return false;
       endDrag();
       if(!target.dirty&&target.revision)return true;
-      const value=storedValue(target),before=JSON.stringify(snapshot(target));target.saving=true;target.saveError="";saveError="";status();
+      const value=storedValue(target),before=snapshotSignature(target);target.saving=true;target.saveError="";saveError="";status();
       try{
         if(!options.saveDraft)throw new Error("주보 DB 저장 연결이 필요합니다.");
         const row=await options.saveDraft(target.id,value,target.revision);
-        target.revision=row.revision;target.dirty=JSON.stringify(snapshot(target))!==before;
+        target.revision=row.revision;target.dirty=snapshotSignature(target)!==before;
         if(!target.dirty){target.sourceSnapshot=value.content.sourceSnapshot;target.settings.outlineColumns=value.layout.outlineColumns;target.settings.design=value.layout.design;}
         backup(target);return !target.dirty;
       }catch(e){target.saveError=e.message;if(doc===target)saveError=e.message;target.dirty=true;return false;}
@@ -2104,17 +2110,17 @@
           : null;
         if(!target.dbLoaded||force){
           if(!options.loadDraft)throw new Error("주보 DB 연결이 필요합니다.");
-          const beforeRead=JSON.stringify(snapshot(target));
+          const beforeRead=snapshotSignature(target);
           if(force&&target.dirty)await retainRecovery(target,snapshot(target));
           const row=await options.loadDraft(id);if(request!==serial||signal.aborted)return;
-          if(JSON.stringify(snapshot(target))!==beforeRead)throw Error("불러오는 동안 입력이 바뀌어 현재 입력을 유지했습니다.");
+          if(snapshotSignature(target)!==beforeRead)throw Error("불러오는 동안 입력이 바뀌어 현재 입력을 유지했습니다.");
           if(row){
             // A draft identical to the canonical row is already safely stored.
             // Do not turn read-only entry into a recovery write or block it on storage.
             const stored={...target};applyStored(stored,row);
             if(target.localDraft&&draftSignature(target.localDraft)!==draftSignature(stored)&&!readLocal(target.key+":recovery"))await retainRecovery(target,target.localDraft);
             if(request!==serial||signal.aborted)return;
-            if(JSON.stringify(snapshot(target))!==beforeRead)throw Error("초안을 보관하는 동안 입력이 바뀌어 현재 입력을 유지했습니다.");
+            if(snapshotSignature(target)!==beforeRead)throw Error("초안을 보관하는 동안 입력이 바뀌어 현재 입력을 유지했습니다.");
             applyStored(target,row);
           }else{target.dirty=true;target.revision=0;}
           target.dbLoaded=true;target.saveError="";saveError="";
@@ -2249,7 +2255,7 @@
       if(b.hasAttribute("data-bulletin-design-image-reset")){const key=b.dataset.bulletinDesignImageReset;changeAppearance(value=>{value.assets[key]=appearanceFor({...doc,settings:{...doc.settings,appearance:undefined}}).assets[key];});void designImages();return;}
       if(b.hasAttribute("data-bulletin-template-edit")){void editTemplate();return;}
       if(b.hasAttribute("data-bulletin-template-reload")){
-        if(templateSession){try{const target=doc,before=JSON.stringify(snapshot(target));await retainRecovery(target,snapshot(target));if(doc!==target||JSON.stringify(snapshot(target))!==before)throw Error("입력이 바뀌어 현재 초안을 유지했습니다.");await writeLocal(target,target.key,{version:3,...snapshot(target),templateDirty:false,templateRevision:target.revision,savedAt:Date.now()});if(doc!==target||JSON.stringify(snapshot(target))!==before)throw Error("입력이 바뀌어 현재 초안을 유지했습니다.");exitTemplate();templateDrafts.delete(templateKey());templateDraft=null;void editTemplate();}catch(e){saveError=e.message;status();}}return;
+        if(templateSession){try{const target=doc,before=snapshotSignature(target);await retainRecovery(target,snapshot(target));if(doc!==target||snapshotSignature(target)!==before)throw Error("입력이 바뀌어 현재 초안을 유지했습니다.");await writeLocal(target,target.key,{version:3,...snapshot(target),templateDirty:false,templateRevision:target.revision,savedAt:Date.now()});if(doc!==target||snapshotSignature(target)!==before)throw Error("입력이 바뀌어 현재 초안을 유지했습니다.");exitTemplate();templateDrafts.delete(templateKey());templateDraft=null;void editTemplate();}catch(e){saveError=e.message;status();}}return;
       }
       if(b.hasAttribute("data-bulletin-template-exit")){exitTemplate();return;}
       if(b.hasAttribute("data-bulletin-reset-layout")){remember();doc.frames=defaultFrames(doc.settings.design);persist();properties();preview();return;}
@@ -2290,7 +2296,7 @@
       setDimension(f,drag.resize?"h":"y",drag.frame[drag.resize?"h":"y"]+dy);
       preview();
     });
-    function endDrag(){if(!drag)return;if(JSON.stringify(drag.before)!==JSON.stringify(snapshot(doc))){remember(drag.before);persist();}drag=null;properties();preview();}
+    function endDrag(){if(!drag)return;if(JSON.stringify(drag.before)!==snapshotSignature(doc)){remember(drag.before);persist();}drag=null;properties();preview();}
     on(document,"pointerup",endDrag);on(document,"pointercancel",endDrag);
     on(root,"keydown",event=>{
       if(event.isComposing||event.keyCode===229)return;
@@ -2392,11 +2398,11 @@
       if(remoteBusy||remoteBlocked())return false;
       const isTemplate=!!templateSession;
       if(kind!== (isTemplate?"bulletin-template":"bulletin")||id!==(isTemplate?templateKey():q("[data-bulletin-service]").value))return false;
-      const target=doc,request=serial,edit=interactionRevision,revision=target.revision,before=JSON.stringify(snapshot(target));
+      const target=doc,request=serial,edit=interactionRevision,revision=target.revision,before=snapshotSignature(target);
       remoteBusy=true;
       try{
         const row=await (isTemplate?options.loadTemplate(id):options.loadDraft(id));
-        const stale=()=>remoteBlocked()||doc!==target||target.revision!==revision||request!==serial||edit!==interactionRevision||JSON.stringify(snapshot(target))!==before;
+        const stale=()=>remoteBlocked()||doc!==target||target.revision!==revision||request!==serial||edit!==interactionRevision||snapshotSignature(target)!==before;
         if(stale())return false;
         if(!row)return true; // A deletion never erases the visible document.
         if(Number(row.revision)<=Number(target.revision))return true;
@@ -2416,11 +2422,11 @@
     async function refreshTemplateRemote(id=templateKey()){
       if(templateSession||!options.loadTemplate||!TEMPLATE_KEYS[doc?.source?.department]||id!==templateKey())return true;
       if(remoteBusy||projectionBlocked()||root.contains(document.activeElement)&&document.activeElement.matches("input,textarea,select,[contenteditable]")||document.hidden)return false;
-      const target=doc,request=serial,edit=interactionRevision,revision=target.revision,before=JSON.stringify(snapshot(target));
+      const target=doc,request=serial,edit=interactionRevision,revision=target.revision,before=snapshotSignature(target);
       remoteBusy=true;
       try{
         const row=await options.loadTemplate(id);
-        const stale=()=>projectionBlocked()||root.contains(document.activeElement)&&document.activeElement.matches("input,textarea,select,[contenteditable]")||doc!==target||target.revision!==revision||request!==serial||edit!==interactionRevision||JSON.stringify(snapshot(target))!==before;
+        const stale=()=>projectionBlocked()||root.contains(document.activeElement)&&document.activeElement.matches("input,textarea,select,[contenteditable]")||doc!==target||target.revision!==revision||request!==serial||edit!==interactionRevision||snapshotSignature(target)!==before;
         if(stale())return false;
         if(!row){if(templateError){templateError="";status();}return true;}
         const next={...target,...normalizeSnapshot(snapshot(target))};
@@ -2467,11 +2473,11 @@
       if(!draft||draft.schema!==1||remoteBlocked()){saveError='현재 입력·저장·인쇄를 마친 뒤 초안을 이어 써 주세요.';status();return false;}
       const changed=draft.revision!==doc.revision;
       if(!window.confirm(changed?'초안을 만든 뒤 저장본이 바뀌었습니다. 현재 내용과 가져올 초안을 각각 보관하고, 가져온 초안으로 편집창을 바꿀까요? 저장본은 바뀌지 않습니다.':'연결된 기기의 주보 초안을 편집창에 불러올까요?'))return false;
-      const target=doc,request=serial,edit=interactionRevision,before=JSON.stringify(snapshot(target));
+      const target=doc,request=serial,edit=interactionRevision,before=snapshotSignature(target);
       try{
         await writeLocal(target,target.key+":handoff-recovery:"+crypto.randomUUID(),{schema:1,current:snapshot(target),incoming:structuredClone(draft),savedAt:Date.now()});
         await retainRecovery(target,snapshot(target));
-        if(remoteBlocked()||doc!==target||serial!==request||edit!==interactionRevision||JSON.stringify(snapshot(target))!==before)return false;
+        if(remoteBlocked()||doc!==target||serial!==request||edit!==interactionRevision||snapshotSignature(target)!==before)return false;
         remember();Object.assign(target,normalizeSnapshot(draft.value));persist();properties();preview();status();return true;
       }catch(e){saveError=e.message;status();return false;}
     }

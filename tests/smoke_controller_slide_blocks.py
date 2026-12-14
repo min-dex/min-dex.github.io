@@ -105,6 +105,12 @@ try:
     for theme in ['dark','light']:
      page.evaluate('(theme)=>{applyTheme(theme);updatePresenterBoardBlockBackgrounds(document)}',theme)
      page.evaluate('''()=>{
+       const observer=new MutationObserver(()=>{});
+       observer.observe(document.body,{subtree:true,childList:true,attributes:true});
+       updatePresenterBoardBlockBackgrounds(document);
+       const writes=observer.takeRecords();
+       observer.disconnect();
+       if(writes.length)throw Error('Stable block geometry must not rewrite the DOM');
        const plain=document.getElementById('plain-blocks');
        for(const block of plain.querySelectorAll('[data-form-plain]')) {
          if(block.querySelector('.svc-board-block-background'))throw Error('Title/Int background box remains');
