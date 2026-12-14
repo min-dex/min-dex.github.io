@@ -236,7 +236,7 @@ function configureAutoUpdater() {
   try {
     const build = require('../mindex-build.json');
     if (build.channel === 'internal') {
-      const { createInstallerDownloader, verifyInstaller, markInstaller, discardInstaller } = require('./internal-installer');
+      const { createInstallerDownloader, reusableInstaller, verifyInstaller, markInstaller, discardInstaller } = require('./internal-installer');
       const presenterOpen = () => Boolean(presenterWindow && !presenterWindow.isDestroyed()) || require('./youtube-window').isActive();
       const temp = app.getPath('temp');
       updateController = require('./internal-updater').createInternalUpdateController({
@@ -245,6 +245,7 @@ function configureAutoUpdater() {
         presenterOpen,
         baseVersion: app.getVersion(),
         notify: state => { if(mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('mindex:update-state',state); },
+        reuseInstaller: asset => reusableInstaller(temp, asset, () => updatesEnabled() && !presenterOpen()),
         downloadInstaller: require('./installer-delta').withDelta(
           createInstallerDownloader(session.fromPartition('mindex-installer'), temp),
           process.resourcesPath, temp, () => updatesEnabled() && !presenterOpen()),

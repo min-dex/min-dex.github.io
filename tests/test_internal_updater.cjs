@@ -203,7 +203,10 @@ test('worker restores exact installer or falls back once and never opens on down
  const sum=b=>createHash('sha256').update(b).digest('hex');
  const base=path.join(root,'app.asar');
  const bytes=Buffer.concat([original,Buffer.from('end')]);
- const patch=require('node:zlib').gzipSync(Buffer.concat([Buffer.from('MINDEX-D1R'),Buffer.from(sum(original),'hex'),
+ const span=Buffer.alloc(12);
+ span.writeUInt32BE(original.length,8);
+ const patch=require('node:zlib').gzipSync(Buffer.concat([Buffer.from('MINDEX-D2R'),
+   Buffer.from(sum('app.asar'),'hex'),span,Buffer.from(sum(original),'hex'),
    Buffer.from('L\0\0\0\x03endE')]));
  const asset={name:'fixture.exe',size:bytes.length,sha256:sum(bytes),
    delta:{name:'fixture.delta',size:patch.length,sha256:sum(patch)}};
@@ -233,4 +236,54 @@ test('worker restores exact installer or falls back once and never opens on down
   }
   assert.deepEqual(fs.readdirSync(root),['app.asar']);
  }
+});
+
+test('restart reuses a verified download, checks again at open, preserves prior directory',async t=>{
+ const {reusableInstaller,pruneInstallers}=require('../electron/internal-installer');
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'mindex-restart-'));
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const row=release();
+ const expected=chooseRelease([row],'1.0.0','darwin','arm64');
+ const {name,sha256,size}=expected;
+ const dir=fs.mkdtempSync(path.join(root,'mindex-update-'));
+ const file=path.join(dir,name);
+ const receipt=path.join(dir,'receipt.json');
+ fs.writeFileSync(receipt,JSON.stringify({name,sha256,size}));
+ fs.writeFileSync(file,payload);
+ fs.writeFileSync(path.join(dir,'keep'),'unrelated');
+ let transfers=0,opened=0;
+ const create=()=>createInternalUpdateController({version:'1.0.0',platform:'darwin',arch:'arm64',
+   enabled:()=>true,presenterOpen:()=>false,notify:()=>{},fetchImpl:async()=>({ok:true,text:async()=>JSON.stringify([row])}),
+   reuseInstaller:a=>reusableInstaller(root,a,()=>true),verifyInstaller,discardInstaller,
+   downloadInstaller:async()=>{transfers++;throw Error('network unavailable');},
+   markInstaller:async()=>{},openInstaller:async f=>{assert.equal(f,file);opened++;return '';}});
+ const first=create();
+ await first.check();
+ assert.equal((await first.download()).ok,true);
+ assert.equal(transfers,0);
+ assert.equal(opened,0);
+ assert.equal((await first.install()).installerOpened,true);
+ const next=create();
+ await next.check();
+ assert.equal((await next.download()).ok,true);
+ fs.writeFileSync(file,Buffer.alloc(size));
+ assert.equal((await next.install()).ok,false);
+ assert.equal(opened,1);
+ assert.equal(transfers,0);
+ assert.ok(fs.existsSync(path.join(dir,'keep')));
+ await next.check();
+ assert.equal((await next.download()).ok,false);
+ assert.equal(transfers,1);
+ fs.writeFileSync(file,payload);
+ assert.equal(await reusableInstaller(root,expected,()=>false),null);
+ for(const changed of [{name:'other.dmg'},{sha256:'0'.repeat(64)},{size:size+1}]){
+   fs.writeFileSync(receipt,JSON.stringify({name,sha256,size,...changed}));
+   assert.equal(await reusableInstaller(root,expected,()=>true),null);
+ }
+ const patch=name+'.from-1.0.0.delta';
+ fs.writeFileSync(receipt,JSON.stringify({name:patch,sha256,size}));
+ fs.writeFileSync(path.join(dir,patch),payload);
+ assert.equal(await pruneInstallers(root,'1.0.0','darwin','arm64'),0);
+ assert.equal(await pruneInstallers(root,'1.0.1','darwin','arm64'),size);
+ assert.deepEqual(fs.readdirSync(dir).sort(),[name,'keep'].sort());
 });

@@ -544,8 +544,11 @@ python3 tools/desktop_delta.py "$BASE" update.delta --verify "$TARGET_SHA256" "$
 ```
 
 The builder prints the target tar SHA-256, byte count and reused byte count.
-Compare with the independent build digest and length. References contain
-only SHA-256 values for matching content in ASAR or media blobs. The tool
+Compare with the independent build digest and length.
+The local-only D1 experiment was superseded before release. D2 references
+identify an allowlisted resource by filename digest, byte offset, length
+and SHA-256. The decoder only reads referenced ranges. It never accepts
+paths from a patch and verifies each range and the full output. The tool
 never extracts archives or replaces applications. Use only trusted local
 artifacts, discard incomplete outputs on any pipeline failure and fall back
 to the full installer for missing or corrupt resources.
@@ -574,3 +577,10 @@ Only clients with the new decoder can consume this transport.
 For media export and profile seeding, request filesystem copy-on-write
 clones with normal copy fallback. The two paths stay independently writable
 and every managed copy still passes SHA-256 verification.
+
+After restart, consult prior completed downloads only following a fresh
+internal release lookup and download confirmation. Require an exact name,
+size and digest match and rehash the bytes. Check again before opening.
+Do not recursively discard a reused directory. After upgrade, verified
+installer and delta receipts for the installed or older version may be
+pruned only for the matching platform. Keep unrelated files intact.

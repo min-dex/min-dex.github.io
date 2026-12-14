@@ -7,6 +7,7 @@ import sys
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch as mock_patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 try:
@@ -25,7 +26,7 @@ class DesktopDelta(unittest.TestCase):
             score = rand.randbytes(3 * delta.LIMIT)
             video = rand.randbytes(2 * delta.LIMIT)
             (resources / 'app.asar').write_bytes(b'old' + score)
-            blob = media / 'sample.mp4'
+            blob = media / (hashlib.sha256(video).hexdigest() + '.mp4')
             blob.write_bytes(video)
             raw = b'new header' + score + b'new track' + video + b'end'
             patch = io.BytesIO()
@@ -34,7 +35,8 @@ class DesktopDelta(unittest.TestCase):
             self.assertGreater(reused, len(raw) * .8)
             self.assertLess(len(patch.getvalue()), len(raw) * .25)
             out = io.BytesIO()
-            delta.restore(resources, io.BytesIO(patch.getvalue()), sha, size, out)
+            with mock_patch.object(delta, 'index', side_effect=AssertionError('full scan')):
+                delta.restore(resources, io.BytesIO(patch.getvalue()), sha, size, out)
             self.assertEqual(out.getvalue(), raw)
             for digest, length in [('0' * 64, size), (sha, size - 1), (sha, size + 1)]:
                 with self.assertRaises(ValueError):

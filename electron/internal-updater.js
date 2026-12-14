@@ -30,8 +30,8 @@ function chooseRelease(rows, current, platform, arch, baseVersion = current) {
  }
  return null;
 }
-function createInternalUpdateController({version,baseVersion,platform,arch,rendererTree,uiPack,enabled,presenterOpen,notify,fetchImpl=fetch,downloadInstaller,verifyInstaller,markInstaller,discardInstaller,openInstaller}) {
- let state={status:'idle',version:'',manualInstall:true},candidate=null,checking=null,downloading=null,opening=null,verifiedFile=null;
+function createInternalUpdateController({version,baseVersion,platform,arch,rendererTree,uiPack,enabled,presenterOpen,notify,fetchImpl=fetch,reuseInstaller,downloadInstaller,verifyInstaller,markInstaller,discardInstaller,openInstaller}) {
+ let state={status:'idle',version:'',manualInstall:true},candidate=null,checking=null,downloading=null,opening=null,verifiedFile=null,owned=false;
  const snapshot=()=>({...state,enabled:enabled(),presenterOpen:presenterOpen()});
  const publish=()=>notify(snapshot());
  const set=(status,extra={})=>{state={...state,message:'',status,...extra};publish();};
@@ -92,11 +92,16 @@ function createInternalUpdateController({version,baseVersion,platform,arch,rende
          return {ok:false,reason:presenterOpen()?'presenter-active':'partial-unavailable'};
        }
      }
-     file=await downloadInstaller(selected,percent=>{
-      if(percent!==state.percent)set('downloading',{percent});
-     });
-     await verifyInstaller(file,selected);
-     verifiedFile=file;
+     const prior=reuseInstaller && await reuseInstaller(selected);
+     if(!prior){
+       if(!enabled()||presenterOpen())throw Error('Busy');
+       file=await downloadInstaller(selected,percent=>{
+         if(percent!==state.percent)set('downloading',{percent});
+       });
+       await verifyInstaller(file,selected);
+     }
+     owned=!prior;
+     verifiedFile=prior||file;
      set('downloaded',{percent:100});
      return {ok:true};
     }catch(error){
@@ -127,7 +132,7 @@ function createInternalUpdateController({version,baseVersion,platform,arch,rende
     }
     catch{
      verifiedFile=null;
-     await discardInstaller(file);
+     if(owned)await discardInstaller(file);
      return failure('설치 파일 검증에 실패했습니다. 업데이트를 다시 확인해 주세요.');
     }
     if(!enabled())return {ok:false,reason:'updates-unavailable'};

@@ -1,4 +1,4 @@
-// MINDEX-D1. Only the parent process chooses paths. Never unpack or execute patch data.
+// MINDEX-D2. Only the parent process chooses paths. Never unpack or execute patch data.
 const fs = process.versions.electron ? require('original-fs') : require('node:fs');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
@@ -6,10 +6,9 @@ const { createGunzip } = require('node:zlib');
 const { Worker, isMainThread, workerData } = require('node:worker_threads');
 const { pipeline } = require('node:stream/promises');
 const limit = 1024 * 1024;
-const marker = Buffer.from([0x37, 0x83]);
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 
-function index(resources) {
+function resourceMap(resources) {
   const files = [path.join(resources, 'app.asar')];
   const dir = path.join(resources, 'shared-media-pack', 'blobs');
   if (fs.existsSync(dir)) {
@@ -18,32 +17,13 @@ function index(resources) {
     }
   }
   const refs = new Map();
-  const buf = Buffer.allocUnsafe(2 * limit);
   for (const file of files) {
     if (!fs.lstatSync(file).isFile() ||
         path.relative(fs.realpathSync(resources), fs.realpathSync(file)) !== path.relative(resources, file)) {
       throw Error('Unexpected base path');
     }
-    const fd = fs.openSync(file, 'r');
-    try {
-      let count = 0, offset = 0;
-      for (;;) {
-        const n = fs.readSync(fd, buf, count, limit, null);
-        count += n;
-        let pos = 0;
-        while (count - pos >= limit || (!n && pos < count)) {
-          const part = buf.subarray(pos, Math.min(pos + limit, count));
-          const boundary = part.indexOf(marker, 8192);
-          const length = boundary < 0 ? part.length : boundary + marker.length;
-          refs.set(hash(part.subarray(0, length)), { file, offset, length });
-          offset += length;
-          pos += length;
-        }
-        if (!n) break;
-        buf.copy(buf, 0, pos, count);
-        count -= pos;
-      }
-    } finally { fs.closeSync(fd); }
+    // Never interpret a patch field as a path. Only map known installed names.
+    refs.set(hash(path.basename(file)), file);
   }
   return refs;
 }
@@ -57,7 +37,7 @@ async function* records(input, refs, size, sha256) {
       pending = pending.length ? Buffer.concat([pending, chunk]) : chunk;
       if (!header) {
         if (pending.length < 9) continue;
-        if (!pending.subarray(0, 9).equals(Buffer.from('MINDEX-D1'))) throw Error('Invalid header');
+        if (!pending.subarray(0, 9).equals(Buffer.from('MINDEX-D2'))) throw Error('Invalid header');
         header = true;
         pending = pending.subarray(9);
       }
@@ -71,15 +51,18 @@ async function* records(input, refs, size, sha256) {
         }
         let bytes;
         if (tag === 82) {
-          if (pending.length < 33) break;
-          const key = pending.toString('hex', 1, 33);
-          const ref = refs.get(key);
-          if (!ref) throw Error('Base block missing');
-          if (!fd.has(ref.file)) fd.set(ref.file, fs.openSync(ref.file, 'r'));
-          bytes = Buffer.allocUnsafe(ref.length);
-          if (fs.readSync(fd.get(ref.file), bytes, 0, ref.length, ref.offset) !== ref.length ||
-              hash(bytes) !== key) throw Error('Changed base');
-          pending = pending.subarray(33);
+          if (pending.length < 77) break;
+          const file = refs.get(pending.toString('hex', 1, 33));
+          const offset = Number(pending.readBigUInt64BE(33));
+          const length = pending.readUInt32BE(41);
+          if (!file || !length || length > limit || !Number.isSafeInteger(offset + length)) {
+            throw Error('Invalid reference');
+          }
+          if (!fd.has(file)) fd.set(file, fs.openSync(file, 'r'));
+          bytes = Buffer.allocUnsafe(length);
+          if (fs.readSync(fd.get(file), bytes, 0, length, offset) !== length ||
+              hash(bytes) !== pending.toString('hex', 45, 77)) throw Error('Changed base');
+          pending = pending.subarray(77);
         } else if (tag === 76) {
           if (pending.length < 5) break;
           const length = pending.readUInt32BE(1);
@@ -99,7 +82,7 @@ async function* records(input, refs, size, sha256) {
 }
 
 async function reconstruct({ resources, patch, target, size, sha256 }) {
-  const refs = index(resources);
+  const refs = resourceMap(resources);
   await pipeline(fs.createReadStream(patch), createGunzip({ chunkSize: 128 * 1024 }),
     input => records(input, refs, size, sha256), fs.createWriteStream(target, { flags: 'wx', mode: 0o600 }));
 }

@@ -1,13 +1,14 @@
 """Offline build tool. Reconstruct exact installer bytes, never install it."""
 import argparse
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
 import gzip
+import re
 import hashlib
 from pathlib import Path
 import struct
 import sys
 
-MAGIC = b'MINDEX-D1'
+MAGIC = b'MINDEX-D2'
 LIMIT = 1024 * 1024
 
 
@@ -31,16 +32,25 @@ def blocks(stream):
         buf = buf[start:]
 
 
-def index(resources):
-    result = {}
-    paths = [resources / 'app.asar', *sorted((resources / 'shared-media-pack/blobs').glob('*'))]
+def resource_map(resources):
+    files = {}
+    paths = [resources / 'app.asar']
+    paths.extend(path for path in sorted((resources / 'shared-media-pack/blobs').glob('*'))
+                 if re.fullmatch(r'[0-9a-f]{64}\.(mp3|mp4|m4a)', path.name))
     for path in paths:
         if path.is_symlink() or not path.is_file() or not path.resolve().is_relative_to(resources.resolve()):
             raise ValueError('Invalid base resource')
+        files[hashlib.sha256(path.name.encode()).digest()] = path
+    return files
+
+
+def index(resources):
+    result = {}
+    for file_id, path in resource_map(resources).items():
         with path.open('rb') as src:
             offset = 0
             for data in blocks(src):
-                result[hashlib.sha256(data).digest()] = path, offset, len(data)
+                result[hashlib.sha256(data).digest()] = file_id, offset, len(data)
                 offset += len(data)
     return result
 
@@ -57,7 +67,8 @@ def build(resources, src, dest, known=None):
             total += len(data)
             key = hashlib.sha256(data).digest()
             if key in known:
-                out.write(b'R' + key)
+                file_id, offset, length = known[key]
+                out.write(b'R' + file_id + struct.pack('>QI', offset, length) + key)
                 reused += len(data)
             else:
                 out.write(b'L' + struct.pack('>I', len(data)) + data)
@@ -66,10 +77,11 @@ def build(resources, src, dest, known=None):
 
 
 def restore(resources, patch, expected, size, dest=None):
-    known = index(resources)
+    files = resource_map(resources)
+    handles = {}
     digest = hashlib.sha256()
     total = 0
-    with gzip.GzipFile(fileobj=patch, mode='rb') as src:
+    with ExitStack() as stack, gzip.GzipFile(fileobj=patch, mode='rb') as src:
         def read(n):
             data = src.read(n)
             if len(data) != n:
@@ -83,15 +95,20 @@ def restore(resources, patch, expected, size, dest=None):
             if tag == b'E':
                 break
             if tag == b'R':
+                file_id = read(32)
+                offset, length = struct.unpack('>QI', read(12))
                 key = read(32)
-                if key not in known:
+                if file_id not in files:
                     raise ValueError('Missing base data, use full installer')
-                path, offset, length = known[key]
-                with path.open('rb') as base:
-                    base.seek(offset)
-                    data = base.read(length)
-                if hashlib.sha256(data).digest() != key:
-                    raise ValueError('Base changed during reconstruction')
+                if file_id not in handles:
+                    handles[file_id] = stack.enter_context(files[file_id].open('rb'))
+                base = handles[file_id]
+                if not 0 < length <= LIMIT or offset > 2**53 - length:
+                    raise ValueError('Invalid reference')
+                base.seek(offset)
+                data = base.read(length)
+                if len(data) != length or hashlib.sha256(data).digest() != key:
+                    raise ValueError('Missing base data or changed block')
             elif tag == b'L':
                 length, = struct.unpack('>I', read(4))
                 if not 0 < length <= LIMIT:
