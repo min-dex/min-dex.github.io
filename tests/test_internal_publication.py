@@ -172,8 +172,9 @@ class PublishedUpgradeIdentity(unittest.TestCase):
   import verify_published_upgrade as upgrade
   fixtures=json.loads(upgrade.PUBLISHED_FIXTURES.read_text())
   self.assertEqual(fixtures.keys(),upgrade.PUBLISHED_SOURCES.keys())
+  self.assertEqual(candidate.TARGETS, ('mac-arm64','win-x64'))
   for version,receipt in fixtures.items():
-   targets = ['mac-arm64','win-x64']
+   targets = list(candidate.TARGETS)
    if tuple(map(int,version.split('.'))) < (1,3,1):
     targets.append('mac-x64')
    for target in targets:
