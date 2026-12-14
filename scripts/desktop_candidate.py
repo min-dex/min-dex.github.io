@@ -10,9 +10,8 @@ import subprocess
 from urllib.parse import urlencode
 
 
-TARGETS = ('mac-arm64', 'mac-x64', 'win-x64')
-ARTIFACTS = ('mindex-mac-internal', 'mindex-mac-x64-internal',
-             'mindex-win-internal', 'verified-intel-installer')
+TARGETS = ('mac-arm64', 'win-x64')
+ARTIFACTS = ('mindex-mac-internal', 'mindex-win-internal')
 WORKFLOW = 'desktop-release.yml'
 BUILD_CHECKS = (
     'Verify candidate renderer and exercise local RTMPS',
@@ -24,13 +23,7 @@ BUILD_CHECKS = (
 REQUIRED_CHECKS = {
     'Plan desktop verification': ('Check installer publication policy',),
     'Build win': BUILD_CHECKS,
-    'Build mac': (*BUILD_CHECKS, 'Retain verified Intel church installer'),
-    'Verify installed Mac Intel candidate': (
-        'Verify Intel launch, reinstall preservation and local RTMPS',
-        'Verify actual Intel church installer and preservation',
-        'Verify Intel preservation from published versions',
-        'Retain verified Intel installer receipt',
-    ),
+    'Build mac': BUILD_CHECKS,
 }
 
 
@@ -142,6 +135,8 @@ def installer_receipt(folder, version, target, sha, source_run):
 
 
 def verified_installers(folder, version, sha, source_run):
+    if any(folder.glob('*-mac-x64.dmg')):
+        raise ValueError('Unexpected Intel Mac installer in release artifacts')
     records = []
     for target in TARGETS:
         receipt = installer_receipt(folder, version, target, sha, source_run)
@@ -181,7 +176,7 @@ def main():
         with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
             output.write(f'verified_run={run}\nartifact_ids={ids}\n')
         if run:
-            message = f'Reusing three verified installers from exact-SHA Desktop Packages run {run}.'
+            message = f'Reusing two verified installers from exact-SHA Desktop Packages run {run}.'
             print(message)
             with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as output:
                 output.write(f'{message} https://github.com/{os.environ["GITHUB_REPOSITORY"]}/actions/runs/{run}\n')

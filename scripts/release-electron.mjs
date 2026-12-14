@@ -6,7 +6,7 @@ const require = createRequire(import.meta.url);
 
 export function signedBuildArgs(platform, { publish = true } = {}) {
   if (!['mac', 'win'].includes(platform)) throw new Error('Unsupported release platform');
-  return [...(platform === 'mac' ? ['--mac', 'dmg', 'zip', '--arm64', '--x64'] : ['--win', 'nsis', '--x64']),
+  return [...(platform === 'mac' ? ['--mac', 'dmg', 'zip', '--arm64'] : ['--win', 'nsis', '--x64']),
     '--publish', publish ? 'always' : 'never', '-c.forceCodeSigning=true'];
 }
 

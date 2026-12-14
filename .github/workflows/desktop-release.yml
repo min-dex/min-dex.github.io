@@ -192,7 +192,7 @@ jobs:
           electron = Path('node_modules/electron')
           tag = 'v' + json.loads((electron / 'package.json').read_text())['version']
           checksums = json.loads((electron / 'checksums.json').read_text())
-          targets = ('darwin-arm64', 'darwin-x64') if mac else ('win32-x64',)
+          targets = ('darwin-arm64',) if mac else ('win32-x64',)
           names = [f'electron-{tag}-{target}.zip' for target in targets]
           dist = Path(os.environ['RUNNER_TEMP']) / 'mindex-electron-zips'
           fetch('electron/electron', tag, {name: checksums[name] for name in names}, dist)
@@ -201,9 +201,9 @@ jobs:
           cache = Path(os.environ['RUNNER_TEMP']) / 'mindex-builder-cache'
           if mac:
               arch = platform.machine()
-              hashes = {'arm64':'793404d0c96687e27d5ee40a668d498c92e36a64d6c2906df511031adb33cbeb',
-                        'x86_64':'1664972f9cc2d6e8fce3b63e42cd30078aff602669c5856939c4519921200433'}
-              tools = {'dmg-builder@1.2.5':{f'dmgbuild-bundle-{arch}-75c8a6c.tar.gz':hashes[arch]}}
+              if arch != 'arm64':
+                  raise RuntimeError('Apple Silicon runner required')
+              tools = {'dmg-builder@1.2.5':{'dmgbuild-bundle-arm64-75c8a6c.tar.gz':'793404d0c96687e27d5ee40a668d498c92e36a64d6c2906df511031adb33cbeb'}}
           else:
               tools = {'nsis-3.0.4.1':{'nsis-3.0.4.1.7z':'9877df902530f96357d13a7a31ae2b9df67f48b11ffc9a1700a7c961574ec5fa'},
                        'nsis-resources-3.4.1':{'nsis-resources-3.4.1.7z':'593a9a92ef958321293ac6a2ee61e64bf1bd543142a5bd6b3d310709cc924103'},
@@ -262,11 +262,8 @@ jobs:
             node tests/verify_candidate_package.cjs "$resources" win-x64
             node tests/test_desktop_youtube_local.cjs "$PWD/dist/test/win-unpacked/Mindex Test.exe" "$PWD/$resources/broadcast-engine/ffmpeg.exe"
           else
-            arm="dist/test/mac-arm64/Mindex Test.app/Contents"
-            intel="dist/test/mac/Mindex Test.app/Contents"
-            node tests/verify_candidate_package.cjs "$arm/Resources" mac-arm64
-            node tests/verify_candidate_package.cjs "$intel/Resources" mac-x64
-            if [[ "$(uname -m)" == arm64 ]]; then app="$arm"; else app="$intel"; fi
+            app="dist/test/mac-arm64/Mindex Test.app/Contents"
+            node tests/verify_candidate_package.cjs "$app/Resources" mac-arm64
             node tests/test_desktop_youtube_local.cjs "$PWD/$app/MacOS/Mindex Test" "$PWD/$app/Resources/broadcast-engine/ffmpeg"
           fi
       - name: Install candidate over TEST fixture and verify preservation
@@ -300,18 +297,6 @@ jobs:
             dist/latest*.yml
             dist/test/*.dmg
             dist/test/*.exe
-            !dist/test/*-test-mac-x64.dmg
-      # Intel acceptance needs only the x64 installer; keep it in its own
-      # artifact so that runner does not download the arm64 duplicate.
-      - name: Retain verified Intel TEST installer
-        if: ${{ matrix.platform == 'mac' && !inputs.publish_release }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: mindex-mac-x64-test
-          if-no-files-found: error
-          retention-days: 1
-          compression-level: 0
-          path: dist/test/*-test-mac-x64.dmg
 
       - name: Remove completed TEST fixtures and reproducible builds
         if: ${{ !inputs.publish_release }}
@@ -330,9 +315,8 @@ jobs:
             installer="dist/internal/Mindex-${version}-win-x64.exe"
             target=win-x64
           else
-            pnpm exec electron-builder --config electron-builder.internal.cjs --mac dmg --arm64 --x64 --publish never
+            pnpm exec electron-builder --config electron-builder.internal.cjs --mac dmg --arm64 --publish never
             node scripts/packaged-encoder-identity.cjs mac-arm64 "dist/internal/mac-arm64/Mindex.app" dist/internal/encoder-mac-arm64.json
-            node scripts/packaged-encoder-identity.cjs mac-x64 "dist/internal/mac/Mindex.app" dist/internal/encoder-mac-x64.json
             target="mac-$(node -p process.arch)"
             installer="dist/internal/Mindex-${version}-$target.dmg"
           fi
@@ -402,19 +386,6 @@ jobs:
             dist/internal/encoder-*.json
             dist/internal/verified-*.json
             dist/internal/*.delta
-            !dist/internal/*-mac-x64.dmg
-            !dist/internal/encoder-mac-x64.json
-      - name: Retain verified Intel church installer
-        if: ${{ matrix.platform == 'mac' && !inputs.publish_release }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: mindex-mac-x64-internal
-          if-no-files-found: error
-          retention-days: 1
-          compression-level: 0
-          path: |
-            dist/internal/*-mac-x64.dmg
-            dist/internal/encoder-mac-x64.json
       - name: Build signed packages (no public release)
         if: ${{ inputs.publish_release }}
         shell: bash
@@ -436,7 +407,7 @@ jobs:
           fi
           node scripts/verify-release.mjs --platform="$BUILD_PLATFORM"
           if [[ "$BUILD_PLATFORM" == mac ]]; then
-            pnpm exec electron-builder --mac dmg zip --arm64 --x64 --publish never -c.forceCodeSigning=true
+            pnpm exec electron-builder --mac dmg zip --arm64 --publish never -c.forceCodeSigning=true
           else
             pnpm exec electron-builder --win nsis --x64 --publish never -c.forceCodeSigning=true
           fi
@@ -457,112 +428,6 @@ jobs:
             dist/test/*.dmg
             dist/test/*.exe
 
-
-  verify-intel:
-    name: Verify installed Mac Intel candidate
-    if: ${{ !inputs.publish_release }}
-    needs: build
-    runs-on: macos-15-intel
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 11.9.0
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - run: pnpm install --frozen-lockfile
-      - run: python tools/broadcast-engine/prepare.py --target mac-x64
-      - uses: actions/download-artifact@v4
-        with:
-          name: mindex-mac-x64-test
-          path: dist/test
-      - name: Verify Intel launch, reinstall preservation and local RTMPS
-        shell: bash
-        run: |
-          version="$(node -p 'require("./package.json").version')"
-          test "$(node -p process.arch)" = x64
-          npm install --prefix "$RUNNER_TEMP/mindex-qa" --ignore-scripts --no-audit --no-fund playwright@1.58.0
-          export NODE_PATH="$(node -p 'require("path").join(process.env.RUNNER_TEMP, "mindex-qa", "node_modules")')"
-          installer="dist/test/Mindex-Test-${version}-test-mac-x64.dmg"
-          test -f "$installer"
-          python tests/install_test_fixture.py "$installer" "$RUNNER_TEMP/intel-fixture.json"
-          exe="$(node -p 'JSON.parse(require("fs").readFileSync(require("path").join(process.env.RUNNER_TEMP,"intel-fixture.json"))).exe')"
-          resources="$(dirname "$(dirname "$exe")")/Resources"
-          node tests/verify_candidate_package.cjs "$resources" mac-x64
-          node tests/test_desktop_youtube_local.cjs "$exe" "$resources/broadcast-engine/ffmpeg"
-          node tests/test_desktop_upgrade.cjs "$exe" "$RUNNER_TEMP/intel-proof.json" seed "$GITHUB_SHA" "${version}-test"
-          node tests/test_desktop_upgrade.cjs "$exe" "$RUNNER_TEMP/intel-proof.json" restart "$GITHUB_SHA" "${version}-test"
-          python tests/install_test_fixture.py "$installer" "$RUNNER_TEMP/intel-fixture.json"
-          node tests/test_desktop_upgrade.cjs "$exe" "$RUNNER_TEMP/intel-proof.json" upgrade "$GITHUB_SHA" "${version}-test"
-          node tests/test_desktop_upgrade.cjs "$exe" "$RUNNER_TEMP/intel-proof.json" restart "$GITHUB_SHA" "${version}-test"
-
-      - name: Remove completed Intel TEST fixtures
-        run: python tests/cleanup_desktop_ci.py intel-test
-      - uses: actions/download-artifact@v4
-        with:
-          name: mindex-mac-x64-internal
-          path: dist/internal
-      - name: Verify actual Intel church installer and preservation
-        timeout-minutes: 25
-        shell: bash
-        run: |
-          version="$(node -p 'require("./package.json").version')"
-          export NODE_PATH="$(node -p 'require("path").join(process.env.RUNNER_TEMP, "mindex-qa", "node_modules")')"
-          installer="dist/internal/Mindex-${version}-mac-x64.dmg"
-          python tests/install_test_fixture.py "$installer" "$RUNNER_TEMP/intel-internal.json" internal
-          exe="$(node -p 'JSON.parse(require("fs").readFileSync(require("path").join(process.env.RUNNER_TEMP,"intel-internal.json"))).exe')"
-          resources="$(dirname "$(dirname "$exe")")/Resources"
-          codesign --verify --deep --strict "$(dirname "$(dirname "$(dirname "$exe")")")"
-          node tests/verify_candidate_package.cjs "$resources" mac-x64 internal
-          node tests/test_desktop_youtube_local.cjs "$exe" "$resources/broadcast-engine/ffmpeg"
-          node tests/test_desktop_upgrade.cjs "$exe" "$RUNNER_TEMP/intel-internal-proof.json" seed "$GITHUB_SHA" "$version"
-          python tests/install_test_fixture.py "$installer" "$RUNNER_TEMP/intel-internal.json" internal
-          node tests/test_desktop_upgrade.cjs "$exe" "$RUNNER_TEMP/intel-internal-proof.json" upgrade "$GITHUB_SHA" "$version"
-          node tests/test_desktop_upgrade.cjs "$exe" "$RUNNER_TEMP/intel-internal-proof.json" restart "$GITHUB_SHA" "$version"
-          node tests/test_isolated_electron_cleanup_live.cjs "$exe" "$GITHUB_SHA" "$version"
-          node tests/test_bulletin_desktop_live.cjs "$exe" "$GITHUB_SHA" "$version"
-          node tests/test_desktop_keynote_bridge.cjs "$exe" "$GITHUB_SHA" "$version"
-          python tests/cleanup_desktop_ci.py intel-internal
-      - name: Restore immutable published installers
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/published-installers
-          key: published-installers-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tests/fixtures/published-desktop-upgrades.json') }}
-      - name: Verify Intel preservation from published versions
-        shell: bash
-        env:
-          MINDEX_QA_GITHUB_TOKEN: ${{ github.token }}
-          MINDEX_PUBLISHED_CACHE: ${{ runner.temp }}/published-installers
-        run: |
-          version="$(node -p 'require("./package.json").version')"
-          export NODE_PATH="$(node -p 'require("path").join(process.env.RUNNER_TEMP, "mindex-qa", "node_modules")')"
-          python tests/verify_published_upgrade.py "dist/internal/Mindex-${version}-mac-x64.dmg" mac-x64 "$GITHUB_SHA" "$version"
-
-      - name: Record the tested Intel church installer bytes
-        run: python3 scripts/desktop_candidate.py record --target mac-x64
-      - name: Retain verified Intel installer receipt
-        uses: actions/upload-artifact@v4
-        with:
-          name: verified-intel-installer
-          path: |
-            dist/internal/verified-mac-x64.json
-            dist/internal/*-mac-x64.dmg.from-*.delta
-          if-no-files-found: error
-          retention-days: 1
-
-      - name: Retain Intel published-version upgrade receipts
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: published-upgrade-intel
-          path: ${{ runner.temp }}/published-upgrade-*/*proof.json
-          if-no-files-found: warn
-          retention-days: 14
 
   draft-release:
     if: ${{ inputs.publish_release }}
@@ -603,10 +468,10 @@ jobs:
       ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name == 'push'
           && !inputs.publish_release && needs.native-plan.result == 'success'
           && ((needs.native-plan.outputs.verified_run != '' && needs.native-plan.outputs.artifact_ids != ''
-               && needs.build.result == 'skipped' && needs.verify-intel.result == 'skipped')
+               && needs.build.result == 'skipped')
               || (needs.native-plan.outputs.verified_run == ''
-                  && needs.build.result == 'success' && needs.verify-intel.result == 'success')) }}
-    needs: [native-plan, build, verify-intel]
+                  && needs.build.result == 'success')) }}
+    needs: [native-plan, build]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
@@ -621,12 +486,6 @@ jobs:
           pattern: mindex-*-internal
           path: release-artifacts
           merge-multiple: true
-      - name: Download Intel verification receipt from this run
-        if: ${{ needs.native-plan.outputs.verified_run == '' }}
-        uses: actions/download-artifact@v4
-        with:
-          name: verified-intel-installer
-          path: release-artifacts
       - name: Download the exact verified candidate artifacts
         if: ${{ needs.native-plan.outputs.verified_run != '' }}
         uses: actions/download-artifact@v4

@@ -35,6 +35,7 @@ test('sign-only builds never publish but retain signature and platform requireme
    const args = signedBuildArgs(platform, {publish:false});
    assert.equal(args[args.indexOf('--publish') + 1], 'never');
    assert.ok(args.includes('-c.forceCodeSigning=true'));
+   assert.deepEqual(args.filter(arg=>['--arm64','--x64'].includes(arg)),[platform==='mac'?'--arm64':'--x64']);
    assert.equal(signedBuildArgs(platform)[signedBuildArgs(platform).indexOf('--publish') + 1], 'always');
  }
  assert.throws(() => signedBuildArgs('linux'), /Unsupported/);

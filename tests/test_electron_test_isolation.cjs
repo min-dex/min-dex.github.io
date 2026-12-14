@@ -69,32 +69,18 @@ test('Windows shell fixture lookup uses native path joining without POSIX suffix
 });
 
 
-test('Intel acceptance reuses exact-run artifacts and keeps publication disabled',()=>{
+test('desktop release builds and retains only Apple Silicon and Windows x64',()=>{
  const workflow=fs.readFileSync('.github/workflows/desktop-release.yml','utf8');
- const intel=workflow.split('  verify-intel:')[1].split('  draft-release:')[0];
- assert.match(intel,/if: \$\{\{ !inputs.publish_release \}\}/);
- assert.match(intel,/needs: build/);assert.match(intel,/runs-on: macos-15-intel/);
- assert.match(intel,/name: mindex-mac-x64-test/);assert.doesNotMatch(intel,/name: mindex-mac-(?:test|internal)\n/);assert.doesNotMatch(intel,/run-id:|continue-on-error:|--publish always/);
- for(const name of ['verify_candidate_package.cjs','test_desktop_youtube_local.cjs','test_desktop_upgrade.cjs'])assert.ok(intel.includes(name));
-});
-
-
-test('Intel restores x64-only artifacts into the paths its installers use',()=>{
- const workflow=fs.readFileSync('.github/workflows/desktop-release.yml','utf8');
- const build=workflow.split('  build:')[1].split('  verify-intel:')[0];
- const intel=workflow.split('  verify-intel:')[1].split('  draft-release:')[0];
- // A single-directory upload stores files at the artifact root, so each
- // download restores into the directory the upload came from.
- assert.match(build,/name: mindex-mac-x64-test\n(?:          .*\n)*?          path: dist\/test\/\*-test-mac-x64\.dmg\n/);
- assert.match(build,/name: mindex-mac-x64-internal\n(?:          .*\n)*?          path: \|\n            dist\/internal\/\*-mac-x64\.dmg\n            dist\/internal\/encoder-mac-x64\.json\n/);
-// Intel internal acceptance verifies the packaged encoder identity recorded at build time.
-assert.match(intel,/verify_candidate_package\.cjs "\$resources" mac-x64 internal/);
- assert.match(intel,/name: mindex-mac-x64-test\n          path: dist\/test\n/);
- assert.match(intel,/name: mindex-mac-x64-internal\n          path: dist\/internal\n/);
- assert.match(intel,/installer="dist\/test\/Mindex-Test-\$\{version\}-test-mac-x64\.dmg"/);
- assert.match(intel,/installer="dist\/internal\/Mindex-\$\{version\}-mac-x64\.dmg"/);
- // Shared artifacts exclude the x64 copy; publication merges both names.
- assert.match(build,/!dist\/test\/\*-test-mac-x64\.dmg/);assert.match(build,/!dist\/internal\/\*-mac-x64\.dmg/);
+ const build=workflow.split('  build:')[1].split('  draft-release:')[0];
+ const scripts=JSON.parse(fs.readFileSync('package.json','utf8')).scripts;
+ assert.doesNotMatch(workflow,/verify-intel|mac-x64|darwin-x64|macos-\d+-intel|--mac .*--x64/);
+ assert.match(scripts['electron:test:mac'],/--mac dmg --arm64 --publish never/);
+ assert.ok(!scripts['electron:dist:mac:x64']);
+ assert.match(build,/--mac dmg --arm64 --publish never/);
+ assert.match(build,/--win nsis --x64 --publish never/);
+ assert.match(build,/verify_candidate_package\.cjs "\$app\/Resources" mac-arm64/);
+ assert.match(build,/verify_candidate_package\.cjs "\$resources" win-x64/);
+ for(const name of ['test_desktop_youtube_local.cjs','test_desktop_upgrade.cjs','verify_published_upgrade.py','desktop_candidate.py record','dist/internal/verified-*.json'])assert.ok(build.includes(name),name);
+ assert.doesNotMatch(build,/--publish always/);
  assert.match(workflow,/pattern: mindex-\*-internal\n          path: release-artifacts\n          merge-multiple: true/);
- assert.match(intel,/test -f "\$installer"/);
 });

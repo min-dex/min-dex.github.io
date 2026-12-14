@@ -104,7 +104,7 @@ test('internal acceptance cannot send a real broadcast and retains final platfor
  const source=fs.readFileSync('electron/youtube-window.js','utf8');
  assert.match(source,/mindexTestBuild === true \|\| globalThis.__mindexTestIsolation/);
  const workflow=fs.readFileSync('.github/workflows/desktop-release.yml','utf8');
- for(const value of ['electron-builder.internal.cjs','internal-proof.json','intel-internal-proof.json','tests/test_desktop_youtube_local.cjs','codesign --verify --deep --strict'])assert(workflow.includes(value));
+ for(const value of ['electron-builder.internal.cjs','internal-proof.json','verify_published_upgrade.py','desktop_candidate.py record','mac-arm64','win-x64','tests/test_desktop_youtube_local.cjs','codesign --verify --deep --strict'])assert(workflow.includes(value));
  assert(!workflow.includes('continue-on-error:'));
 });
 

@@ -269,9 +269,9 @@ starting a Windows or Mac internal build. A signed draft uses its existing flow.
 
 On a main push, the desktop workflow can reuse the tested installers from a
 successful branch push of the same commit and workflow in the same repository.
-It verifies the successful attempt's Windows, Mac Apple Silicon and Intel
+It verifies the successful attempt's Windows x64 and Mac Apple Silicon
 jobs, including the local RTMPS, internal install and published upgrade checks.
-The three installer artifacts and Intel receipt must have unique, unexpired
+The two installer artifacts with their embedded verification receipts must have unique, unexpired
 artifact IDs. Missing or ambiguous evidence starts the full desktop gate.
 
 Publication downloads those exact artifact IDs and checks each file against the
@@ -282,7 +282,7 @@ artifact during publication fails the job. Re-run all jobs if the selected
 artifacts expire after planning so the workflow can plan again.
 
 Desktop CI downloads the retained published Mindex installer for each of Mac
-Apple Silicon, Mac Intel, and Windows. Verify its immutable asset ID, size and
+Apple Silicon and Windows x64. Verify its immutable asset ID, size and
 SHA-256 using the release receipt. Seed a disposable profile, install the
 candidate over it, and check preservation after reopening. The synthetic legacy
 upgrade checks remain part of the desktop gate.
@@ -296,10 +296,11 @@ file. If linking fails, verify both the cache and its independent copy. A
 damaged cache entry is replaced atomically after verified download. This
 does not change any install, restart, preservation or publication checks.
 
-Intel acceptance downloads only `mindex-mac-x64-test` and
-`mindex-mac-x64-internal`. The Mac `mindex-mac-test`/`mindex-mac-internal`
-artifacts exclude those x64 installers, and internal publication still merges
-every `mindex-*-internal` artifact into the same three-installer set.
+Starting with 1.3.0, publish only Apple Silicon Mac and Windows x64.
+Both platforms run all TEST, internal, RTMPS and upgrade checks. Refuse an
+unexpected Intel DMG during publication. Preserve historical Intel release
+assets and their historical upgrade receipts. Older Intel clients can report
+an incomplete release because no matching new installer exists.
 
 The retained published baselines are 1.2.10, 1.2.12, 1.2.16, 1.2.17 and 1.2.18. Update
 `tests/fixtures/published-desktop-upgrades.json` and the required baseline in

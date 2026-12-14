@@ -26,9 +26,7 @@ def cleanup(root, temp, phase):
         raise RuntimeError('Disposable CI runner required')
     root, temp = Path(root).resolve(), Path(temp).resolve()
     names = {'test': ('install-fixture.json', 'upgrade-proof.json'),
-             'intel-test': ('intel-fixture.json', 'intel-proof.json'),
-             'internal': ('internal-install.json', 'internal-proof.json'),
-             'intel-internal': ('intel-internal.json', 'intel-internal-proof.json')}[phase]
+             'internal': ('internal-install.json', 'internal-proof.json')}[phase]
     state = json.loads((temp / names[0]).read_text(encoding='utf-8'))
     proof = json.loads((temp / names[1]).read_text(encoding='utf-8'))
     install = Path(state['root'])

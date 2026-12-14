@@ -10,7 +10,6 @@ import zipfile
 
 targets = {
     'mac-arm64': ('macosx_11_0_arm64', 'b1ae3173414b5fc5f538a726c4e48ea97edc0d2cdc11f103afee655c463fa742'),
-    'mac-x64': ('macosx_10_9_x86_64', '9d2baaf867088508d4a3458e61eeb30e945c4ad8016025545f66c4b5aaef0a61'),
     'win-x64': ('win_amd64', '02fa47c83703c37df6bfe4896aab339013f62bf02c5ebf2dce6da56af04ffc0a'),
 }
 parser = argparse.ArgumentParser()

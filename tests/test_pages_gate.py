@@ -54,7 +54,7 @@ class DesktopGate(unittest.TestCase):
         return native.find_candidate(self.guarded_lookup, self.repo, self.sha, '12', self.now)
 
     def test_reuse_only_the_exact_successful_attempt_and_pinned_artifact_ids(self):
-        self.assertEqual(self.find(), ('11', '20,21,22,23'))
+        self.assertEqual(self.find(), ('11', '20,21'))
         for change in ({'head_sha': 'b' * 40}, {'head_repository': {'full_name': 'fork/example'}},
                        {'head_branch': 'main'}, {'path': '.github/workflows/cloud-check.yml'},
                        {'id': 12}, {'event': 'workflow_dispatch'}, {'event': 'pull_request'},
@@ -65,15 +65,15 @@ class DesktopGate(unittest.TestCase):
             self.run = original
 
     def test_missing_failed_or_ambiguous_evidence_requires_the_full_gate(self):
-        intel = self.jobs[-1]
+        mac = self.jobs[-1]
         self.jobs.pop()
         self.assertEqual(self.find(), ('', ''))
-        self.jobs.append(intel)
-        step = intel['steps'][-1]
+        self.jobs.append(mac)
+        step = mac['steps'][-1]
         step['conclusion'] = 'skipped'
         self.assertEqual(self.find(), ('', ''))
         step['conclusion'] = 'success'
-        self.jobs.append(intel)
+        self.jobs.append(mac)
         self.assertEqual(self.find(), ('', ''))
         self.jobs.pop()
         asset = self.artifacts.pop()
@@ -90,23 +90,26 @@ class DesktopGate(unittest.TestCase):
 
     def test_workflow_preflight_preserves_checks_and_gates_both_publication_paths(self):
         jobs = yaml.safe_load((ROOT / '.github/workflows/desktop-release.yml').read_text())['jobs']
-        plan, build, intel, publish = (jobs[name] for name in ('native-plan', 'build', 'verify-intel', 'internal-release'))
+        plan, build, publish = (jobs[name] for name in ('native-plan', 'build', 'internal-release'))
         self.assertEqual(plan['permissions'], {'contents': 'read', 'actions': 'read'})
         self.assertEqual(plan['steps'][1]['run'], 'python3 scripts/desktop_candidate.py check')
         self.assertEqual(build['needs'], 'native-plan')
         self.assertEqual(build['if'], "${{ needs.native-plan.outputs.verified_run == '' }}")
-        self.assertEqual(intel['needs'], 'build')
+        self.assertNotIn('verify-intel', jobs)
+        self.assertEqual(native.TARGETS, ('mac-arm64', 'win-x64'))
+        self.assertEqual(native.ARTIFACTS, ('mindex-mac-internal', 'mindex-win-internal'))
+        self.assertEqual({item['platform'] for item in build['strategy']['matrix']['include']}, {'mac', 'win'})
+        for platform in ('mac', 'win'):
+            self.assertEqual(native.REQUIRED_CHECKS['Build ' + platform], native.BUILD_CHECKS)
         self.assertEqual(jobs['draft-release']['needs'], 'build')
-        self.assertEqual(publish['needs'], ['native-plan', 'build', 'verify-intel'])
+        self.assertEqual(publish['needs'], ['native-plan', 'build'])
         for part in ("github.ref == 'refs/heads/main'", "github.event_name == 'push'", "!cancelled()",
                      "needs.native-plan.result == 'success'", "needs.build.result == 'success'",
-                     "needs.verify-intel.result == 'success'", "needs.build.result == 'skipped'",
-                     "needs.verify-intel.result == 'skipped'"):
+                     "needs.build.result == 'skipped'"):
             self.assertIn(part, publish['if'])
-        for job, names in ((build, native.BUILD_CHECKS), (intel, native.REQUIRED_CHECKS[intel['name']])):
-            for name in names:
-                step = next(step for step in job['steps'] if step.get('name') == name)
-                self.assertNotIn('continue-on-error', step)
+        for name in native.BUILD_CHECKS:
+            step = next(step for step in build['steps'] if step.get('name') == name)
+            self.assertNotIn('continue-on-error', step)
         download = next(step for step in publish['steps'] if step.get('name') == 'Download the exact verified candidate artifacts')
         self.assertEqual(download['with']['run-id'], '${{ needs.native-plan.outputs.verified_run }}')
         self.assertEqual(download['with']['artifact-ids'], '${{ needs.native-plan.outputs.artifact_ids }}')

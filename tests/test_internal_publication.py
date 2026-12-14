@@ -49,7 +49,7 @@ class Publication(unittest.TestCase):
    root=pathlib.Path(d);(root/'release-artifacts').mkdir()
    (root/'package.json').write_text('{"version":"1.0.0"}')
    (root/'internal-release.json').write_text(json.dumps({'version':policy_version,'delivery':'church-internal','publish':True}))
-   for target in ['mac-arm64.dmg','mac-x64.dmg','win-x64.exe']:
+   for target in ['mac-arm64.dmg','win-x64.exe']:
     if not missing:(root/'release-artifacts'/('Mindex-1.0.0-'+target)).write_bytes(b'x'*1000001)
    folder = root/'release-artifacts'
    if not missing:
@@ -58,15 +58,17 @@ class Publication(unittest.TestCase):
      patch_file.write_bytes(b'proof')
     for target in candidate.TARGETS:
      receipt = candidate.installer_receipt(folder,'1.0.0',target,sha,reused or '3')
-     if tamper == 'wrong run' and target == 'mac-x64':
+     if tamper == 'wrong run' and target == 'win-x64':
       receipt['runId'] = '2'
      if tamper == 'wrong SHA' and target == 'mac-arm64':
       receipt['sourceCommit'] = 'b'*40
      candidate.receipt_path(folder,target).write_text(json.dumps(receipt))
     if tamper == 'same size':
      (folder/'Mindex-1.0.0-win-x64.exe').write_bytes(b'y'*1000001)
-    if tamper == 'no Intel proof':
-     candidate.receipt_path(folder,'mac-x64').unlink()
+    if tamper in ('no Mac proof','no Windows proof'):
+     candidate.receipt_path(folder,'mac-arm64' if tamper=='no Mac proof' else 'win-x64').unlink()
+    if tamper == 'extra Intel':
+     (folder/'Mindex-1.0.0-mac-x64.dmg').write_bytes(b'unexpected')
    if tamper=='changed delta':patch_file.write_bytes(b'other')
    def gh(*args):
     calls.append(args)
@@ -106,7 +108,7 @@ class Publication(unittest.TestCase):
  def test_reused_candidate_must_match_tested_hashes_and_receipts(self):
   calls,error=self.run_case(reused='9');self.assertIsNone(error)
   self.assertTrue(any(x[:2]==('release','edit') for x in calls))
-  for tamper in ('same size','wrong run','wrong SHA','no Intel proof'):
+  for tamper in ('same size','wrong run','wrong SHA','no Mac proof','no Windows proof','extra Intel'):
    with self.subTest(tamper=tamper):
     calls,error=self.run_case(reused='9',tamper=tamper)
     self.assertIsNotNone(error)
@@ -171,7 +173,10 @@ class PublishedUpgradeIdentity(unittest.TestCase):
   fixtures=json.loads(upgrade.PUBLISHED_FIXTURES.read_text())
   self.assertEqual(fixtures.keys(),upgrade.PUBLISHED_SOURCES.keys())
   for version,receipt in fixtures.items():
-   for target in ('mac-arm64','mac-x64','win-x64'):
+   targets = ['mac-arm64','win-x64']
+   if tuple(map(int,version.split('.'))) < (1,3,0):
+    targets.append('mac-x64')
+   for target in targets:
     self.assertGreater(upgrade.asset_record(receipt,version,target)['bytes'],1000000)
 
  def test_rejected_token_retries_the_same_public_asset_without_credentials(self):
