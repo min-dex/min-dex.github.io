@@ -33,7 +33,7 @@ def main():
                 return q; } });
               const prev = { client: state.client, services: state.services, view: state.serviceListViewSupported, alias: state.serviceAliasSupported };
               state.serviceAliasSupported = true;
-              localStorage.removeItem(WORSHIP_LIST_VIEW_MISSING_KEY);
+              safeStorageRemove("local", WORSHIP_LIST_VIEW_MISSING_KEY);
               try {
                 // 1) view is deployed: light rows, flags mark the ones that lost a payload
                 state.serviceListViewSupported = undefined;
@@ -89,7 +89,14 @@ def main():
                 check(worshipListViewKnownMissing(), 'the missing view is remembered for a while');
                 state.serviceListViewSupported = undefined; calls.length = 0; await fetchWorshipServiceListRows();
                 check(calls.every((c) => c[1] === 'mindex_worship_services'), 'a fresh page load does not probe a view known to be missing');
-                localStorage.removeItem(WORSHIP_LIST_VIEW_MISSING_KEY);
+                safeStorageSet("local", WORSHIP_LIST_VIEW_MISSING_KEY, String(Date.now()-1));
+                check(!worshipListViewKnownMissing(), 'the missing marker expired');
+                state.client = client({ list: () => ({ data: [lightRow('s4', {has_service_document:true})], error: null }), single: () => ({data:null,error:null}) });
+                calls.length = 0;
+                const recovered = await fetchWorshipServiceListRows();
+                check(state.serviceListViewSupported===true && recovered[0].id==='s4', 'active session must retry light view after expiry');
+                check(calls.every(c=>c[1]===WORSHIP_SERVICE_LIST_VIEW),'expired fallback still read full rows');
+                safeStorageRemove("local", WORSHIP_LIST_VIEW_MISSING_KEY);
 
                 // 5) an outage on the view is not mistaken for "not deployed"
                 state.serviceListViewSupported = undefined;
@@ -99,13 +106,14 @@ def main():
                 try { await fetchWorshipServiceListRows(); } catch { outcome = 'threw'; }
                 // Either the cached list answers or the error propagates; the table is not read instead
                 // and the view is not marked unsupported.
+                check(calls.some(c=>c[1]===WORSHIP_SERVICE_LIST_VIEW),'outage must exercise the view');
                 check(state.serviceListViewSupported === undefined, 'a network error must not disable the view');
                 check(!calls.some((c) => c[1] === 'mindex_worship_services'), 'the table must not be read on an outage (' + outcome + ')');
                 return 'ok';
               } finally {
                 state.client = prev.client; state.services = prev.services;
                 state.serviceListViewSupported = prev.view; state.serviceAliasSupported = prev.alias;
-                localStorage.removeItem(WORSHIP_LIST_VIEW_MISSING_KEY);
+                safeStorageRemove("local", WORSHIP_LIST_VIEW_MISSING_KEY);
               }
             }""")
             assert result == 'ok', result

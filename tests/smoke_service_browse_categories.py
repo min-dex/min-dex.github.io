@@ -42,6 +42,33 @@ try:
     check(JSON.stringify(state.serviceTypes)===before,'stored type order untouched');
     const previous=state.serviceFilter;confirmDiscardServiceChanges=()=>false;openServiceListPanel('public');
     check(state.serviceFilter===previous,'draft guard');
+    const target=state.services[0], date=target.date;
+    state.calendarData=[{date:' '+date,note:'첫 행사'},{date,note:'두번째 행사'}];
+    state.search='첫 행사';
+    check(getFilteredServices().length===scheduled.length,'shared calendar lookup');
+    state.search='두번째 행사';
+    check(!getFilteredServices().length,'first row wins for repeated date');
+    state.calendarData[0].note='두번째 행사';
+    check(getFilteredServices().length===scheduled.length,'same-size calendar edit');
+    const fixed={label:'공통',raw_title:'이전 제목'};
+    state.serviceTypes[0].fixed_items=[fixed];
+    state.serviceItems[target.id]=[{label:'주간',raw_title:'주간곡'}];
+    state.search='주간곡 공통 이전 제목';
+    check(getFilteredServices()[0]===target,'cross-item title search');
+    fixed.raw_title='변경 제목';
+    check(!getFilteredServices().length,'stale fixed title');
+    state.search='변경 제목';
+    check(getFilteredServices()[0]===target,'updated fixed title');
+    target.date_end='2026-10-26';
+    state.search='10/26';
+    check(getFilteredServices().length===1&&getFilteredServices()[0]===target,'range label leaked to same-day services');
+    state.search='';
+    const period=worshipServicePeriod; let reads=0;
+    try {
+      worshipServicePeriod=(...args)=>{reads++;return period(...args)};
+      sortServicesByDate(scheduled);
+      check(reads===scheduled.length,'period recomputed by sort comparator');
+    } finally {worshipServicePeriod=period}
     return 'PASS three category navigation, counts/active labels, unknown types and draft guard';
    }"""))
    page.screenshot(path='/tmp/mindex-department-order-'+engine+'.png',full_page=True)

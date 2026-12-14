@@ -167,3 +167,6 @@ Applied to production on 2026-09-20 (`Success. No rows returned`). Verified with
 key in `source_ref`. On the deployed site (emulated slow 4G, cold) the list request dropped from ~17 s to
 0.44 s and data appeared at ~13 s instead of ~30-35 s (broadband 1.2 s). The temporary 404 allowance in the
 smoke suites was removed.
+
+### 2026-12-14 · Long-running sessions
+A confirmed missing list view suppresses probes for one hour in transient storage. On the next normal list request after expiry, retry the light view even if the current window previously used the table. A network outage does not mark the view missing or trigger a full table read. Partial source references still require a full read before saving.

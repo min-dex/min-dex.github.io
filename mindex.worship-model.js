@@ -625,8 +625,31 @@ function canonicalWorshipElementInputMode(element = {}) {
   return precise || serviceInputModeForElementType(element.element_type);
 }
 
+// Sort keys live for one pass only. A new pass sees time edits and a new calendar year.
+function sortServicesByDate(services, direction = "asc") {
+  const weight = direction === "desc" ? -1 : 1;
+  const today = new Date(), order = new Map();
+  const rank = id => {
+    if (!order.has(id)) order.set(id, serviceTypeSortOrder(id));
+    return order.get(id);
+  };
+  const rows = services.map(service => ({ service, date: worshipServicePeriod(service, today).start, minutes: null }));
+  rows.sort((a, b) => a.date.localeCompare(b.date) * weight
+    || (a.minutes ??= serviceStartSortMinutes(a.service)) - (b.minutes ??= serviceStartSortMinutes(b.service))
+    || rank(a.service.type_id) - rank(b.service.type_id));
+  return orderDepartmentServiceSlots(rows.map(row => row.service), rank);
+}
+
+function serviceStartSortMinutes(service = {}) {
+  const typeId = worshipAppServiceTypeId(service?.type_id);
+  const time = worshipServiceTimeRange(service, SERVICE_TIME_WINDOWS[typeId])?.start || "";
+  const match = String(time).match(/^(\d{1,2}):(\d{2})$/);
+  if (!match) return Number.MAX_SAFE_INTEGER;
+  return (Number(match[1]) * 60) + Number(match[2]);
+}
+
 // Keep date/time placement of other services; only reorder department slots within each date.
-function orderDepartmentServiceSlots(services) {
+function orderDepartmentServiceSlots(services, rank = serviceTypeSortOrder) {
   const result = [...services], dates = new Map();
   services.forEach((service, index) => {
     if (!SERVICE_CATEGORIES.ministry.includes(worshipAppServiceTypeId(service.type_id))) return;
@@ -635,7 +658,8 @@ function orderDepartmentServiceSlots(services) {
     dates.get(date).push(index);
   });
   for (const indices of dates.values()) {
-    const ordered = indices.map(index => services[index]).sort((a, b) => serviceTypeSortOrder(a.type_id) - serviceTypeSortOrder(b.type_id));
+    if (indices.length < 2) continue;
+    const ordered = indices.map(index => services[index]).sort((a, b) => rank(a.type_id) - rank(b.type_id));
     indices.forEach((index, position) => { result[index] = ordered[position]; });
   }
   return result;

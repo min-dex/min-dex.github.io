@@ -24,8 +24,9 @@ try:
               const dates=['2026-09-12','2026-09-13','2026-09-18','2026-09-20','2026-09-25','2026-09-26','2026-09-27'];
               state.services=dates.map((date,i)=>({id:'s'+i,date,type_id:'friday',title:'금요기도회',...(i===4?{_worshipSourceRef:{no_gathering:true}}:{})}));
               state.serviceTypes=[{id:'friday',name:'금요기도회'}];state.search='';
-              getFilteredServices=()=>state.services;serviceItemPreviewParts=()=>({text:''});
+              serviceItemPreviewParts=()=>({text:''});
               check(getServiceDashboardServices().length===5,'two week filtering');
+              check(getServiceDashboardServices().map(s=>s.date).join()===dates.slice(1,6).join(),'both boundaries, no extra days');
               renderServiceDashboard();
               check(SERVICE_WEEK_PANEL_TITLE==='최근 예배','navigation label');
               check(refs.detailPane.querySelectorAll('.service-week-board').length===2,'board count');
@@ -35,6 +36,8 @@ try:
               check(refs.detailPane.querySelector('[data-service-list]'),'all services missing');
               const html=refs.detailPane.innerHTML;
               state.search='검색';renderServiceDashboard();
+              check(!refs.detailPane.querySelector('.service-date-card'),'unmatched search produced cards');
+              state.search='금요기도회';renderServiceDashboard();
               check(!refs.detailPane.querySelector('.service-week-board'),'search should remain list');
               check(refs.detailPane.querySelectorAll('.service-date-card').length===5,'search entries');
               state.search='';refs.detailPane.innerHTML=html;

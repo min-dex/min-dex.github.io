@@ -3915,13 +3915,13 @@ function worshipListViewKnownMissing() {
 }
 
 async function fetchWorshipServiceListViewRows(select) {
-  if (WORSHIP_EMERGENCY_TODAY_ONLY || state.serviceListViewSupported === false) return null;
-  if (select !== WORSHIP_SERVICE_LIST_SELECT) return null;
+  if (WORSHIP_EMERGENCY_TODAY_ONLY || select !== WORSHIP_SERVICE_LIST_SELECT) return null;
   // A missing view answers 404 on every load; remember it for an hour so the console stays quiet.
   if (worshipListViewKnownMissing()) {
     state.serviceListViewSupported = false;
     return null;
   }
+  if (state.serviceListViewSupported === false) state.serviceListViewSupported = undefined;
   try {
     const rows = await fetchSupabasePaged(WORSHIP_SERVICE_LIST_VIEW, WORSHIP_SERVICE_LIST_VIEW_SELECT, worshipServiceListQuery);
     state.serviceListViewSupported = true;
@@ -5257,6 +5257,7 @@ async function loadCalendarDataOnce({ silent = false } = {}) {
       .order("date").order("id"));
     if (error) throw error;
     state.calendarData = data || [];
+    state.searchCache.global.clear();
     state.calendarLoaded = true;
     state.calendarError = "";
   } catch (e) {
@@ -16306,7 +16307,7 @@ function getGlobalScriptureResults(query, tokens) {
 function getGlobalServiceResults(query) {
   if (!query) return [];
   const services = serviceUpcomingDisplayServices(state.services);
-  return sortServicesByDate(services.filter((service) => serviceMatchesSearch(service, query)), "desc").slice(0, 8);
+  return sortServicesByDate(services.filter(serviceSearchMatcher(query)), "desc").slice(0, 8);
 }
 
 function renderGlobalPraiseResult(result) {
@@ -23303,10 +23304,14 @@ function confirmDiscardServiceChanges() {
 }
 
 function getFilteredServiceTypes() {
-  let types = [...state.serviceTypes].sort((a, b) => serviceTypeSortOrder(a.id) - serviceTypeSortOrder(b.id));
-  const q = normalizeSearchValue(state.search);
-  if (!q) return types.filter((t) => SERVICE_RECURRENCE[t.id] || getServicesByType(t.id).length);
-  return types.filter((t) => getServicesByType(t.id).some((s) => serviceMatchesSearch(s, q)));
+  const q = normalizeSearchValue(state.search), matches = serviceSearchMatcher(q);
+  const found = new Set();
+  for (const service of state.services) {
+    const id = worshipAppServiceTypeId(service.type_id);
+    if (!found.has(id) && matches(service)) found.add(id);
+  }
+  return state.serviceTypes.filter(t => (!q && SERVICE_RECURRENCE[t.id]) || found.has(worshipAppServiceTypeId(t.id)))
+    .sort((a,b) => serviceTypeSortOrder(a.id) - serviceTypeSortOrder(b.id));
 }
 
 function serviceTypeGroupKey(typeId) {
@@ -23320,26 +23325,6 @@ function getServicesByType(typeId) {
   const appTypeId = worshipAppServiceTypeId(typeId);
   return sortServicesByDate(state.services.filter((s) => worshipAppServiceTypeId(s.type_id) === appTypeId));
 }
-
-function sortServicesByDate(services, direction = "asc") {
-  const weight = direction === "desc" ? -1 : 1;
-  return orderDepartmentServiceSlots([...services].sort((a, b) => {
-    const dateCompare = worshipServicePeriod(a).start.localeCompare(worshipServicePeriod(b).start);
-    if (dateCompare) return dateCompare * weight;
-    const timeCompare = serviceStartSortMinutes(a) - serviceStartSortMinutes(b);
-    if (timeCompare) return timeCompare;
-    return serviceTypeSortOrder(a.type_id) - serviceTypeSortOrder(b.type_id);
-  }));
-}
-
-function serviceStartSortMinutes(service = {}) {
-  const typeId = worshipAppServiceTypeId(service?.type_id);
-  const time = worshipServiceTimeRange(service, SERVICE_TIME_WINDOWS[typeId])?.start || "";
-  const match = String(time).match(/^(\d{1,2}):(\d{2})$/);
-  if (!match) return Number.MAX_SAFE_INTEGER;
-  return (Number(match[1]) * 60) + Number(match[2]);
-}
-
 
 function serviceTypeName(typeId) {
   const appTypeId = worshipAppServiceTypeId(typeId);
@@ -24202,58 +24187,73 @@ const serviceSearchItemTextCache = new WeakMap();
 
 function serviceSearchItemText(service) {
   // Search reads stored data only; template projection belongs to the editor.
-  const source = [
-    ...(state.serviceItems[service.id] || []),
-    ...(serviceTypeById(service.type_id)?.fixed_items || []),
-  ].map(item => `${item.label || ""} ${item.raw_title || ""}`).join(" ");
+  const items = state.serviceItems[service.id] || [];
+  const fixed = serviceTypeById(service.type_id)?.fixed_items || [];
   const cached = serviceSearchItemTextCache.get(service);
-  if (cached?.source === source) return cached.text;
-  const text = normalizeSearchValue(source);
-  serviceSearchItemTextCache.set(service, { source, text });
+  const count = items.length + fixed.length;
+  if (cached && cached.parts.length === count * 2) {
+    let i = 0;
+    for (; i < count; i++) {
+      const item = i < items.length ? items[i] : fixed[i - items.length];
+      if (cached.parts[2*i] !== item.label || cached.parts[2*i+1] !== item.raw_title) break;
+    }
+    if (i === count) return cached.text;
+  }
+  const parts = [];
+  for (const item of [...items, ...fixed]) parts.push(item.label, item.raw_title);
+  const text = normalizeSearchValue(parts.map(value => value || "").join(" "));
+  serviceSearchItemTextCache.set(service, { parts, text });
   return text;
 }
 
-function serviceMatchesSearch(svc, q) {
-  if (!q) return true;
-  const norm = (s) => normalizeSearchValue(s);
-  const leaders = norm([serviceWorshipLeaderLabel(svc), servicePraiseLeaderLabel(svc)].filter(Boolean).join(" "));
-  const alias = norm(serviceAlias(svc));
-  const calendarRow = (state.calendarData || []).find((row) => String(row?.date || "").trim() === String(svc?.date || "").trim());
-  const calendar = norm([calendarRow?.liturgical, calendarRow?.note, calendarRow?.church_schedule].filter(Boolean).join(" "));
-  const date = svc.date || "";
-  const d = new Date(date + "T00:00:00");
-  const dateFmt = `${d.getMonth()+1}/${d.getDate()}`;
-  const dateDisplay = norm([dateFmt, formatServiceDate(svc, { compact: true }), formatServiceDate(svc)].join(" "));
-  const type = norm([serviceTypeName(svc.type_id), serviceTypeDisplayName(svc.type_id), serviceDisplayTypeName(svc), serviceCustomTitle(svc)].join(" "));
-  const items = serviceSearchItemText(svc);
-  return leaders.includes(q) || alias.includes(q) || calendar.includes(q)
-    || date.includes(q) || dateDisplay.includes(q) || type.includes(q) || items.includes(q);
+// Keep lookup tables local to a query so in-place edits are visible on the next key.
+function serviceSearchMatcher(q) {
+  if (!q) return () => true;
+  const calendar = new Map(), dates = new Map(), names = new Map();
+  for (const row of state.calendarData || []) {
+    const key = String(row?.date || "").trim();
+    if (calendar.has(key)) continue;
+    const text = [row?.liturgical, row?.note, row?.church_schedule].filter(Boolean).join(" ");
+    calendar.set(key, normalizeSearchValue(text).includes(q));
+  }
+  return svc => {
+    const date = svc.date || "", id = svc.type_id;
+    if (date.includes(q) || serviceSearchItemText(svc).includes(q)) return true;
+    const norm = normalizeSearchValue;
+    if (calendar.get(date.trim())) return true;
+    const alias = serviceAlias(svc), title = serviceCustomTitle(svc);
+    const leader = [serviceWorshipLeaderLabel(svc), servicePraiseLeaderLabel(svc)].filter(Boolean).join(" ");
+    if ((alias && norm(alias).includes(q)) || (leader && norm(leader).includes(q))) return true;
+    if (!names.has(id)) {
+      const name = serviceTypeName(id), display = serviceTypeDisplayName(id);
+      names.set(id, { name, display, plain: norm([name, display, display].join(" ")).includes(q) });
+    }
+    const {name, display, plain} = names.get(id);
+    const typeMatch = !alias && !title && id ? plain
+      : norm([name, display, serviceDisplayTypeName(svc), title].join(" ")).includes(q);
+    if (typeMatch) return true;
+    const shared = !svc.date_end && !(svc._worshipSourceRef || svc.source_ref)?.reuse_annually;
+    if (shared && dates.has(date)) return dates.get(date);
+    const d = new Date(date + "T00:00:00");
+    const match = norm([`${d.getMonth()+1}/${d.getDate()}`, formatServiceDate(svc, { compact: true }), formatServiceDate(svc)].join(" ")).includes(q);
+    if (shared) dates.set(date, match);
+    return match;
+  };
+}
+
+function serviceMatchesSearch(service, q) {
+  return serviceSearchMatcher(q)(service);
 }
 
 function getFilteredServicesForType(typeId) {
-  const q = normalizeSearchValue(state.search);
-  const all = getServicesByType(typeId);
-  return q ? all.filter((s) => serviceMatchesSearch(s, q)) : all;
+  const all = getServicesByType(typeId), q = normalizeSearchValue(state.search);
+  return q ? all.filter(serviceSearchMatcher(q)) : all;
 }
 
-function getFilteredServices() {
-  const allowedTypes = new Set(getFilteredServiceTypes().map((type) => type.id));
-  const q = normalizeSearchValue(state.search);
-  return sortServicesByDate(
-    state.services.filter((service) => allowedTypes.has(service.type_id) && (!q || serviceMatchesSearch(service, q))),
-  );
-}
-
-function getExpectedServicesInRange(startDate, endDate) {
-  void startDate;
-  void endDate;
-  return [];
-}
-
-function getExpectedServicesForType(typeId, daySpan = SERVICE_FUTURE_LOOKAHEAD_DAYS) {
-  void typeId;
-  void daySpan;
-  return [];
+function getFilteredServices(inRange = null) {
+  const allowed = new Set(state.serviceTypes.map(type => type.id));
+  const matches = serviceSearchMatcher(normalizeSearchValue(state.search));
+  return sortServicesByDate(state.services.filter(s => allowed.has(s.type_id) && (!inRange || inRange(s)) && matches(s)));
 }
 
 function recentServiceWeeks(base = new Date()) {
@@ -24274,10 +24274,8 @@ function getServiceDashboardServices(base = new Date()) {
   const weeks = recentServiceWeeks(base);
   const start = weeks[0].start;
   const end = weeks[1].end;
-  const upcoming = serviceUpcomingDisplayServices(getFilteredServices()).filter((service) => {
-    return worshipServiceOverlapsDates(service, start, end);
-  });
-  return sortServicesByDate([...upcoming, ...getExpectedServicesInRange(start, end)]);
+  const first = worshipPeriodDateKey(start), last = worshipPeriodDateKey(end);
+  return serviceUpcomingDisplayServices(getFilteredServices(s => worshipServiceOverlapsDates(s, first, last)));
 }
 
 function serviceTimeWindow(service, baseDate = new Date()) {
@@ -24356,10 +24354,8 @@ function getServiceSidebarServices() {
   const today = upcomingServiceBaseDate();
   const end = new Date(today);
   end.setDate(today.getDate() + SERVICE_FUTURE_LOOKAHEAD_DAYS);
-  const upcoming = serviceUpcomingDisplayServices(getFilteredServices()).filter((service) => {
-    return worshipServiceOverlapsDates(service, today, end);
-  });
-  return sortServicesByDate([...upcoming, ...getExpectedServicesInRange(today, end)]).slice(0, 36);
+  const first = worshipPeriodDateKey(today), last = worshipPeriodDateKey(end);
+  return serviceUpcomingDisplayServices(getFilteredServices(s => worshipServiceOverlapsDates(s, first, last))).slice(0, 36);
 }
 
 function getRecentServiceShortcuts(limit = 8) {
@@ -24367,9 +24363,9 @@ function getRecentServiceShortcuts(limit = 8) {
 }
 
 function getUpcomingServiceShortcuts(baseDate = new Date()) {
-  const today = upcomingServiceBaseDate(baseDate);
+  const today = upcomingServiceBaseDate(baseDate), key = toLocalDateStr(today);
   return sortServicesByDate(serviceUpcomingDisplayServices(state.services).filter((service) => {
-    return worshipAppServiceTypeId(service.type_id) !== "external" && worshipServicePeriod(service, today).end >= toLocalDateStr(today);
+    return worshipAppServiceTypeId(service.type_id) !== "external" && worshipServicePeriod(service, today).end >= key;
   }));
 }
 
@@ -24383,8 +24379,9 @@ function homeSidebarServiceWeekRange(baseDate = new Date()) {
 
 function getHomeSidebarRecentServiceShortcuts(baseDate = new Date()) {
   const { start, end } = homeSidebarServiceWeekRange(baseDate);
+  const first = worshipPeriodDateKey(start), last = worshipPeriodDateKey(end);
   return sortServicesByDate(serviceUpcomingDisplayServices(state.services).filter((service) => {
-    return worshipAppServiceTypeId(service.type_id) !== "external" && worshipServiceOverlapsDates(service, start, end);
+    return worshipAppServiceTypeId(service.type_id) !== "external" && worshipServiceOverlapsDates(service, first, last);
   }));
 }
 
@@ -24553,7 +24550,15 @@ function renderHomeSidebarRecentServiceShortcuts() {
     </section>`;
 }
 
+// Sidebar rendering can run before the live-refresh script loads.
+let upcomingDateFormatter;
+function upcomingTodayDateKey(now = new Date()) {
+  upcomingDateFormatter ??= new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit" });
+  return upcomingDateFormatter.format(now);
+}
+
 function renderServiceSidebarDateGroups(services = [], options = {}) {
+  const today = options.upcoming && services.length ? upcomingTodayDateKey() : null;
   const groups = [];
   for (const service of services) {
     const key = serviceSidebarDateKey(service);
@@ -24573,7 +24578,7 @@ function renderServiceSidebarDateGroups(services = [], options = {}) {
       ${groups.map((group) => `
         <section class="service-sidebar-date-group">
           <div class="service-sidebar-date-head">
-            <span data-upcoming-date="${options.upcoming ? escapeAttr(group.services[0]?.date || "") : ""}" class="${options.upcoming && group.services[0]?.date === upcomingTodayDateKey() ? "is-today" : ""}">${escapeHtml(group.label)}</span>
+            <span data-upcoming-date="${options.upcoming ? escapeAttr(group.services[0]?.date || "") : ""}" class="${today && group.services[0]?.date === today ? "is-today" : ""}">${escapeHtml(group.label)}</span>
           </div>
           <div class="service-sidebar-stack">
             ${group.services.map((service) => renderServiceSidebarCard(service, { showDate: false, upcoming: options.upcoming })).join("")}
@@ -25836,8 +25841,7 @@ function renderServiceDetail() {
     const typeId = state.selectedServiceTypeId;
     const actualServices = getFilteredServicesForType(typeId);
     const q = normalizeSearchValue(state.search);
-    const expectedServices = q ? [] : getExpectedServicesForType(typeId);
-    const services = sortServicesByDate([...actualServices, ...expectedServices], "desc");
+    const services = sortServicesByDate(actualServices, "desc");
     const typeName = serviceNavigationTypeName(typeId);
     const form = state.newServiceForm;
     refs.detailPane.innerHTML = `

@@ -1439,3 +1439,8 @@ Measure synchronous work separately from painted output with
 - Batch form textarea auto-height reads between the reset and final height writes. Preserve nested scroll positions and the single-field input path.
 - Reuse plain Lucide SVGs only within one hydration pass, cloning each instance. Custom classes and accessibility attributes stay local to their placeholder.
 - Bulletin change guards serialize the same snapshot fields synchronously. History, recovery, and asynchronous handoff retain detached copies.
+
+### 2026-12-14 · 예배 목록·검색
+- 최근 예배는 이번 주 일요일부터 다음 주 토요일까지 겹치는 실제 예배만 정렬한다. 연간 반복·기간 예배, 같은 날의 시간과 부서 순서, 명시적으로 연결된 중복 예배의 표시 규칙은 유지한다.
+- 날짜·유형 색인은 검색 한 번에만 공유한다. 같은 날짜의 교회력은 첫 행을 쓰며 다시 읽으면 통합 검색 결과를 무효화한다. 순서와 고정 항목의 제목·라벨은 제자리에서 수정한 경우에도 다음 검색에 반영한다.
+- 사이드바는 실시간 갱신 스크립트가 로드되기 전에도 서울 날짜를 계산한다. 포매터만 재사용하고 오늘 날짜는 그릴 때 한 번, 이후 자정·복귀 시 다시 확인한다.

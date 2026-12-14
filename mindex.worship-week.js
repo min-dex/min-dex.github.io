@@ -121,9 +121,11 @@ function resolveServiceNavigationId(id) {
 
 // Explicit duplicate navigation markers never delete records or rewrite history.
 function serviceUpcomingDisplayServices(services) {
-  const all = new Map(state.services.map(service => [service.id, service]));
+  let all;
   return services.filter(service => {
     const source = service._worshipSourceRef || service.source_ref || {};
+    if (!source.navigation_duplicate_of) return true;
+    all ??= new Map(state.services.map(row => [row.id, row]));
     const target = all.get(source.navigation_duplicate_of);
     if (!target || target.id === service.id || target.date !== service.date) return true;
     const types = [service.type_id, target.type_id].map(worshipAppServiceTypeId).sort().join(':');
