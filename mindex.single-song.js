@@ -160,7 +160,9 @@
       delete fields.versionId;
       return fields;
     }
-    return Object.freeze({ get, resolve, appSong, singleItem, legacyElement, nativeElement, sourceFields,
+    // Compare canonical IDs only. A renamed ID must still rebuild the alias index.
+    const matchesRevision = row => Number.isSafeInteger(row.revision) && byId.get(row.id)?.revision === row.revision;
+    return Object.freeze({ get, resolve, appSong, singleItem, legacyElement, nativeElement, sourceFields, matchesRevision,
       displayCount: () => {
         const rows = [...byId.values()].map(r => ({id:r.id, _singleSongRecord:true,
           metadata:r.metadata.metadata || {}, same_song_ids:r.relations?.same_song || []}));

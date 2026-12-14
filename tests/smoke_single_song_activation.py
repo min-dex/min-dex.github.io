@@ -103,6 +103,35 @@ try:
     state.singleSongRepository.read=validRead;
     await loadSongsForIds(subset);
     check(batches.length===4,'native retry after failure');
+    state.singleSongRepository=saved;
+    const logs=[];
+    let stamp='fixture',onIndex=null;
+    client.rpc=async(name,args)=>{
+      logs.push([name,args?.ids?.length||0]);
+      if(name==='get_praise_storage_status_v1')return {data:{...status(),catalogIndex:1,manifest:stamp}};
+      if(name==='get_praise_catalog_index_v1'){
+        onIndex?.();
+        return {data:{epoch:'1',manifest:stamp,entries:records.map(r=>[r.id,r.revision])}};
+      }
+      if(name==='get_praise_catalog_records_v1'||name==='get_single_praise_records_v1')
+        return {data:structuredClone(records.filter(r=>args.ids.includes(r.id)))};
+      throw Error('unexpected '+name);
+    };
+    const visible=state.singleSongCatalog;
+    await loadSongsForIds(subset);
+    check(visible===state.singleSongCatalog,'unchanged linked read discarded verified catalog');
+    logs.length=0;
+    await loadSongsOnce({searchOnly:true});
+    check(logs.length===1&&logs[0][0]==='get_praise_storage_status_v1','unchanged list downloaded bodies');
+    logs.length=0;stamp='revision-two';records[15].revision++;records[15].metadata.title='changed';
+    await loadSongsOnce({searchOnly:true});
+    check(logs.reduce((sum,r)=>sum+r[1],0)===1&&state.songs[15].title==='changed','one edit needs one body');
+    const beforeDraft=state.songs;
+    stamp='revision-three';records[16].revision++;
+    onIndex=()=>{state.dirty.forms=true;state.forms=[{lyrics:'pending draft'}]};
+    await loadSongsOnce({searchOnly:true});
+    check(state.songs===beforeDraft&&state.forms[0].lyrics==='pending draft','late read replaced draft');
+    state.dirty={};state.forms=[];client.rpc=originalRpc;
     state.singleSongRepository=saved;state.client={rpc:()=>{throw Error('wrong project')}};
     blocked=false;try{await ensureSingleSongActivation()}catch{blocked=true}check(blocked&&state.singleSongRepository===saved,'project changed silently');
     finalReads=0;const pageCalls=[];let timeoutOnce=true;

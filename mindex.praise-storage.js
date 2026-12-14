@@ -395,6 +395,38 @@ async function reuseVerifiedSingleSongCatalog(context) {
     && status.manifest === receipt.status.manifest && status.recordCount === receipt.status.recordCount;
 }
 
+async function refreshNativeSongList(context) {
+  const {client, singleSongCatalog:catalog, singleSongRepository:repository, songs} = context;
+  if (context.singleSongClient !== client || !client?.rpc) {
+    // Local/offline repositories do not participate in server activation.
+    await loadSongsForIds(catalog.ids());
+    return true;
+  }
+  const current = () => context.client === client && context.singleSongRepository === repository
+    && context.singleSongCatalog === catalog && context.songs === songs && !context.saving
+    && !context.dirty?.song && !context.dirty?.forms;
+  if (!current()) return false;
+  const verified = await reuseVerifiedSingleSongCatalog(context);
+  if (!current()) return false;
+  if (verified) return true;
+  // The manifest changed or a targeted read replaced the visible catalog.
+  // Reconcile against the last complete snapshot, including additions/deletions.
+  const prepared = await globalThis.MindexSingleSong.loadActivation(client,singleSongPersistentCacheOptions());
+  if (!current()) return false;
+  if (prepared.phase !== 'native') throw Error('PRAISE_STORAGE_CHANGED');
+  const next = globalThis.MindexSingleSong.createCatalog(prepared.records);
+  const ids = next.ids();
+  if (context.selectedSongId && !ids.includes(context.selectedSongId)
+    && songs.some(song => song.id === context.selectedSongId)) {
+    throw Error('열어 둔 찬양이 서버 목록에서 사라져 현재 입력을 유지했습니다.');
+  }
+  const projected = ids.map(id => next.appSong(id));
+  context.singleSongCatalog = next;
+  context.songs = projected;
+  singleSongCatalogReadReceipts.set(next,{client, repository, status:prepared.status});
+  return true;
+}
+
 // Only join in-flight reads from the same repository. A later visit always
 // starts a new read, including after failure or a project switch.
 async function loadLinkedNativeSongs(ids) {
@@ -434,7 +466,9 @@ async function readSingleSongs(ids) {
   const catalog = globalThis.MindexSingleSong.createCatalog([...new Map(rows.map(row => [row.id, row])).values()]);
   for (const id of ids) catalog.get(id);
   if (repository !== state.singleSongRepository) throw new Error("SINGLE_SONG_REPOSITORY_CHANGED");
-  const cached = new Map(state.singleSongCatalog.ids().map(id => [id, state.singleSongCatalog.get(id)]));
+  const visible = state.singleSongCatalog;
+  if (visible.matchesRevision && rows.every(visible.matchesRevision)) return ids.map(id => visible.appSong(id));
+  const cached = new Map(visible.ids().map(id => [id, visible.get(id)]));
   for (const row of rows) {
     for (const alias of row.previousIds || []) cached.delete(alias);
     if (!cached.has(row.id) || row.revision >= (cached.get(row.id).revision ?? -1)) cached.set(row.id, row);

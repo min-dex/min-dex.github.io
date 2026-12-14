@@ -40,5 +40,26 @@ function fixture(){
  c.state.module='home';c.ensureSingleSongActivation=async()=>{throw Error('activation failed')};
  await assert.rejects(c.loadInitialData(),/activation failed/);assert.equal(discarded,2);
  requests[4].resolve([]);requests[5].reject(Error('discarded read'));await tick();
+ for(const module of ['presenter','service','bulletin','setlists']){
+  c.state.module=module;c.activated=false;
+  c.isServiceDataModule=()=>true;
+  c.loadWorshipSetlistArchive=async()=>{};
+  c.ensureSingleSongActivation=()=>new Promise(resolve=>release=resolve);
+  const start=requests.length, pending=c.loadInitialData();
+  assert.equal(requests.length,start+2,module+' must start both list reads during activation');
+  requests[start].resolve([]);requests[start+1].resolve(['prepared']);
+  await tick();c.activated=true;release();await pending;
+  assert.equal(requests.length,start+2,module+' duplicated startup reads');
+ }
+ vm.runInContext(require('./helpers/runtime-source.cjs').extractFunction(source,'runModuleEntryLoads'),c);
+ c.state.module='scripture';c.state.scriptureBooks=[];c.isServiceDataModule=()=>false;
+ let booksDone,versesDone,entered=0;
+ c.loadScriptureBooks=()=>new Promise(resolve=>booksDone=resolve);
+ c.loadScriptures=()=>new Promise(resolve=>versesDone=resolve);
+ c.MINDEX_CONTENT_LIVE={enter(){entered++}};
+ c.runModuleEntryLoads('scripture');
+ assert.ok(booksDone&&versesDone,'scripture reads should start together');
+ versesDone();await tick();assert.equal(entered,0,'wait for both reads');
+ booksDone();await tick();assert.equal(entered,1);
  console.log('PASS detached startup overlap, activation-before-adoption, error settlement/retry, discard/navigation/client/draft guards');
 })().catch(e=>{console.error(e);process.exitCode=1});

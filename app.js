@@ -824,8 +824,8 @@ function applyRuntimePlatformClass() {
 }
 
 async function loadInitialData() {
-  // Start detached home reads, but activate IDs before any adoption/projection.
-  const initialReads = state.module === "home" ? window.MINDEX_SERVICE_ENTRY.prepareInitialReads() : null;
+  // Start detached worship list reads, but activate IDs before any adoption/projection.
+  const initialReads = isServiceDataModule() ? window.MINDEX_SERVICE_ENTRY.prepareInitialReads() : null;
   try { await ensureSingleSongActivation(); }
   catch (error) { initialReads?.discard(); throw error; }
   if (!isServiceDataModule()) initialReads?.discard();
@@ -2542,10 +2542,8 @@ async function applyBrowserHistorySnapshot(snapshot, { pageTab = false } = {}) {
     persistUiState();
     render();
     if (window.MindexOfflineWorship?.has(state.selectedServiceId)) return;
-    if (state.module === "scripture" && !state.scriptures.length && !state.scriptureError) {
-      if (!state.scriptureBooks.length) await loadScriptureBooks({ silent: true });
-      if (!isCurrent()) return;
-      await loadScriptures({ silent: true });
+    if (state.module === "scripture" && !state.scripturesLoaded && !state.scriptureError) {
+      await Promise.all([state.scriptureBooks.length ? null : loadScriptureBooks({silent:true}), loadScriptures({silent:true})]);
       if (!isCurrent()) return;
     }
     if (state.module === "praise" && !songCatalogLoaded && !state.connectionError) {
@@ -3004,8 +3002,7 @@ function runModuleEntryLoads(moduleName) {
   void (async () => {
     globalThis.MindexInstalledScripture?.loadOnEntry(moduleName);
     if (moduleName === "scripture" && !state.scripturesLoaded && !state.scriptureError) {
-      if (!state.scriptureBooks.length) await loadScriptureBooks();
-      await loadScriptures();
+      await Promise.all([state.scriptureBooks.length ? null : loadScriptureBooks(), loadScriptures()]);
     }
 
     if (moduleName === "praise" && state.selectedSongId && state.selectedVersionId && !state.forms.length) {
@@ -3074,7 +3071,7 @@ function scheduleBackgroundSongLoad() {
 async function loadSongsOnce(context = {}) {
   await ensureSingleSongActivation();
   if (state.singleSongRepository) {
-    if (!await reuseVerifiedSingleSongCatalog(state)) await loadSongsForIds(state.singleSongCatalog.ids());
+    if (!await refreshNativeSongList(state)) return;
     songCatalogLoaded = songCatalogSummaryLoaded = true;
     clearSearchCaches();
     if (context.searchOnly) { if (isGlobalSearchActive()) renderGlobalSearchList(); return; }
