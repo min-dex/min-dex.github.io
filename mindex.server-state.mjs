@@ -9,14 +9,42 @@ export function createServerState({rpc,token,scope,makeId=()=>crypto.randomUUID(
   if(!Array.isArray(data)||data.some(r=>!validate(r))||new Set(data.map(r=>r.key)).size!==data.length)throw Error('INVALID_STATE_RESPONSE');
   return new Map(data.map(row=>[row.key,row]));
  }
+ const statementTimeout=error=>error?.code==='57014'&&/canceling statement due to statement timeout/i.test(error.message||'');
+ async function readAfterTimeout(error){
+  const incoming=new Map();
+  let version,total,after=null;
+  do{
+   const page=await rpc('mindex_state_read_page_v1',{...readArgs,p_after:after});
+   if(page.error)throw page.error.code==='PGRST202'?error:page.error;
+   const data=page.data;
+   if(!data?.version||!Number.isSafeInteger(data.total)||data.total<0)throw Error('INVALID_STATE_RESPONSE');
+   if(after!==null&&(data.version!==version||data.total!==total))throw Error('STALE_STATE_RESPONSE');
+   ({version,total}=data);
+   const batch=readRows({data:data.rows});
+   if(!batch.size&&total)throw Error('INVALID_STATE_RESPONSE');
+   for(const [key,row] of batch){
+    if(incoming.has(key))throw Error('INVALID_STATE_RESPONSE');
+    incoming.set(key,row);after=key;
+   }
+   if(incoming.size>total)throw Error('INVALID_STATE_RESPONSE');
+  }while(incoming.size<total);
+  return {incoming,delta:false};
+ }
+ async function conflictRow(key){
+  const {incoming,delta}=await readSnapshot(true);
+  return incoming.get(key)??(delta?rows.get(key):undefined);
+ }
  async function readSnapshot(incremental){
   if(incremental&&loaded&&scope==='device'){
    const revisions=Object.fromEntries([...rows].map(([key,row])=>[key,row.revision]));
    const result=await rpc('mindex_state_read_delta_v1',{...readArgs,p_revisions:revisions});
    // Older servers and a schema cache reload can temporarily lack the new RPC.
+   if(statementTimeout(result.error))return readAfterTimeout(result.error);
    if(result.error?.code!=='PGRST202')return {incoming:readRows(result),delta:true};
   }
-  return {incoming:readRows(await rpc('mindex_state_read_v1',readArgs)),delta:false};
+  const result=await rpc('mindex_state_read_v1',readArgs);
+  if(statementTimeout(result.error))return readAfterTimeout(result.error);
+  return {incoming:readRows(result),delta:false};
  }
  async function load({incremental=false}={}){
   if(loading||running.size||uncertain.size)throw Error('STATE_PENDING');
@@ -36,16 +64,35 @@ export function createServerState({rpc,token,scope,makeId=()=>crypto.randomUUID(
   }finally{loading=false;release();loadBarrier=null}
  }
  function getItem(key){if(!loaded)throw Error('STATE_NOT_READY');return rows.get(key)?.value??null;}
- async function transmit(key, reconcile=true){
+ async function transmit(key, reconcile=true, fresh=false){
   const request=uncertain.get(key);if(!request)throw Error('NO_STATE_REQUEST');
-  const {data,error}=await rpc('mindex_state_write_v1',request);
+  const stage=key.startsWith('mindex.atomic.pending.')?(request.p_value===null?'cleanup':'prepare')
+   :key.startsWith('mindex.worshipRecoverySnapshot.latest.v1.')?'recovery':key==='mindex.worshipRecoverySnapshots.v1'?'history':'';
+  const send=async()=>{
+   const start=globalThis.performance?.now();
+   const result=await rpc('mindex_state_write_v1',request);
+   if(stage&&statementTimeout(result.error)){
+    try{
+     const name='mindex.save.timeout.'+stage;
+     performance.clearMeasures(name);performance.measure(name,{start});
+    }catch{ /* No service, request or payload data in diagnostics. */ }
+   }
+   return result;
+  };
+  let result=await send();
+  // Only a confirmed rollback of a fresh critical write can be retried here.
+  if(stage&&statementTimeout(result.error)&&fresh&&stage!=='history'){
+   await new Promise(resolve=>setTimeout(resolve,250+Math.floor(Math.random()*250)));
+   if(uncertain.get(key)!==request)throw Error('STATE_RETRY_REQUIRED');
+   result=await send();
+  }
+  const {data,error}=result;
   if(error){
    // A newer revision can contain the very same value (e.g. a cleared journal).
    // Reconcile only an explicitly rejected CAS, never an uncertain network write.
    if(error.message==='STATE_REVISION_CONFLICT')conflicts.set(key,request.p_request_id);
    if(reconcile&&error.message==='STATE_REVISION_CONFLICT'){
-    const latest=readRows(await rpc('mindex_state_read_v1',readArgs));
-    const row=latest.get(key),previous=rows.get(key);
+    const row=await conflictRow(key),previous=rows.get(key);
     if(!row||(previous&&BigInt(row.revision)<BigInt(previous.revision)))throw error;
     if(row.value===request.p_value){rows.set(key,{...row});uncertain.delete(key);conflicts.delete(key);return true;}
     if(row.value===(previous?.value??null)){
@@ -71,13 +118,12 @@ export function createServerState({rpc,token,scope,makeId=()=>crypto.randomUUID(
   const next=value===null?null:String(value),previous=rows.get(key);
   if(previous&&previous.value===next)return true;
   uncertain.set(key,{p_token:token,p_scope:scope,p_key:key,p_value:next,p_revision:previous?.revision||'0',p_request_id:makeId()});
-  return transmit(key);
+  return transmit(key,true,true);
  });}
  async function reviewConflict(key){
   const request=uncertain.get(key);
   if(!request||conflicts.get(key)!==request.p_request_id)throw Error('STATE_CONFLICT_NOT_CONFIRMED');
-  const latest=readRows(await rpc('mindex_state_read_v1',readArgs));
-  const row=latest.get(key),previous=rows.get(key);
+  const row=await conflictRow(key),previous=rows.get(key);
   if(!row||(previous&&BigInt(row.revision)<BigInt(previous.revision)))throw Error('STALE_STATE_RESPONSE');
   return {key,requestId:request.p_request_id,local:request.p_value,current:row.value,revision:row.revision};
  }

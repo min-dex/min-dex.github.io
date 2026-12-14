@@ -25,6 +25,7 @@ const {webcrypto}=require('node:crypto');
  const client={rpc:async(name,args)=>{
   const scope=args.p_scope;
   if(name==='mindex_state_read_v1')return {data:[...db].filter(([k])=>k.startsWith(scope+':')).map(([,v])=>v)};
+  if(name==='mindex_state_read_delta_v1')return {data:[...db].filter(([k,row])=>k.startsWith(scope+':')&&args.p_revisions[row.key]!==row.revision).map(([,v])=>v)};
   writes.push({...args});if(block){block=false;await new Promise(resolve=>release=resolve)}
   if(fail)throw Error('offline');
   if(failArchive&&args.p_key.startsWith('mindex.state.recovery.v1:'))throw Error('offline archive');
@@ -209,6 +210,16 @@ const {webcrypto}=require('node:crypto');
  assert.equal(localStorage.getItem(recoveryKey),null);
  assert.equal(bridge.getItem('local',recoveryKey),'old browser recovery');
  assert.equal(localStorage.getItem('another-app.draft'),'keep');
+ const snap=(time,value)=>JSON.stringify({schema:1,serviceId:'fixture',reason:'before-full-save',capturedAt:time,serviceDocument:{updatedAt:time,sourceText:value}});
+ await bridge.setItem('local',recoveryKey,snap('one','draft'));
+ const priorCount=writes.length;
+ await bridge.setItem('local',recoveryKey,snap('two','draft'));
+ assert.equal(writes.length,priorCount);
+ const originalHistory=bridge.appendRecoveryHistory(null,snap('one','draft'));
+ assert.equal(bridge.appendRecoveryHistory(originalHistory,snap('two','draft')),originalHistory);
+ await bridge.setItem('local',recoveryKey,snap('two','edited'));
+ assert.equal(writes.length,priorCount+1);
+ assert.equal(JSON.parse(bridge.appendRecoveryHistory(originalHistory,snap('two','edited'))).length,2);
  let rolling=null;
  const snapshots=[];
  for(const row of [...small,...historyRows,...small]){

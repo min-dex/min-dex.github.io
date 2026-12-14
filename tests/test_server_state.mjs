@@ -103,3 +103,30 @@ assert.equal(c2.getItem('mindex.atomic.pending.v2:x'),'newer');assert.equal(c2.p
 lose=true;await assert.rejects(c2.setItem('network','unknown'),/Response lost/);
 await assert.rejects(c2.reviewConflict('network'),/NOT_CONFIRMED/);await c2.retry('network');
 console.log('PASS explicit conflict choices, stale review guard, atomic request protection and unknown network identity');
+
+{
+ const timeout={code:'57014',message:'canceling statement due to statement timeout'};
+ const seen=[];
+ let changed=false,slow=false;
+ const bridge=createServerState({scope:'device',token:'fixture',rpc:async(name,args)=>{
+  if(name==='mindex_state_read_v1')return {error:timeout};
+  if(name==='mindex_state_read_page_v1'){
+   const key=args.p_after===null?'a':'b';
+   return {data:{version:changed&&key==='b'?'changed':'initial',total:2,
+    rows:[{key,revision:'1',requestId:key,value:changed?'bad':key}]}};
+  }
+  seen.push({...args});
+  if(slow||seen.length===1)return {error:timeout};
+  return {data:{key:args.p_key,value:args.p_value,requestId:args.p_request_id,revision:'1'}};
+ }});
+ await bridge.load();assert.equal(bridge.getItem('b'),'b');
+ changed=true;await assert.rejects(bridge.load(),/STALE_STATE_RESPONSE/);
+ assert.equal(bridge.getItem('a'),'a');
+ await bridge.setItem('mindex.atomic.pending.v2:fixture','draft');
+ assert.equal(seen.length,2);assert.deepEqual(seen[0],seen[1]);
+ slow=true;
+ await assert.rejects(bridge.setItem('mindex.worshipRecoverySnapshot.latest.v1.fixture','new'),e=>e.code==='57014');
+ assert.equal(seen.length,4);assert.deepEqual(seen[2],seen[3]);assert.equal(bridge.pending,true);
+ await assert.rejects(bridge.retry(seen[2].p_key),e=>e.code==='57014');assert.equal(seen.length,5);
+ console.log('PASS paged timeout recovery, consistent snapshot, bounded critical write retry');
+}

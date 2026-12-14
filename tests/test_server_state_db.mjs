@@ -96,4 +96,70 @@ try{
  console.log('PASS department + bulletin: five failed requests retry unchanged; existing rows, private isolation and suffix secret guards preserved');
  assert.equal((await put(null,'mindex.music.fadeStop','true','0',id,'shared')).value,'true');
  console.log('PASS PostgreSQL: original JOURNAL_NOT_CONFIRMED reproduced; same pending request recovered after migration; creation key, cleanup, isolation, CAS and secret-key guards preserved');
+ await db.exec('reset role');
+ const quota=await fs.readFile(new URL('../migrations/2026-12-15-state-owner-usage.sql',import.meta.url),'utf8');
+ const preserved=await read(token);
+ await db.exec(`insert into mindex_state_private.entries(owner_hash,scope,key,value,request_id,request_digest)
+ select mindex_state_private.owner(repeat('d',64),'device'),'device','mindex.fixture.'||i,
+ case when i<=1246 then repeat(md5(i::text),430) end,gen_random_uuid(),'fixture'
+ from generate_series(1,2573) i; analyze mindex_state_private.entries`);
+ const measured=async()=>{
+  const samples=[];
+  for(let i=0;i<31;i++){
+   const start=performance.now();
+   await put('d'.repeat(64),'mindex.measure',String(i),String(i),crypto.randomUUID());
+   if(i)samples.push(performance.now()-start);
+  }
+  await db.exec("delete from mindex_state_private.entries where key='mindex.measure'");
+  return samples.sort((a,b)=>a-b)[15].toFixed(3);
+ };
+ const oldTime=await measured();
+ await db.exec(quota);await db.exec(quota);
+ console.log('Local 2573-row median ms',oldTime,await measured());
+ assert.deepEqual(await read(token),preserved);
+ const parity=async()=>assert.equal((await db.query(`select count(*)::int n from
+ (select owner_hash,coalesce(sum(octet_length(value)),0) n from mindex_state_private.entries group by owner_hash) e
+ full join mindex_state_private.owner_usage u using(owner_hash) where coalesce(e.n,0)<>coalesce(u.used_bytes,0)`)).rows[0].n,0);
+ await parity();
+ await db.exec('set role anon');
+ const page=async(t,cursor=null)=>(await db.query('select public.mindex_state_read_page_v1($1,$2,$3) data',[t,'device',cursor])).rows[0].data;
+ const firstPage=await page('d'.repeat(64));
+ assert.equal(firstPage.total,2573);
+ const allRows=await read('d'.repeat(64));
+ let pages=0;
+ const recovered=createServerState({scope:'device',token:'d'.repeat(64),rpc:async(name,args)=>{
+  if(name==='mindex_state_read_v1')return {error:{code:'57014',message:'canceling statement due to statement timeout'}};
+  assert.equal(name,'mindex_state_read_page_v1');
+  pages++;
+  return {data:await page(args.p_token,args.p_after)};
+ }});
+ await recovered.load();assert.ok(pages>1);
+ assert.deepEqual(recovered.keys(),allRows.map(r=>r.key));
+ for(const row of allRows)assert.equal(recovered.getItem(row.key),row.value);
+ console.log('PASS PostgreSQL paged read matches all rows',allRows.length,'pages',pages);
+ assert.ok(firstPage.rows.length<256&&firstPage.rows.length>0);
+ const secondPage=await page('d'.repeat(64),firstPage.rows.at(-1).key);
+ assert.equal(firstPage.version,secondPage.version);
+ assert.deepEqual((await page(token)).rows,preserved);
+ assert.deepEqual((await page(other)).rows,[]);
+ await assert.rejects(db.query('select * from mindex_state_private.owner_usage'),/permission denied/);
+ const quotaToken='e'.repeat(64),session='session:'+id;
+ const big='a'.repeat(4194304);
+ for(let i=0;i<8;i++)await put(quotaToken,'mindex.limit.'+i,big,'0',id,i===7?session:'device');
+ await assert.rejects(put(quotaToken,'mindex.extra','x','0'),/STATE_NAMESPACE_FULL/);
+ await put(quotaToken,'mindex.limit.0',null,'1',crypto.randomUUID());
+ await put(quotaToken,'mindex.extra','한글','0');
+ await put(quotaToken,'mindex.extra','한글','0');
+ await assert.rejects(put(quotaToken,'mindex.limit.0',big,'2',crypto.randomUUID()),/STATE_NAMESPACE_FULL/);
+ await db.exec('reset role');await parity();
+ // Two different keys share one last free byte. Both cannot spend it.
+ await put(quotaToken,'mindex.limit.0',big.slice(7),'2',crypto.randomUUID());
+ const peer=await db.connect();
+ await db.exec("begin");
+ await put(quotaToken,'mindex.a','1','0');
+ const blocked=assert.rejects(peer.query("select public.mindex_state_write_v1($1,'device','mindex.b','2','0',gen_random_uuid())",[quotaToken]),/STATE_NAMESPACE_FULL/);
+ await db.exec("commit");await blocked;await parity();
+ await db.exec("begin;truncate mindex_state_private.entries");
+ await parity();await db.exec('rollback');await parity();
+ console.log('PASS quota backfill, replay, private scope, UTF8, cross-session limit, tombstones and rollback');
 }finally{await db.close()}

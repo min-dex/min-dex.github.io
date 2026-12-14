@@ -7516,6 +7516,11 @@ async function saveWorshipServiceInstance(service, options = {}) {
   const serviceId = service.id;
   await ensureWorshipServiceRowsLoadedForPersistence(serviceId);
   await requireFullServiceSourceRef(serviceId);
+  // A list refresh can detach the editor while detail loading is in flight.
+  const { services, serviceItems } = state;
+  if (!services.some(row => row.id === serviceId) || !Array.isArray(serviceItems[serviceId])) {
+    throw new Error("예배 목록이 변경되었습니다. 예배를 다시 열고 저장해 주세요.");
+  }
   let inputSignature;
   const metadataSignature = serviceSaveMetadataSignature(service);
   const recovery = withServiceItemsScope(() => {
@@ -7523,7 +7528,7 @@ async function saveWorshipServiceInstance(service, options = {}) {
     return captureWorshipRecoverySnapshot(service, "before-full-save");
   });
   // Comparing must not reproject the same medley and rewrite its derived rows.
-  const inputStillCurrent = () => inputSignature === JSON.stringify(state.serviceItems[serviceId] || [])
+  const inputStillCurrent = () => inputSignature === JSON.stringify(state.serviceItems[serviceId])
     && metadataSignature === serviceSaveMetadataSignature(service);
   await recovery;
   if (!inputStillCurrent()) throw new Error("예배 입력이 변경되었습니다. 다시 저장해 주세요.");

@@ -79,6 +79,11 @@ def main():
                         return {data:{aggregate:structuredClone(db),committedRevision:db.revision,replayed:false}};
                       }};
                       const client=await worshipAtomicClient();await client.read(sid);
+                      const loadedItems=state.serviceItems[sid];
+                      delete state.serviceItems[sid];
+                      try {await saveWorshipServiceInstance(service);throw Error('missing detail saved')}
+                      catch(e){check(e.message.includes('목록이 변경')&&writes.length===0,'missing detail deleted rows')}
+                      state.serviceItems[sid]=loadedItems;
                       const [first,second]=state.serviceItems[sid];
                       first.raw_title='Saved first';second.raw_title='Sibling UNSAVED';
                       const saved=await saveWorshipServiceElementPatch(service,first.id);

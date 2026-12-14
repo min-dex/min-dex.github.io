@@ -525,6 +525,26 @@ A final SQLSTATE 57014 proves rollback and clears the matching pending request w
 draft and committed baseline; uncertain transport failures still retain the exact
 request for replay. Tests cover both cases. No DB timeout or permissions are raised.
 
+## State quota and save latency · 2026-12-15 (local candidate)
+
+The device and its sessions share a 32 MiB quota. The private owner_usage
+counter is seeded under a write lock, then adjusted by the actual row change
+in the same transaction. Preserve UTF-8 sizing, 4 MiB entries, CAS, replay,
+tombstones and all legacy ID guards. Validate counter parity, private access
+and concurrent writes in an isolated database before any operational change.
+Rebuild counters under lock after any trigger-disabled data restore.
+
+On a confirmed statement timeout, a full or delta read can fall back to
+keyset pages. Publish the mirror only after full count, unique keys and
+matching scope versions. A concurrent change aborts the entire read.
+A fresh critical recovery or journal write may retry the same request once
+after explicit SQL timeout. Other background retries retain their bounds.
+Local performance measures retain only the latest duration by timeout stage.
+Skip consecutive equivalent pre-save snapshots, ignoring only capturedAt and
+the generated serviceDocument.updatedAt. Preserve nested metadata, edits,
+history limits and recovery after lost responses. A missing editor collection
+during reload must never become a bulk deletion.
+
 ## Repeated prayer identities · 2026-10-30
 
 New `holy-week-dawn` scaffolds use `prayer.representative` before the sermon and

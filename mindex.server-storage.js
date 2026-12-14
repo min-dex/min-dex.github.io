@@ -125,6 +125,19 @@
  // Cache only the last serialized array and its row boundaries. A different
  // confirmed value (replay, another tab or conflict merge) always reparses.
  let lastHistory=null;
+ // Only generated capture times are volatile. Never discard a changed source,
+ // row, nested timestamp, draft or recovery reason.
+ function sameSaveSnapshot(previous,next){
+  if(!previous||!next)return false;
+  try{
+   const a=JSON.parse(previous),b=JSON.parse(next);
+   if(a?.schema!==1||!a.serviceId||!['before-full-save','before-element-patch'].includes(a.reason)
+      ||a.reason!==b?.reason||!a.capturedAt||!b.capturedAt)return false;
+   a.capturedAt=b.capturedAt;
+   if(a.serviceDocument?.updatedAt&&b.serviceDocument?.updatedAt)a.serviceDocument.updatedAt=b.serviceDocument.updatedAt;
+   return JSON.stringify(a)===JSON.stringify(b);
+  }catch{return false}
+ }
  function appendRecoveryHistory(current,snapshotJson){
   if(!JSON.parse(snapshotJson)?.serviceId)throw Error('INVALID_RECOVERY_SNAPSHOT');
   let parts;
@@ -135,6 +148,7 @@
    if(!Array.isArray(rows))throw Error('INVALID_RECOVERY_HISTORY');
    parts=rows.filter(row=>row&&row.serviceId).slice(-11).map(row=>JSON.stringify(row));
   }
+  if(sameSaveSnapshot(parts.at(-1),snapshotJson))return current;
   parts.push(snapshotJson);
   const json=recentRecoveryJson(parts,text=>text);
   let end=json.length-1;
@@ -187,7 +201,8 @@
   if(transient(key)){value===null?ephemeral.delete(key):ephemeral.set(key,String(value));return Promise.resolve(true);}
   if(!ready)return Promise.reject(Error('SERVER_STORAGE_NOT_READY'));
   const captured=connection,store=stores[namespace(scope,key)],id=entryId(scope,key);
-  const recoveryStart=key.startsWith('mindex.worshipRecoverySnapshot.latest.v1.')?globalThis.performance?.now():undefined;
+  const latestRecovery=key.startsWith('mindex.worshipRecoverySnapshot.latest.v1.');
+  const recoveryStart=latestRecovery?globalThis.performance?.now():undefined;
   // Serialize one key while allowing independent preferences/drafts to proceed.
   const previous=writers.get(id)||Promise.resolve();
   const task=previous.catch(()=>{}).then(async()=>{
@@ -195,7 +210,11 @@
    if(store.pendingKeys().includes(key)){
     try{await store.retry(key)}catch(error){if(!await preserveRecoveryConflict(store,key,captured))throw error;}
    }
-   try{await store.setItem(key,typeof value==='function'?value(store.getItem(key)):value)}
+   try{
+    const current=store.getItem(key);
+    const next=typeof value==='function'?value(current):value;
+    if(!latestRecovery||!sameSaveSnapshot(current,next))await store.setItem(key,next);
+   }
    catch(error){if(!await preserveRecoveryConflict(store,key,captured))throw error;}
    failures.delete(id);
    announce(namespace(scope,key));
