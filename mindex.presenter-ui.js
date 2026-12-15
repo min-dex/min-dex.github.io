@@ -1221,14 +1221,15 @@ function applyPresenterBackgroundVideo(root, source = "", options = {}) {
   }
   let restoring = Boolean(resume);
   let play;
-  video.addEventListener("loadedmetadata", () => {
-    if (!restoring) return;
+  // Wait for the first decoded frame before seeking a restored WebKit video.
+  video.addEventListener("loadeddata", () => {
+    if (!restoring || root._presenterBackgroundGeneration !== generation) return;
     const target = Number.isFinite(video.duration) && video.duration > 0 ? resume.time % video.duration : resume.time;
     if (Math.abs(video.currentTime - target) > 0.02) video.currentTime = target;
     else { restoring = false; play?.(); }
   });
   video.addEventListener("seeked", () => {
-    if (!restoring) return;
+    if (!restoring || video.seeking || root._presenterBackgroundGeneration !== generation) return;
     restoring = false;
     play?.();
   });

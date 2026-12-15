@@ -1,6 +1,6 @@
 {
   "generator": "terser@5.44.0",
-  "version": "20261215-stability-132",
+  "version": "20261216-stability-133",
   "options": {
     "compress": false,
     "mangle": {

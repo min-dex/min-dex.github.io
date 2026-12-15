@@ -81,7 +81,7 @@ try:
    # The listener belongs to the old document; restored playback is still required.
    stage(engine,'seek selected background frame',lambda: output.evaluate("async()=>{const v=beforeControllerReload;v.addEventListener('play',()=>v.pause());v.pause();const seek=new Promise(r=>v.addEventListener('seeked',r,{once:true}));v.currentTime=v.duration*.5;await seek}"))
    output.wait_for_function("beforeControllerReload.paused&&!beforeControllerReload.seeking&&beforeControllerReload.readyState>=2&&beforeControllerReload.currentTime>0.02")
-   output.add_init_script("window.savedReloadTime=JSON.parse(sessionStorage.getItem('mindex.presenter.background-checkpoint')||'null')?.time; document.addEventListener('seeked',e=>{if(e.target.matches('video.presenter-output-background-video'))window.restoredSeekTime??=e.target.currentTime},true)")
+   output.add_init_script("window.savedReloadTime=JSON.parse(sessionStorage.getItem('mindex.presenter.background-checkpoint')||'null')?.time; document.addEventListener('loadeddata',e=>{if(e.target.matches('video.presenter-output-background-video'))window.decodedBackground=e.target},true); document.addEventListener('seeked',e=>{if(e.target.matches('video.presenter-output-background-video')){window.restoredAfterDecode??=window.decodedBackground===e.target;window.restoredSeekTime??=e.target.currentTime}},true)")
    output.evaluate("""()=>window.addEventListener('pagehide',()=>{
     const v=document.querySelector('#presenterOutputRoot > video.presenter-output-background-video');
     const c=JSON.parse(sessionStorage.getItem('mindex.presenter.background-checkpoint')||'null');
@@ -106,6 +106,7 @@ try:
    except Exception:
     print(engine,'RELOAD DIAGNOSTIC',output.evaluate("()=>{const v=document.querySelector('#presenterOutputRoot > video.presenter-output-background-video');return {saved:window.savedReloadTime,restored:window.restoredSeekTime,time:v?.currentTime,duration:v?.duration,ready:v?.readyState,seeking:v?.seeking,error:v?.error?.code,paused:v?.paused}}"),flush=True)
     raise
+   assert output.evaluate('window.restoredAfterDecode'), 'background seek preceded first decoded frame'
    output.wait_for_selector('.presenter-background-reload-poster',state='detached',timeout=5000)
    assert output.evaluate("()=>{const v=document.querySelector('#presenterOutputRoot > video.presenter-output-background-video');return v?.readyState>=2&&!v.paused}")
    print(engine,'PASS reload preserves live element, refreshes upcoming content, restores still, lyrics and playhead',flush=True)
