@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 from urllib.parse import urlsplit
 os.environ['MINDEX_SMOKE_OFFLINE'] = '1'
+from smoke_app import install_worship_patch_fixture
 from smoke_app import start_local_app_server, sync_playwright, launch_chromium, prepare_server_state_fixture
 
 source = ast.parse(Path(__file__).with_name('smoke_presenter_inline_editor.py').read_text())
@@ -219,6 +220,7 @@ try:
             try:
                 for scenario in ('abbreviation', 'invalid_parse_retry', 'invalid_verse_retry', 'empty_delete', 'empty_fallback', 'empty_citation', 'clear_failure_retry', 'clear_background', 'untouched_blank', 'ime_blank', 'late_lookup', 'late_atomic'):
                     page = browser.new_page(viewport={'width': 1440, 'height': 900})
+                    install_worship_patch_fixture(page)
                     try:
                         exercise(page, url, scenario)
                         print(engine, scenario, 'PASS actual scripture input/apply/atomic/reload', flush=True)

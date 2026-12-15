@@ -101,7 +101,8 @@ try:
         if(getComputedStyle(pane).overflowY==='visible')window.scrollTo(0,document.querySelector('.svc-presenter-toolbar').getBoundingClientRect().top+window.scrollY+100);
         else {pane.scrollTop=300;if(pane.scrollTop<1)throw Error('fixture has no scrollable board');}
       }""")
-      page.wait_for_timeout(50)
+      # Observe the sticky layer after WebKit has painted the new scroll offset.
+      page.evaluate("()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))")
       mask_probe=page.evaluate(r"""()=>{
         const pane=refs.detailPane,bar=document.querySelector('.svc-presenter-toolbar');
         const r=bar.getBoundingClientRect(),p=pane.getBoundingClientRect();

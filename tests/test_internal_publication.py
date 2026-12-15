@@ -177,6 +177,8 @@ class PublishedUpgradeIdentity(unittest.TestCase):
    targets = list(candidate.TARGETS)
    if tuple(map(int,version.split('.'))) < (1,3,1):
     targets.append('mac-x64')
+   self.assertEqual(len(receipt['assets']),len(targets),version)
+   self.assertEqual(len({asset['id'] for asset in receipt['assets']}),len(targets),version)
    for target in targets:
     self.assertGreater(upgrade.asset_record(receipt,version,target)['bytes'],1000000)
 

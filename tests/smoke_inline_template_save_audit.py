@@ -3,6 +3,7 @@ import ast,json,os
 from pathlib import Path
 from urllib.parse import urlsplit
 os.environ['MINDEX_SMOKE_OFFLINE']='1'
+from smoke_app import install_worship_patch_fixture
 from smoke_app import start_local_app_server,sync_playwright,launch_chromium,prepare_server_state_fixture
 source=ast.parse(Path(__file__).with_name('smoke_presenter_inline_editor.py').read_text())
 FIXTURE=next(n.value.value for n in source.body if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='FIXTURE' for t in n.targets))
@@ -54,6 +55,7 @@ try:
  with sync_playwright() as p:
   for engine in ['chromium','webkit']:
    b=launch_chromium(p) if engine=='chromium' else p.webkit.launch();page=b.new_page(viewport={'width':1440,'height':900})
+   install_worship_patch_fixture(page)
    page.route('**/*',lambda r:r.continue_() if r.request.method in ['GET','HEAD'] and urlsplit(r.request.url).netloc==urlsplit(url).netloc else r.abort())
    page.route('**/mindex-release.json*',lambda r:r.fulfill(json={'version':'audit-source'}))
    page.add_init_script("window.forbiddenActions=[];window.open=()=>{forbiddenActions.push('open');return null};window.print=()=>forbiddenActions.push('print');HTMLMediaElement.prototype.play=function(){forbiddenActions.push('play');return Promise.resolve()};HTMLMediaElement.prototype.pause=function(){forbiddenActions.push('pause')}")
@@ -74,7 +76,10 @@ try:
     target=page.evaluate("""()=>{const fields=[...refs.songList.querySelectorAll('[data-presenter-preparation-field]')].filter(field=>field.dataset.serviceId===inlineFixture.sid);const field=fields.find(e=>e.dataset.preparationRole==='assignee')||fields.find(e=>!/찬양|찬송|특송|송영|성경|본문|인용/.test(e.dataset.presenterPreparationFieldLabel));return field?{label:field.dataset.presenterPreparationFieldLabel,role:field.dataset.preparationRole,id:field.closest('.svc-outline-editor').dataset.inlineItemId,serviceId:field.dataset.serviceId}:null}""")
     if not target:
      empty=page.evaluate('({noGathering:serviceIsNoGathering(state.services[0]),itemCount:getServiceItems(inlineFixture.sid).length,fields:[...document.querySelectorAll("[data-presenter-preparation-field]")].map(e=>({label:e.dataset.presenterPreparationFieldLabel,serviceId:e.dataset.serviceId})),attempts:inlineFixture.attempts,quiet:forbiddenActions})')
-     assert config['type']=='special' or empty['noGathering'],(config,'unexpected missing editor',empty)
+     if config['type']=='external':
+      assert page.evaluate('getServiceItems(inlineFixture.sid).map(i=>i._worshipSlotKey)')==['ready.waiting','closing.visual'],empty
+     else:
+      assert config['type']=='special' or empty['noGathering'],(config,'unexpected missing editor',empty)
      assert not empty['fields'] and empty['attempts']==0 and not empty['quiet'],empty
      print(engine,config,'NO editable field (expected); no save claimed',empty,flush=True);continue
     panel=page.locator('[data-inline-item-id="'+target['id']+'"]');page.locator('[data-presenter-inline-toggle="'+target['id']+'"]').click()
