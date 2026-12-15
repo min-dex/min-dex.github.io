@@ -38,6 +38,23 @@ try:
                     page.evaluate("state.metadataPopupOpen=false;renderSongList();renderDetail();document.body.dataset.module='praise'")
                     panel=page.locator('[data-praise-version-media]')
                     if panel.evaluate('(e)=>e.open'):panel.locator('summary').click()
+                    report=panel.evaluate("""media=>{
+                      const head=media.closest('.version-compare-title'), main=head.querySelector('.version-title-main');
+                      const original=[...main.childNodes];
+                      main.innerHTML=renderVersionAttentionStatus(getSelectedSong(),getSelectedVersion(),state.forms.map(f=>({...f,review_status:'needs_review'})),{active:true});
+                      if(!main.querySelector('.version-review-btn')) throw Error('missing review action');
+                      const actions=head.querySelector('.version-title-actions');
+                      const box=e=>e.getBoundingClientRect();
+                      const result=[head.clientWidth,head.scrollWidth, ...[main,media,actions].map(e=>box(e).top+box(e).height/2)];
+                      media.open=true;
+                      result.push(box(media).top>=box(actions).bottom);
+                      media.open=false;
+                      main.replaceChildren(...original);
+                      return result;
+                    }""")
+                    assert report[1]<=report[0]+1 and report[-1],(engine,width,report)
+                    if width==1280:
+                        assert max(report[2:5])-min(report[2:5])<2,(engine,width,report)
                     for surface in ('lyrics','media','metadata'):
                         if surface=='metadata':page.locator('[data-open-metadata]').click()
                         if surface=='media':

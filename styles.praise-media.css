@@ -66,3 +66,15 @@ body[data-module="praise"] .praise-forms-panel .single-version .version-compare-
   .praise-forms-panel:has(> .single-song-version-controls) { grid-template-columns: minmax(0, 1fr); }
   .praise-forms-panel:has(> .single-song-version-controls) > .form-toolbar { justify-content: flex-start; }
 }
+
+/* A lone status shares the collapsed media row with version controls. */
+body[data-module="praise"] .praise-forms-panel .single-version .version-compare-head > .version-compare-title:has(> .version-title-main > .version-attention-status:only-child):has(> .praise-version-media) {
+  display: flex;
+  flex-wrap: wrap;
+  row-gap: 6px;
+  & > .version-title-main { flex: 0 0 auto; }
+  & > .version-title-actions { flex: 0 0 auto; margin-left: auto; align-self: center; }
+  & > .praise-version-media:not([open]) { order: 1; }
+  & > .version-title-actions { order: 2; }
+  & > .version-audio-summary, & > .praise-version-media[open] { order: 3; flex: 1 0 100%; }
+}
