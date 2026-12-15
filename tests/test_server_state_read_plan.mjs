@@ -80,4 +80,36 @@ try {
  assert.ok(bytes(changedDelta)<200);
  console.log(JSON.stringify({result:'PASS device delta',fullBytes:bytes(current),unchangedBytes:bytes(unchangedDelta),
   tombstoneBytes:bytes(changedDelta),revisionMapBytes:bytes(revisions)}));
+ await db.exec('reset role');
+ const handoff=await fs.readFile(new URL('../migrations/2026-12-15-handoff-targets.sql',import.meta.url),'utf8');
+ await db.exec(handoff);await db.exec(handoff);
+ assert.equal((await db.query(`select has_function_privilege('no_state_access',
+  'public.mindex_handoff_read_v1(text,text,jsonb,text[])','execute') as allowed`)).rows[0].allowed,false);
+ await db.query(`insert into mindex_state_private.entries(owner_hash,scope,key,value,revision,request_id,request_digest)
+ select mindex_state_private.owner($1,'device'),'device','mindex.handoff.draft.v1:author:'||lpad(i::text,64,'0'),
+ repeat('x',34000),1,gen_random_uuid(),'fixture' from generate_series(1,512) i`,[other]);
+ const target='1'.padStart(64,'0');
+ const load=async(ids,known={},t=other,scope='device')=>(await db.query(
+  'select public.mindex_handoff_read_v1($1,$2,$3,$4) as data',[t,scope,JSON.stringify(known),ids])).rows[0].data;
+ await db.exec('set role anon');
+ const full=(await db.query("select public.mindex_state_read_v1($1,'device') as data",[other])).rows[0].data;
+ assert.equal(full.length,512);
+ const idle=await load([]),one=await load([target]);
+ assert.deepEqual(idle,[]);assert.deepEqual(one,[full[0]]);
+ assert.deepEqual(await load([target],{[one[0].key]:'1'}),[]);
+ assert.deepEqual(await load([target],{},token),[]);
+ await assert.rejects(load([],{},other,'shared'),/INVALID_STATE_SCOPE/);
+ await assert.rejects(load(['bad']),/INVALID_HANDOFF_FILTER/);
+ await assert.rejects(load([],{[one[0].key]:'1'},token),/STALE_STATE_RESPONSE/);
+ const times=[[],[],[]];
+ for(let i=0;i<7;i++){
+  const start=performance.now();
+  await db.query("select public.mindex_state_read_v1($1,'device') as data",[other]);
+  const middle=performance.now();
+  await load([]);
+  const end=performance.now();
+  await load([target]);
+  times[0].push(middle-start);times[1].push(end-middle);times[2].push(performance.now()-end);
+ }
+ console.log('PASS lazy handoff bytes',bytes(full),bytes(idle),bytes(one),'median ms',times.map(t=>t.sort((a,b)=>a-b)[3]));
 } finally {await db.close()}

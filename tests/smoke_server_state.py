@@ -36,6 +36,8 @@ def main():
                         scope=(owner,args['p_scope'])
                         if request.url.endswith('mindex_state_read_v1'):
                             data=[value for key,value in db.items() if key[:2]==scope]
+                        elif request.url.endswith('mindex_handoff_read_v1'):
+                            route.fulfill(json={'error':{'code':'PGRST202'}});return
                         elif request.url.endswith('mindex_state_read_delta_v1'):
                             known=args['p_revisions']
                             data=[value for key,value in db.items() if key[:2]==scope and known.get(value['key'])!=value['revision']]

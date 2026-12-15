@@ -36,6 +36,16 @@ const initialRows=db.size;a.publish('scripture','one',{body:'A original'});await
 offline=true;a.publish('scripture','one',{body:'A offline'});await assert.rejects(a.flush());assert.ok(a.pending);assert.equal(a.list().find(r=>r.author==='a').draft.body,'A original');
 a.publish('scripture','one',{body:'A newer'});offline=false;lost=true;await assert.rejects(a.flush());await a.flush();await b.refresh();
 assert.equal(b.list().find(r=>r.author==='a').draft.body,'A newer');assert.equal(b.list().find(r=>r.author==='b').draft.body,'B simultaneous');assert.equal(a.pending,false);
+const focused=createDraftHandoff({...options,author:'new',rpc:async(name,args)=>{
+ if(name!=='mindex_handoff_read_v1')return rpc(name,args);
+ const result=await rpc('mindex_state_read_delta_v1',args);
+ return {data:result.data.filter(row=>args.p_targets.includes(row.key.slice(-64))||row.key in args.p_revisions)};
+}});
+await focused.select([]);assert.deepEqual(focused.list(),[]);
+await focused.select(['scripture:other']);assert.deepEqual(focused.list(),[]);
+await focused.select(['scripture:one']);assert.equal(focused.list().length,2);
+const legacy=createDraftHandoff({...options,author:'old',rpc:(name,args)=>name==='mindex_handoff_read_v1'?{error:{code:'PGRST202'}}:rpc(name,args)});
+await legacy.select([]);assert.equal(legacy.list().length,2);
 const otherProject=createDraftHandoff({...options,project:'other',author:'x'});await otherProject.refresh();assert.equal(otherProject.list().length,0);
 console.log('PASS paired capability isolation, independent author drafts, lost-response replay, offline edits, latest queue and no remote overwrite');
 

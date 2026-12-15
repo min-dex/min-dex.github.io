@@ -1,5 +1,6 @@
 // Executes the production migration in a disposable PostgreSQL 17 cluster.
 import assert from 'node:assert/strict';
+import {prepareWorshipRowsCommit} from '../mindex.worship-atomic-client.mjs';
 import fs from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { openWorshipTestDb } from './helpers/worship-test-db.mjs';
@@ -149,8 +150,18 @@ try {
   const section=randomUUID(), first=randomUUID(), second=randomUUID();
   await db.exec('set session authorization anon');
   const structure=save(revision,{newSections:[{id:section,patch:{title:'praise'}}],
-    newElements:[first,second].map((id,i)=>({id,sectionId:section,patch:{element_type:'praise',source_ref:{slotKey:`praise.song.${i+1}`}}}))});
+    newElements:[first,second].map((id,i)=>({id,sectionId:section,patch:{element_type:'praise',config:{keep:'x'.repeat(250000),drop:true,nested:{old:true}},source_ref:{slotKey:`praise.song.${i+1}`}}}))});
   await scalar('select public.save_worship_service_v1($1)',[structure]); revision++;
+  const baseline=await scalar('select public.get_worship_service_v1($1)',[serviceId]);
+  const element=baseline.elements.find(row=>row.id===first);
+  const config={keep:element.config.keep,nested:{new:true},flag:null};
+  const partial=prepareWorshipRowsCommit({baseline,rows:{sections:[],elements:[{...element,config}]},document:saveRequest.document});
+  assert.deepEqual(partial.elementPatches[0].patch.config,{nested:{new:true},flag:null});
+  await scalar('select public.save_worship_service_v1($1)',[save(revision,partial)]);revision++;
+  const result=await scalar('select public.get_worship_service_v1($1)',[serviceId]);
+  assert.deepEqual(result.elements.find(row=>row.id===first).config,config);
+  assert.deepEqual(result.elements.find(row=>row.id===second),baseline.elements.find(row=>row.id===second));
+  console.log('PASS partial JSONB values, explicit removal and sibling preservation');
   const duplicate=save(revision,{elementPatches:[{id:second,patch:{source_ref:{slotKey:'praise.song.1'}}}]});
   await assert.rejects(db.query('select public.save_worship_service_v1($1)',[duplicate]),/DUPLICATE_WORSHIP_SLOT/);
   assert.equal((await scalar('select public.get_worship_service_v1($1)',[serviceId])).revision,String(revision));

@@ -656,3 +656,7 @@ and read the latest draft when resuming. Full and element saves remain distinct.
 The Performance timeline keeps one local duration per stage under
 `mindex.save.{recovery,prepare,rpc,retry,cleanup}` without identifiers or content.
 A retry sample describes the last retry, which may belong to an earlier save.
+
+### Atomic patch size · 2026-12-15
+
+Compare metadata to the confirmed revision before cloning the outbound patch. Existing asset, config, content_state and source_ref JSONB objects send changed top-level keys only. Send complete replacement values for changed nested objects, arrays and explicit nulls. Keep removeKeys for omitted row keys and preserve the metadata source_ref merge contract. New rows and the canonical document remain complete. Request identity, revision checks, replay and rollback are unchanged.

@@ -15,6 +15,11 @@ function index(rows) {
   return result;
 }
 
+function changedEntries(next, previous) {
+  return Object.fromEntries(Object.entries(next).filter(([name, value]) =>
+    !Object.hasOwn(previous, name) || !sameJson(value, previous[name])));
+}
+
 function change(row, previous = {}) {
   const patch = {}, removeKeys = {};
   for (const [key, value] of Object.entries(row)) {
@@ -26,6 +31,9 @@ function change(row, previous = {}) {
       if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('INVALID_JSON_PATCH');
       const removed = Object.keys(previous[key] || {}).filter(name => !Object.hasOwn(value, name));
       if (removed.length) removeKeys[key] = removed;
+      // The RPC merges one JSONB level after explicit removals. Nested values
+      // must remain complete, including arrays and explicit nulls.
+      if (previous[key]) patch[key] = changedEntries(value, previous[key]);
     }
   }
   return {id: row.id, patch, ...(Object.keys(removeKeys).length ? {removeKeys} : {})};
@@ -50,17 +58,17 @@ export function prepareWorshipRowsCommit({baseline, rows, metadata = {}, documen
     if ((!sections.has(row.section_id) && !nextSections.has(row.section_id))
       || deleteSectionIds.includes(row.section_id)) throw new Error('ROW_OWNERSHIP');
   }
-  const metadataPatch = clone(metadata);
-  for (const key of ['service_type_id', 'service_date']) {
-    if (metadataPatch[key] === baseline.service[key]) delete metadataPatch[key];
-  }
-  if (metadataPatch.source_ref) {
-    for (const key of protectedSourceKeys) delete metadataPatch.source_ref[key];
+  const metadataPatch = changedEntries(metadata, baseline.service);
+  if (metadataPatch.source_ref && typeof metadataPatch.source_ref === 'object' && !Array.isArray(metadataPatch.source_ref)) {
+    const ref = changedEntries(metadataPatch.source_ref, baseline.service.source_ref || {});
+    for (const key of protectedSourceKeys) delete ref[key];
+    if (Object.keys(ref).length) metadataPatch.source_ref = ref;
+    else delete metadataPatch.source_ref;
   }
   const sectionWrites = rows.sections.map(row => change(row, sections.get(row.id)));
   const elementWrites = rows.elements.map(row => ({...change(row, elements.get(row.id)), sectionId:row.section_id}));
   return {
-    serviceId, expectedRevision:baseline.revision, metadataPatch, document:clone(document),
+    serviceId, expectedRevision:baseline.revision, metadataPatch:clone(metadataPatch), document:clone(document),
     ...((baseline.elements || []).some(row => row.praise_record_id) || rows.elements.some(row => row.praise_record_id) ? {singleSongProtocol:1} : {}),
     sectionPatches:sectionWrites.filter(row => sections.has(row.id) && Object.keys(row.patch).length),
     newSections:sectionWrites.filter(row => !sections.has(row.id)),

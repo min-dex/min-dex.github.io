@@ -9,6 +9,18 @@ const input = {serviceId:'service',rows:{sections:[],elements:[{...baseline.elem
   document:{sourceText:'Changed'}};
 const prepared=prepareWorshipRowsCommit({...input,baseline});
 assert.deepEqual(prepared.deleteElementIds,[]);
+assert.deepEqual(prepared.elementPatches[0].patch.config,{});
+{
+  const large='x'.repeat(250000), copy=structuredClone(baseline);
+  copy.service.source_ref={large};
+  copy.elements[0].config={large,opts:{left:1,right:2},unset:1};
+  const delta=prepareWorshipRowsCommit({...input,baseline:copy,metadata:{service_date:copy.service.service_date,
+    source_ref:{large,mindexServiceDocument:{large},tag:'new'}},
+    rows:{sections:[],elements:[{...copy.elements[0],config:{large,opts:{left:2,right:2},unset:null}}]}});
+  assert.deepEqual(delta.metadataPatch,{source_ref:{tag:'new'}});
+  assert.deepEqual(delta.elementPatches[0].patch,{config:{opts:{left:2,right:2},unset:null}});
+  assert.ok(JSON.stringify(delta).length<1000);
+}
 assert.equal(prepared.elementPatches.length,1);
 assert.deepEqual(prepared.elementPatches[0].removeKeys,{config:['clear']});
 assert.deepEqual(baseline.elements[0].config,{keep:true,clear:true});

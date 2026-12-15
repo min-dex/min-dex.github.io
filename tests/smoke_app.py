@@ -10984,6 +10984,8 @@ def prepare_server_state_fixture(page):
     def rpc(name, args):
         owner = 'shared' if args['p_scope'] == 'shared' else args['p_token']
         scope = (owner, args['p_scope'])
+        if name == 'mindex_handoff_read_v1':
+            return {'error': {'code': 'PGRST202'}}
         if name == 'mindex_state_read_v1':
             return {'data': [value for key, value in rows.items() if key[:2] == scope]}
         if name == 'mindex_state_read_delta_v1':

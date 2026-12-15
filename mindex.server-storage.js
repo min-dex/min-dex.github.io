@@ -122,7 +122,7 @@
   }
   return '['+parts.slice(start).join(',')+']';
  }
- // Cache only the last serialized array and its row boundaries. A different
+ // Cache the last serialized array, row boundaries and service IDs. A different
  // confirmed value (replay, another tab or conflict merge) always reparses.
  let lastHistory=null;
  // Only generated capture times are volatile. Never discard a changed source,
@@ -139,23 +139,31 @@
   }catch{return false}
  }
  function appendRecoveryHistory(current,snapshotJson){
-  if(!JSON.parse(snapshotJson)?.serviceId)throw Error('INVALID_RECOVERY_SNAPSHOT');
-  let parts;
+  const incoming=JSON.parse(snapshotJson);
+  if(!incoming?.serviceId)throw Error('INVALID_RECOVERY_SNAPSHOT');
+  let parts,ids;
   if(lastHistory && current===lastHistory.json){
-   parts=lastHistory.bounds.slice(-11).map(([from,to])=>current.slice(from,to));
+   ids=lastHistory.bounds.map(([, ,id])=>id);
+   parts=lastHistory.bounds.map(([from,to])=>current.slice(from,to));
   }else{
    const rows=JSON.parse(current||'[]');
    if(!Array.isArray(rows))throw Error('INVALID_RECOVERY_HISTORY');
-   parts=rows.filter(row=>row&&row.serviceId).slice(-11).map(row=>JSON.stringify(row));
+   const recent=rows.filter(row=>row&&row.serviceId).slice(-12);
+   ids=recent.map(row=>row.serviceId);
+   parts=recent.map(row=>JSON.stringify(row));
   }
-  if(sameSaveSnapshot(parts.at(-1),snapshotJson))return current;
+  // Interleaved services must not hide the last save of this service.
+  // Stop at its first match so an intentional A → B → A remains recoverable.
+  const prior=ids.lastIndexOf(incoming.serviceId);
+  if(prior!==-1&&sameSaveSnapshot(parts[prior],snapshotJson))return current;
+  ids.push(incoming.serviceId);
   parts.push(snapshotJson);
   const json=recentRecoveryJson(parts,text=>text);
   let end=json.length-1;
   const bounds=[];
   for(let i=parts.length-1;i>=0 && end>1;i--){
    const start=end-parts[i].length;
-   bounds.unshift([start,end]);end=start-1;
+   bounds.unshift([start,end,ids[i]]);end=start-1;
   }
   lastHistory=json.length<=4*1024*1024?{json,bounds}:null;
   return json;

@@ -22,14 +22,15 @@
   if(saved!==token&&/^[a-f0-9]{64}$/.test(saved||'')){try{await connect(saved)}catch{lastStatus='초안 연결 변경을 완료하지 못했습니다. 다시 시도해 주세요.';status()}}
  }
  async function refresh(){if(!core||document.hidden)return;try{await core.refresh()}catch{}}
- async function connect(nextToken){
+ const selected=()=>{const ref=current();return ref?[ref.kind+':'+ref.id]:[]};
+ async function connect(nextToken,identities=selected()){
   if(connecting||core?.pending)throw Error('전달 중인 초안을 먼저 확인해 주세요.');
   connecting=true;
   try{
    const {createDraftHandoff}=await import(`./mindex.draft-handoff.mjs?v=${encodeURIComponent(window.MINDEX_RELEASE||'draft-handoff')}`);
    const activeClient=client,activeProject=project;
    const next=createDraftHandoff({rpc:(name,args)=>activeClient.rpc(name,args),token:nextToken,project:activeProject,author,changed:status,announce:()=>{try{void channel?.send({type:'broadcast',event:'changed',payload:{}}).catch(()=>{})}catch{}}});
-   await next.refresh();
+   await next.select(identities);
    if(client!==activeClient||project!==activeProject)throw Error('프로젝트가 바뀌었습니다. 다시 연결해 주세요.');
    // Only connection identity remains in browser storage, never draft content.
    localStorage.setItem(tokenKey(project),nextToken);
@@ -54,8 +55,8 @@
    author=crypto.randomUUID();
    let saved=localStorage.getItem(tokenKey(project));
    if(!/^[a-f0-9]{64}$/.test(saved||''))saved=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');
-   await connect(saved);
-   // Existing editor drafts are copied, never moved or deleted.
+
+   // Include only identities needed for seed comparison in the first read.
    const existing=[];
    for(const key of window.MINDEX_SERVER_STORAGE.keys?.('local')||[]){
     if(!/^mindex\.editor\.draft\.v[12]:/.test(key))continue;
@@ -63,6 +64,7 @@
    }
    const latest=new Map();
    for(const draft of existing.sort((a,b)=>String(a.savedAt||'').localeCompare(String(b.savedAt||''))))latest.set(draft.module+':'+draft.id,draft);
+   await connect(saved,latest.keys());
    const missing=core.missingDrafts(latest);
    for(const [identity,draft] of latest){
     if(pending.has(identity))continue; // Never replace input published during connection setup.
@@ -76,6 +78,9 @@
  function element(tag,text){const node=document.createElement(tag);node.textContent=text;return node;}
  async function open(){
   await initialize();if(dialog?.open)return;
+  const target=selected(),connection=core;
+  try{await connection?.select(target)}catch{status()}
+  if(dialog?.open||connection!==core||target[0]!==selected()[0])return;
   dialog=document.createElement('dialog');dialog.className='draft-handoff-dialog';dialog.setAttribute('aria-label','초안 이어쓰기');
   dialog.append(element('h2','초안 이어쓰기'));
   const message=element('p','');message.dataset.handoffStatus='';message.setAttribute('role','status');dialog.append(message);

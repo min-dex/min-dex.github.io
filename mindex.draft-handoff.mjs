@@ -2,10 +2,27 @@ import {createServerState} from './mindex.server-state.mjs';
 const kinds=new Set(['praise','scripture','service','references','bulletin','bulletin-template']);
 export function validHandoff(value,project){return value?.schema===1&&value.project===project&&kinds.has(value.kind)&&typeof value.id==='string'&&value.id.length>0&&typeof value.author==='string'&&typeof value.updatedAt==='number'&&value.draft&&typeof value.draft==='object';}
 export function createDraftHandoff({rpc,token,project,author,changed=()=>{},announce=()=>{}}){
- const store=createServerState({rpc,token,scope:'device'}),queue=new Map(),sent=new Map();
+ let targets=null,legacy=false;
+ async function scopedRpc(name,args){
+  if(!legacy&&targets!==null&&(name==='mindex_state_read_v1'||name==='mindex_state_read_delta_v1')){
+   const result=await rpc('mindex_handoff_read_v1',{...args,p_revisions:args.p_revisions||{},p_targets:targets});
+   if(result.error?.code!=='PGRST202')return result;
+   legacy=true;
+  }
+  return rpc(name,args);
+ }
+ const store=createServerState({rpc:scopedRpc,token,scope:'device'}),queue=new Map(),sent=new Map();
  let ready=false,busy=null,error=null,read=null;
  const prefix='mindex.handoff.draft.v1:';
- async function keyFor(kind,id){const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(kind+':'+id));return prefix+author+':'+Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');}
+ async function digest(identity){const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(identity));return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');}
+ async function keyFor(kind,id){return prefix+author+':'+await digest(kind+':'+id)}
+ async function select(identities){
+  const next=await Promise.all([...identities].map(digest));
+  targets=next;
+  if(read)await read;
+  if(busy)await busy;
+  return refresh();
+ }
  async function refresh(){
   if(busy||store.pending)return false;
   if(read)return read;
@@ -55,5 +72,5 @@ export function createDraftHandoff({rpc,token,project,author,changed=()=>{},anno
   }
   return missing;
  }
- return {refresh,publish,flush,list,missingDrafts,get pending(){return queue.size>0||store.pending||!!busy},get error(){return error},get ready(){return ready}};
+ return {refresh,select,publish,flush,list,missingDrafts,get pending(){return queue.size>0||store.pending||!!busy},get error(){return error},get ready(){return ready}};
 }
