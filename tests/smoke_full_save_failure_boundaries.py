@@ -2,6 +2,7 @@
 import os
 os.environ["MINDEX_SMOKE_OFFLINE"] = "1"
 from urllib.parse import urlsplit
+from smoke_app import install_worship_patch_fixture
 from smoke_app import launch_chromium, start_local_app_server, sync_playwright, prepare_server_state_fixture
 
 
@@ -15,6 +16,7 @@ def main():
                     page = browser.new_page()
                     page.route('**/*', lambda route: route.continue_()
                                if urlsplit(route.request.url).netloc == urlsplit(url).netloc else route.abort())
+                    install_worship_patch_fixture(page)
                     page.goto(url + '?output=presenter&mindexSmokeRaw=1', wait_until='domcontentloaded')
                     page.wait_for_function("typeof saveWorshipServiceInstance==='function'")
                     prepare_server_state_fixture(page)
@@ -53,8 +55,8 @@ def main():
                           if(receipts.has(req.requestId))return {data:{...clone(receipts.get(req.requestId)),replayed:true}};
                           if(inject&&timing==='rollback')return {error:{code:'P0001',message:'INJECTED_ROLLBACK'}};
                           check(req.expectedRevision===db.revision,'stale revision');
-                          for(const patch of req.elementPatches)Object.assign(db.elements.find(row=>row.id===patch.id),patch.patch);
-                          Object.assign(db.service,req.metadataPatch);
+                          for(const patch of req.elementPatches)applyWorshipFixturePatch(db.elements.find(row=>row.id===patch.id),patch.patch);
+                          applyWorshipFixturePatch(db.service,req.metadataPatch);
                           db.service.source_ref.mindexServiceDocument=clone(req.document);db.revision='2';commits++;
                           const receipt={aggregate:clone(db),committedRevision:'2',replayed:false};
                           receipts.set(req.requestId,receipt);

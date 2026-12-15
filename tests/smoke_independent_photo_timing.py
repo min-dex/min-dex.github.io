@@ -3,6 +3,7 @@ import os,io,wave,json,re,threading,struct,zlib
 from functools import partial
 from urllib.parse import urlsplit
 os.environ['MINDEX_SMOKE_OFFLINE']='1'
+from smoke_app import install_worship_patch_fixture
 from smoke_app import APP_DIR,MindexSmokeHandler,MindexSmokeServer,sync_playwright,launch_chromium
 from smoke_app import prepare_server_state_fixture
 buf=io.BytesIO()
@@ -36,6 +37,7 @@ try:
    b=launch_chromium(p) if engine=='chromium' else p.webkit.launch()
    def page_for(context):
     page=context.new_page()
+    install_worship_patch_fixture(page)
     page.route(re.compile(r'^https?://(?!'+re.escape(urlsplit(url).netloc)+r'/)'),lambda r:r.abort());page.goto(url+'?mindexSmokeRaw=1')
     page.wait_for_function("typeof buildWorshipPersistenceRows==='function' && !!globalThis.MindexSongTiming && !document.body.classList.contains('ui-booting')")
     prepare_server_state_fixture(page)
@@ -65,7 +67,7 @@ try:
      if(name==='get_worship_service_v1')return {data:structuredClone(db)};
      if(name!=='save_worship_service_v1')throw Error(name);
      if(window.failSave)return {error:{code:'P0001',message:'injected failure'}};
-     for(const [key,patches] of [['sections',req.sectionPatches],['elements',req.elementPatches]]) for(const change of patches){const row=db[key].find(x=>x.id===change.id);Object.assign(row,change.patch);for(const [field,keys] of Object.entries(change.removeKeys||{}))for(const key of keys)delete row[field][key];}
+     for(const [key,patches] of [['sections',req.sectionPatches],['elements',req.elementPatches]]) for(const change of patches){const row=db[key].find(x=>x.id===change.id);applyWorshipFixturePatch(row,change.patch);for(const [field,keys] of Object.entries(change.removeKeys||{}))for(const key of keys)delete row[field][key];}
      db.service.source_ref={mindexServiceDocument:req.document};db.revision=String(+db.revision+1);
      return {data:{aggregate:structuredClone(db),committedRevision:db.revision,replayed:false}};
     }};

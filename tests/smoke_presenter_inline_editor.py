@@ -4,6 +4,7 @@ import tempfile
 from pathlib import Path
 os.environ['MINDEX_SMOKE_OFFLINE'] = '1'
 from urllib.parse import urlsplit
+from smoke_app import install_worship_patch_fixture
 from smoke_app import (start_local_app_server, sync_playwright, launch_chromium,
                        prepare_server_state_fixture)
 
@@ -47,7 +48,7 @@ FIXTURE = r"""async()=>{
                         if(inlineFixture.conflict)return {error:{code:'P0001',message:'REVISION_CONFLICT'}};
                         check(req.expectedRevision===db.revision,'stale token');writes.push(structuredClone(req));
                         for(const [key,patches] of [['sections',req.sectionPatches],['elements',req.elementPatches]]) {
-                          for(const change of patches){const row=db[key].find(x=>x.id===change.id);Object.assign(row,change.patch);
+                          for(const change of patches){const row=db[key].find(x=>x.id===change.id);applyWorshipFixturePatch(row,change.patch);
                             for(const [field,keys] of Object.entries(change.removeKeys||{}))for(const key of keys)delete row[field][key];}
                         }
                         db.sections.push(...req.newSections.map(x=>({id:x.id,service_id:sid,...x.patch})));
@@ -55,7 +56,7 @@ FIXTURE = r"""async()=>{
                         for(const move of req.elementMoves)db.elements.find(x=>x.id===move.id).section_id=move.sectionId;
                         db.elements=db.elements.filter(x=>!req.deleteElementIds.includes(x.id));
                         db.sections=db.sections.filter(x=>!req.deleteSectionIds.includes(x.id));
-                        Object.assign(db.service,req.metadataPatch);
+                        applyWorshipFixturePatch(db.service,req.metadataPatch);
                         db.service.source_ref={...db.service.source_ref,mindexServiceDocument:req.document};
                         db.revision=String(Number(db.revision)+1);
 
@@ -101,6 +102,7 @@ def exercise(page, url, engine):
       window.print=()=>forbiddenActions.push('print');
       HTMLMediaElement.prototype.play=function(){forbiddenActions.push('play');return Promise.resolve()};
       HTMLMediaElement.prototype.pause=function(){forbiddenActions.push('pause')};""")
+    install_worship_patch_fixture(page)
     page.goto(url + '?mindexSmokeRaw=1')
     page.wait_for_function("typeof renderPresenterInlineEditor==='function' && !document.body.classList.contains('ui-booting')")
     prepare_server_state_fixture(page)

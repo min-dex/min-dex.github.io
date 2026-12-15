@@ -11017,3 +11017,14 @@ def prepare_server_state_fixture(page):
     page.evaluate("""async()=>{
       await MINDEX_SERVER_STORAGE.initialize({rpc:(name,args)=>window.__mindexStateFixtureRpc(name,args)},'offline-server-state-fixture');
     }""")
+
+
+def install_worship_patch_fixture(page):
+    """Match mindex_atomic.patch_row JSONB concatenation. Callers apply removeKeys separately."""
+    page.add_init_script("""window.applyWorshipFixturePatch=(row,patch)=>{
+      for(const [field,value] of Object.entries(patch||{})){
+        row[field]=['config','source_ref','asset','content_state'].includes(field)
+          ? {...row[field],...value} : value;
+      }
+      return row;
+    }""")

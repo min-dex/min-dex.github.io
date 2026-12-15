@@ -1,5 +1,6 @@
 """Medley order survives real partial-save acknowledgements and repeated mode switches."""
 from urllib.parse import urlsplit
+from smoke_app import install_worship_patch_fixture, prepare_server_state_fixture
 from smoke_app import launch_chromium, start_local_app_server, sync_playwright
 server,url=start_local_app_server()
 try:
@@ -9,8 +10,10 @@ try:
    try:
     page=browser.new_page()
     page.route('**/*',lambda r:r.continue_() if urlsplit(r.request.url).netloc==urlsplit(url).netloc else r.abort())
+    install_worship_patch_fixture(page)
     page.goto(url+'?output=presenter&mindexSmokeRaw=1')
     page.wait_for_function("typeof saveWorshipServiceInstance==='function'")
+    prepare_server_state_fixture(page)
     print(engine,page.evaluate("""async()=>{
                       const check=(ok,msg)=>{if(!ok)throw Error(msg)};
                       const sid=crypto.randomUUID();
@@ -46,7 +49,7 @@ try:
                         if(failure)return {error:{code:'P0001',message:'INJECTED_FAILURE'}};
                         check(req.expectedRevision===db.revision,'stale token');writes.push(structuredClone(req));
                         for(const [key,patches] of [['sections',req.sectionPatches],['elements',req.elementPatches]]) {
-                          for(const change of patches){const row=db[key].find(x=>x.id===change.id);Object.assign(row,change.patch);
+                          for(const change of patches){const row=db[key].find(x=>x.id===change.id);applyWorshipFixturePatch(row,change.patch);
                             for(const [field,keys] of Object.entries(change.removeKeys||{}))for(const key of keys)delete row[field][key];}
                         }
                         db.sections.push(...req.newSections.map(x=>({id:x.id,service_id:sid,...x.patch})));
@@ -54,7 +57,7 @@ try:
                         for(const move of req.elementMoves)db.elements.find(x=>x.id===move.id).section_id=move.sectionId;
                         db.elements=db.elements.filter(x=>!req.deleteElementIds.includes(x.id));
                         db.sections=db.sections.filter(x=>!req.deleteSectionIds.includes(x.id));
-                        Object.assign(db.service,req.metadataPatch);
+                        applyWorshipFixturePatch(db.service,req.metadataPatch);
                         db.service.source_ref={...db.service.source_ref,mindexServiceDocument:req.document};
                         db.revision=String(Number(db.revision)+1);
                         if(duringSave){const callback=duringSave;duringSave=null;callback();}

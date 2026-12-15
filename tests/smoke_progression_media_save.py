@@ -2,6 +2,7 @@
 import os
 os.environ['MINDEX_SMOKE_OFFLINE']='1'
 from urllib.parse import urlsplit
+from smoke_app import install_worship_patch_fixture, prepare_server_state_fixture
 from smoke_app import launch_chromium,start_local_app_server,sync_playwright
 from smoke_progression_media import SCRIPT
 ATOMIC=r'''async()=>{
@@ -28,14 +29,14 @@ ATOMIC=r'''async()=>{
   if(fail)return {error:{message:'Network timeout',code:'NETWORK_ERROR'}};
   check(req.expectedRevision===db.revision,'stale revision');writes++;
   for(const [key,patches] of [['sections',req.sectionPatches],['elements',req.elementPatches]])for(const change of patches){
-   const row=db[key].find(r=>r.id===change.id);Object.assign(row,change.patch);
+   const row=db[key].find(r=>r.id===change.id);applyWorshipFixturePatch(row,change.patch);
    for(const [field,keys] of Object.entries(change.removeKeys||{}))for(const k of keys)delete row[field][k];
   }
   db.sections.push(...req.newSections.map(x=>({id:x.id,service_id:sid,...x.patch})));
   db.elements.push(...req.newElements.map(x=>({id:x.id,section_id:x.sectionId,...x.patch})));
   for(const move of req.elementMoves)db.elements.find(x=>x.id===move.id).section_id=move.sectionId;
   db.elements=db.elements.filter(x=>!req.deleteElementIds.includes(x.id));db.sections=db.sections.filter(x=>!req.deleteSectionIds.includes(x.id));
-  Object.assign(db.service,req.metadataPatch);db.service.source_ref={...db.service.source_ref,mindexServiceDocument:req.document};
+  applyWorshipFixturePatch(db.service,req.metadataPatch);db.service.source_ref={...db.service.source_ref,mindexServiceDocument:req.document};
   db.revision=String(Number(db.revision)+1);
   return {data:{aggregate:structuredClone(db),committedRevision:db.revision,replayed:false}};
  }};
@@ -82,7 +83,9 @@ def main():
    for engine in ('chromium','webkit'):
     browser=launch_chromium(p) if engine=='chromium' else p.webkit.launch();page=browser.new_page()
     page.route('**/*',lambda r:r.continue_() if urlsplit(r.request.url).hostname in ('127.0.0.1','localhost') and r.request.method=='GET' else r.abort())
+    install_worship_patch_fixture(page)
     page.goto(url);page.wait_for_function("typeof insertPresenterProgressionMedia==='function'&&typeof refs!=='undefined'&&!!refs.saveAllBtn")
+    prepare_server_state_fixture(page)
     page.evaluate(SCRIPT);print(engine,page.evaluate(ATOMIC),flush=True);browser.close()
  finally:server.shutdown()
 if __name__=='__main__':main()
