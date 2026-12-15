@@ -261,6 +261,15 @@ const {webcrypto}=require('node:crypto');
  assert.equal([...timers.values()][0].delay,900);
  for(const [id,fn] of [...timers]){timers.delete(id);fn()}
  await bridge.flush();assert.equal(bridge.getItem('local','offline'),'latest');
+ bridge.queue('local','pref','queued');
+ assert.equal([...timers.values()][0].delay,900);
+ bridge.queue('local','mindex.presenter.state.navigation','first');
+ const frameTimer=[...timers.keys()][0];
+ bridge.queue('local','mindex.presenter.state.navigation','last');
+ assert.deepEqual([...timers.keys()],[frameTimer]);
+ assert.equal(timers.get(frameTimer).delay,150);
+ await bridge.flush();
+ assert.equal(bridge.getItem('local','mindex.presenter.recovery.navigation'),'last');
  // Permission failures and confirmed content conflicts never enter automatic retry.
  timers.clear();faults.set('mindex.private.denied',{code:'42501',message:'permission denied'});
  await assert.rejects(bridge.setItem('local','mindex.private.denied','retained'));
