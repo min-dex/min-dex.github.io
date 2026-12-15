@@ -184,6 +184,7 @@ SMOKES = (
     "smoke_worship_native_version_picker.py",
     "smoke_native_praise_mode_reference.py",
     "smoke_presenter_return.py",
+    "smoke_presenter_output_latency.py",
     "smoke_controller_slide_blocks.py",
     "smoke_section_label_display.py",
     "smoke_future_outline_consistency.py",

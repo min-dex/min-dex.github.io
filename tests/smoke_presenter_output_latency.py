@@ -75,6 +75,8 @@ def run(browser, url):
         renderPresenterOutput({...payload,index:1});
         for(let i=0;i<12;i++)await Promise.resolve();
         assert(root.querySelector('.is-active').textContent.includes('Latest'),'stale image overwrote text');
+        const samples=performance.getEntriesByName('mindex.output.commit');
+        assert(samples.length===1 && samples[0].duration>=0,'expected a bounded output commit measurement');
         assert(!root.querySelector('.is-entering,.is-exiting'),'transition was reintroduced');
       } finally {nextAnimationFrame=originalFrame;}
       await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
@@ -90,6 +92,9 @@ def run(browser, url):
       await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
       assert(nativeFrames===2,'native decoded video did not release initial window');pending.remove();
       const videoSource=new URL('tests/fixtures/video-end-cfr.webm',location.href).href;
+      const clip={layout:'media',elementType:'video',type:'video',videoSrc:new URL('repeat.webm',location.href).href};
+      warmPresenterOutputNextVideo({index:0,slides:[clip,{...clip},{...clip,videoSrc:videoSource}]});
+      assert(presenterOutputVideoWarmupCache.has(videoSource),'repeated current video masked next distinct source');
       const warmed=warmPresenterOutputVideoMetadata(videoSource,{firstFrame:true});
       if(warmed.readyState<HTMLMediaElement.HAVE_CURRENT_DATA){
         await new Promise((resolve,reject)=>{

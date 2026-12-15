@@ -2678,6 +2678,7 @@ function renderPresenterOutput(payload, options = {}) {
   const root = document.getElementById("presenterOutputRoot");
   if (!root) return;
   if (globalThis.MindexPresenterRefresh?.output(root, payload)) return;
+  const frameStarted = options.frameStarted ?? performance.now();
   applyPresenterOutputViewportScale(root);
   clearPresenterOutputAutoAdvanceTimer();
   const slides = Array.isArray(payload?.slides) ? payload.slides : [];
@@ -2716,7 +2717,7 @@ function renderPresenterOutput(payload, options = {}) {
         && root.dataset.presenterPendingImageSource === pendingSource
         && imagesReady()
       ) {
-        renderPresenterOutput(payload, options);
+        renderPresenterOutput(payload, { ...options, frameStarted });
       }
     };
     // CSS backgrounds need the same decode gate as slide images. Keep the old
@@ -2734,7 +2735,7 @@ function renderPresenterOutput(payload, options = {}) {
   presenterOutputRenderState.pendingImageSource = "";
   delete root.dataset.presenterPendingImageSource;
   root.removeAttribute("aria-busy");
-  commitPresenterOutputFrame(root, payload, slide, frameState, token, options);
+  commitPresenterOutputFrame(root, payload, slide, frameState, token, { ...options, frameStarted });
 }
 
 function presenterSlideUsesServiceBackground(slide) {
@@ -2886,6 +2887,7 @@ function commitPresenterOutputFrame(root, payload, slide, frameState, token, opt
       reportCitation();
       fitPresenterSongTitleText(nextLayer);
       fitPresenterSermonTitleText(nextLayer);
+      globalThis.MindexPresenterRefresh?.measureCommit?.(options.frameStarted);
       bindPresenterOutputAutoAdvance(root, payload, slide, options, token);
       const video = nextLayer.querySelector("video.presenter-video");
       if (options.onMediaFrame && presenterSlideHasMediaFrame(slide)) {
@@ -3844,11 +3846,12 @@ function warmPresenterOutputNextVideo(payload = {}) {
   if (!slides.length) return;
   const activeIndex = clampPresenterIndex(payload?.index, slides.length);
   const end = Math.min(slides.length, activeIndex + PRESENTER_OUTPUT_VIDEO_WARMUP_LOOKAHEAD + 1);
-  const source = slides.slice(activeIndex + 1, end)
-    .map(presenterOutputVideoSource)
-    .find(Boolean);
-  if (source && source !== presenterOutputVideoSource(slides[activeIndex])) {
+  const current = presenterOutputVideoSource(slides[activeIndex]);
+  for (let i = activeIndex + 1; i < end; i++) {
+    const source = presenterOutputVideoSource(slides[i]);
+    if (!source || source === current) continue;
     warmPresenterOutputVideoMetadata(source, { firstFrame: true });
+    break;
   }
 }
 

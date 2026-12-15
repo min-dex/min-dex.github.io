@@ -142,5 +142,13 @@
     return updated;
   }
 
-  globalThis.MindexPresenterRefresh = { action, payload, output, controls, refresh, preserveLiveElement, frozen: id => Boolean(current(id)) };
+  function measureCommit(start) {
+    if (!Number.isFinite(start)) return;
+    try {
+      performance.clearMeasures("mindex.output.commit");
+      performance.measure("mindex.output.commit", { start });
+    } catch { /* Diagnostics must not affect playback. */ }
+  }
+
+  globalThis.MindexPresenterRefresh = { measureCommit, action, payload, output, controls, refresh, preserveLiveElement, frozen: id => Boolean(current(id)) };
 })();

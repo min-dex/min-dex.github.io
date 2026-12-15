@@ -6290,3 +6290,7 @@ Release per-client manifest watchers after success or failure. Trim settled mani
 Use the service, subgroup and item index to identify each board help popover.
 An unchanged render must keep section signatures stable and each help button
 must point at its own panel. Outside the board, keep per-instance IDs.
+
+### 1.3.2 송출 준비와 측정
+
+기존 탐색 범위에서 재생 중인 영상과 같은 소스는 건너뛰고 다음 서로 다른 영상 하나의 첫 프레임을 준비한다. 일반 송출 레이어 변경은 렌더 시작부터 레이어 활성화까지 최신 한 건만 mindex.output.commit으로 로컬 측정한다. 물리 화면 표시 시간과 별개이며 외부 전송은 없다.
