@@ -46,7 +46,7 @@ export function createOutputRegistry(context,{interval=2000,onUpdate=()=>{}}={})
    }});
   if(paused||closed||record!==r||r[kind].get(slot.id)!==slot)slot.session.close();
  }
- async function tick(){
+ async function tick(scheduled=false){
   if(busy||closed||paused||Date.now()<retryAt)return;busy=true;
   try{
    const c=context();
@@ -60,10 +60,18 @@ export function createOutputRegistry(context,{interval=2000,onUpdate=()=>{}}={})
     record=next;update();if(paused)return;
    }
    const r=record;
+   // Only skip alternate timer polls after a healthy, unchanged idle report.
+   const idle=c.standby===true&&!r.recovering&&!r.admin.size&&!r.guest.size;
+   const signature=idle?JSON.stringify(c.info):null;
+   if(scheduled&&interval===2000&&idle&&r.idleReport===signature&&performance.now()-r.seen<3000){
+    r.idleReport=null;return;
+   }
+   r.idleReport=null;
    const value=await adminRpc(c.client,'mindex_remote_output',{p_action:'tick',p_id:r.id,p_token:r.token,p_info:{...c.info,multiAdmin:true,adminReady:[...r.admin.values()].filter(s=>s.session?.listening).map(s=>s.id),guestReady:[...r.guest.values()].find(s=>s.session?.listening)?.id||null},p_ready:[...r.admin.values()].find(s=>s.session?.listening)?.id||null});
    if(closed||paused||record!==r)return;
    r.seen=performance.now();r.code=value.code||r.code;
    await syncSlots(r,c,'admin',value.links||(value.link?[value.link]:[]));await syncSlots(r,c,'guest',value.guest?[value.guest]:[]);
+   if(idle&&!value.link&&!value.links?.length&&!value.guest)r.idleReport=signature;
    if(r.recovering){r.recovering=false;for(const kind of ['admin','guest'])for(const slot of r[kind].values())slot.session?.refresh();}
    update();
   }catch(e){
@@ -73,10 +81,11 @@ export function createOutputRegistry(context,{interval=2000,onUpdate=()=>{}}={})
    update();retryAt=Date.now()+3000;
   }finally{busy=false;}
  }
- let timer=setInterval(tick,interval);void tick();
+ const poll=()=>tick(true);
+ let timer=setInterval(poll,interval);void tick();
  return {notify(){if(!paused&&!closed&&record)for(const kind of ['admin','guest'])for(const slot of record[kind].values())slot.session?.notify();},close(){closed=true;clearInterval(timer);const old=record;record=null;remove(old);update();},tick,
   suspend(){paused=true;clearInterval(timer);if(record){record.recovering=true;for(const kind of ['admin','guest'])for(const slot of record[kind].values())slot.session?.suspend();}update();},
-  resume(){if(closed||!paused)return;paused=false;timer=setInterval(tick,interval);return tick();},
+  resume(){if(closed||!paused)return;paused=false;timer=setInterval(poll,interval);return tick();},
   async disconnectGuest(){const r=record,s=r?.guest.values().next().value;if(!s)return;await s.session?.end();},
  };
 }

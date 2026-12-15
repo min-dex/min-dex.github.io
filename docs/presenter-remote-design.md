@@ -724,3 +724,7 @@ file/blob/data URL은 계속 제거하며, 유효하지 않은 URL 선언만 제
 연결된 Remote는 화면 Wake Lock을 기본 요청하고 화면 복귀 때 재요청한다.
 거절·미지원·OS 해제는 제어 기능을 막지 않으며 화면 유지 안내/재시도 UI는
 표시하지 않는다. 자동 무한 재시도는 하지 않고 기존 visibility 수명주기를 쓴다.
+
+### Idle registry traffic
+
+The host can skip one alternate two-second poll after a successful unchanged standby report with no output, pending output, open pairing panel or links. The report must be younger than three seconds. Idle discovery can therefore take up to two additional seconds. Panel opening requests an immediate tick. Live output, connected controllers, recovery, manual ticks and resume keep the existing cadence and freshness checks.

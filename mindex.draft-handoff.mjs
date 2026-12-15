@@ -9,12 +9,12 @@ export function createDraftHandoff({rpc,token,project,author,changed=()=>{},anno
  async function refresh(){
   if(busy||store.pending)return false;
   if(read)return read;
-  read=store.load().then(()=>{ready=true;error=null;changed();return true}).catch(e=>{error=e;changed();throw e}).finally(()=>{read=null});return read;
+  read=store.load({incremental:ready}).then(updated=>{const notify=!ready||updated||error;ready=true;error=null;if(notify)changed();return true}).catch(e=>{error=e;changed();throw e}).finally(()=>{read=null});return read;
  }
  function publish(kind,id,draft,label=''){
   const serialized=JSON.stringify(draft),identity=kind+':'+id;
   if(!kinds.has(kind)||!id)throw Error('INVALID_HANDOFF');
-  if(sent.get(identity)===serialized||queue.get(identity)?.serialized===serialized)return;
+  if((queue.get(identity)?.serialized??sent.get(identity))===serialized)return;
   queue.set(identity,{kind,id,draft:structuredClone(draft),label:String(label).slice(0,160),serialized,updatedAt:Date.now()});changed();
  }
  async function flush(){
@@ -23,8 +23,14 @@ export function createDraftHandoff({rpc,token,project,author,changed=()=>{},anno
    if(read)await read;
    if(!ready){await store.load();ready=true;}
    for(const key of store.pendingKeys())await store.retry(key);
-   for(const [identity,item] of [...queue]){
-    const key=await keyFor(item.kind,item.id);
+   for(const identity of [...queue.keys()]){
+    const {kind,id}=queue.get(identity);
+    const key=await keyFor(kind,id),item=queue.get(identity);
+    if(sent.get(identity)===item.serialized){
+     queue.delete(identity);continue;
+    }
+    // Until confirmation, a lost response could mean the server has the new value.
+    sent.delete(identity);
     await store.setItem(key,JSON.stringify({schema:1,project,author,...item,serialized:undefined}));
     sent.set(identity,item.serialized);if(queue.get(identity)===item)queue.delete(identity);
     announce();
@@ -35,5 +41,19 @@ export function createDraftHandoff({rpc,token,project,author,changed=()=>{},anno
  function list(kind,id){if(!ready)return [];return store.keys().filter(k=>k.startsWith(prefix)).flatMap(key=>{
   try{const value=JSON.parse(store.getItem(key));return validHandoff(value,project)&&(!kind||value.kind===kind)&&(!id||value.id===id)?[{...value,key}]:[]}catch{return []}
  }).sort((a,b)=>b.updatedAt-a.updatedAt);}
- return {refresh,publish,flush,list,get pending(){return queue.size>0||store.pending||!!busy},get error(){return error},get ready(){return ready}};
+ // Compare only at startup. Explicit edits always belong to this author.
+ function missingDrafts(latest){
+  const missing=new Map(latest);
+  for(const key of store.keys()){
+   if(!missing.size)break;
+   if(!key.startsWith(prefix))continue;
+   let row;
+   try{row=JSON.parse(store.getItem(key))}catch{continue}
+   if(!validHandoff(row,project))continue;
+   const identity=row.kind+':'+row.id;
+   if(missing.has(identity)&&JSON.stringify(row.draft)===JSON.stringify(missing.get(identity)))missing.delete(identity);
+  }
+  return missing;
+ }
+ return {refresh,publish,flush,list,missingDrafts,get pending(){return queue.size>0||store.pending||!!busy},get error(){return error},get ready(){return ready}};
 }

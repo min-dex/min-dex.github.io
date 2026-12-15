@@ -14,7 +14,7 @@ try:
      a=json.loads(req.post_data)
      if 'p_scope' not in a:route.fulfill(json={'data':None});return
      owner='shared' if a['p_scope']=='shared' else a['p_token'];scope=(owner,a['p_scope'])
-     if req.url.endswith('mindex_state_read_v1'):data=[v for k,v in db.items() if k[:2]==scope]
+     if req.url.endswith(('mindex_state_read_v1','mindex_state_read_delta_v1')):data=[v for k,v in db.items() if k[:2]==scope and a.get('p_revisions',{}).get(v['key'])!=v['revision']]
      else:
       key=scope+(a['p_key'],);old=db.get(key)
       if old and old['requestId']==a['p_request_id']:data=old

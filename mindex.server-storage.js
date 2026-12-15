@@ -207,7 +207,8 @@
   const previous=writers.get(id)||Promise.resolve();
   const task=previous.catch(()=>{}).then(async()=>{
    if(connection!==captured)throw Error('SERVER_STORAGE_PROJECT_CHANGED');
-   if(store.pendingKeys().includes(key)){
+   const before=store.revisionOf(key),replaying=store.pendingKeys().includes(key);
+   if(replaying){
     try{await store.retry(key)}catch(error){if(!await preserveRecoveryConflict(store,key,captured))throw error;}
    }
    try{
@@ -217,7 +218,7 @@
    }
    catch(error){if(!await preserveRecoveryConflict(store,key,captured))throw error;}
    failures.delete(id);
-   announce(namespace(scope,key));
+   if(replaying||before!==store.revisionOf(key))announce(namespace(scope,key));
    return true;
   }).catch(error=>{failures.set(id,error);throw error}).finally(()=>{
    if(recoveryStart!==undefined)try{

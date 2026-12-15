@@ -477,3 +477,7 @@ keys and retries only transient failures. Visibility restoration resumes bounded
 recovery. Confirmed conflicts and permission errors require explicit handling.
 Recovery history reuses offsets only for the exact same serialized input and
 retains the existing 12-entry, 4 MiB UTF-8 suffix rules.
+
+### Paired drafts and save notifications
+
+A new pairing reads its full device snapshot once. Subscription, foreground and timer refreshes use the device revision delta with the existing older-server fallback. Startup only seeds missing snapshots, matching project, module, ID and complete draft JSON. Keep matching drafts available for explicit re-pairing. Never remove independent author copies. A revert before flush supersedes the queued edit even when it matches the last confirmed value. A confirmed no-op emits no peer invalidation. Recovery replay still notifies peers.

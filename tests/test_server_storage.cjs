@@ -12,7 +12,8 @@ const {webcrypto}=require('node:crypto');
  };
  const localStorage=storage(),sessionStorage=storage(),nodes=new Map(),events=new Map(),timers=new Map();let clock=0;
  const window={addEventListener:(name,fn)=>events.set(name,fn)};
- const sandbox={window,localStorage,sessionStorage,crypto:webcrypto,Uint8Array,TextEncoder,console,Event,stateFactory:createServerState,migrationModule,
+ const notices=[];
+ const sandbox={BroadcastChannel:class{postMessage(value){notices.push(value)}close(){}},window,localStorage,sessionStorage,crypto:webcrypto,Uint8Array,TextEncoder,console,Event,stateFactory:createServerState,migrationModule,
   document:{addEventListener:(name,fn)=>events.set(name,fn),getElementById:id=>nodes.get(id),createElement:()=>({setAttribute(){},append(){}}),body:{append:node=>nodes.set(node.id,node)}},
   setTimeout:(fn,delay)=>{fn.delay=delay;timers.set(++clock,fn);return clock},clearTimeout:id=>timers.delete(id)};
  const source=fs.readFileSync(new URL('../mindex.server-storage.js',`file://${__filename}`),'utf8')
@@ -51,6 +52,9 @@ const {webcrypto}=require('node:crypto');
  let pendingWarned=false;events.get("beforeunload")({preventDefault(){pendingWarned=true}});assert.equal(pendingWarned,true);
  await assert.rejects(bridge.initialize({},'another-project'),/UNSAVED_CHANGES/);
  release();await Promise.all([first,second]);assert.equal(bridge.getItem('local','mindex.music.fadeStop'),'light');
+ assert.equal(notices.length,2);
+ await bridge.setItem('local','mindex.music.fadeStop','light');
+ assert.equal(notices.length,2);
  assert.equal(db.get('shared:mindex.music.fadeStop').revision,'2');assert.equal(bridge.pending,false);
  const snapshotKey='mindex.worshipRecoverySnapshot.latest.v1.concurrent';
  await bridge.setItem('local',snapshotKey,JSON.stringify({serviceId:'concurrent',capturedAt:'1'}));

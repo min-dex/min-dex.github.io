@@ -1,5 +1,20 @@
 import assert from 'node:assert/strict';
 import {createOutputRegistry} from '../mindex.remote-admin.mjs';
+{
+ const original=globalThis.setInterval;
+ let poll,idle=true,calls=0,registry;
+ try{
+  globalThis.setInterval=fn=>{poll=fn;return 0};
+  const client={async rpc(_,args){if(args.p_action==='tick')calls++;return {data:{ok:true,id:'fixture',code:'1234'}}}};
+  registry=createOutputRegistry(()=>({client,key:'idle',standby:idle,info:{title:'fixture'}}));
+  await new Promise(setImmediate);
+  for(let i=0;i<30;i++)await poll();
+  assert.equal(calls,16);
+  await registry.tick();assert.equal(calls,17);
+  idle=false;for(let i=0;i<30;i++)await poll();
+  assert.equal(calls,47);
+ }finally{registry?.close();globalThis.setInterval=original}
+}
 let registrations=0,removals=0,fail=false,live=true,key='a',latest;
 const client={async rpc(n,a){if(fail)throw Error('network');if(a.p_action==='register')return {data:{ok:true,id:String(++registrations),token:'test-token',code:registrations===1?'0012':'0099'}};if(a.p_action==='remove')removals++;return {data:{ok:true,link:null,guest:null,code:registrations===1?'0012':'0099'}};}};
 const adapter={read:()=>({live}),execute:()=>{}};

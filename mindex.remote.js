@@ -25,7 +25,7 @@
  }
  $('[data-remote-link]').href=location.protocol==='file:'?'https://min-dex.github.io/remote.html':new URL('remote.html',location.href).href;
  $('[data-remote-close]').onclick=()=>panel.close();
- function activate(){if(ending)return;void ensureRegistry();panel.showModal();}
+ function activate(){if(ending)return;void ensureRegistry();panel.showModal();void registry?.tick?.();}
  trigger.onclick=activate;document.addEventListener('click',event=>{if(event.target.closest('[data-presenter-remote]'))activate();});
  $('[data-remote-end]').onclick=async()=>{if(ending)return;ending=true;paintPanel();try{await registry?.disconnectGuest();}finally{ending=false;paintPanel();}};
  // Share shipped/public image URLs; never expose local paths or private blob/data payloads.
@@ -288,12 +288,12 @@
   if(!registryActive||registry||registryLoading||!hostContext())return;
   registryLoading=true;const epoch=registryEpoch;
   try{
-   const {createOutputRegistry}=await import('./mindex.remote-admin.mjs?v=13');
+   const {createOutputRegistry}=await import('./mindex.remote-admin.mjs?v=14');
    if(!registryActive||epoch!==registryEpoch)return;
    registry=createOutputRegistry(()=>{
     const c=hostContext();if(!c)return null;
     const service=state.services.find(s=>s.id===c.serviceId),device=document.getElementById('monitorName')?.value||'송출 PC';
-    return {key:hostKey,client:state.client,adapter:adminHost,guestAdapter:guestHost,
+    return {key:hostKey,standby:!c.output&&!c.pending&&!panel.open,client:state.client,adapter:adminHost,guestAdapter:guestHost,
      info:{title:serviceDisplayTypeName(service)||'예배',device,position:c.output?`${state.presenter.index+1} / ${state.presenter.slides.length}`:'송출 대기'}};
    },{onUpdate:value=>{remoteState=value;paintPanel();}});
   }catch{}finally{registryLoading=false;}

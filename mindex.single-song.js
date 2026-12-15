@@ -368,7 +368,7 @@
       if (revisions.get(row.id) === row.revision && revisions.has(row.id)) rows.set(row.id,row);
     }
     const missing = [...revisions.keys()].filter(id => !rows.has(id));
-    let batchSize = 100;
+    let batchSize = 200;
     async function readBatch(ids) {
       const response = await client.rpc('get_praise_catalog_records_v1', {ids,expected_epoch:status.epoch});
       if (response.error?.code === '57014' && ids.length > 25) {

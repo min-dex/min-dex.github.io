@@ -21,7 +21,7 @@
   const saved=localStorage.getItem(tokenKey(project));
   if(saved!==token&&/^[a-f0-9]{64}$/.test(saved||'')){try{await connect(saved)}catch{lastStatus='초안 연결 변경을 완료하지 못했습니다. 다시 시도해 주세요.';status()}}
  }
- async function refresh(){if(!core||document.hidden)return;try{await core.refresh()}catch{}status();}
+ async function refresh(){if(!core||document.hidden)return;try{await core.refresh()}catch{}}
  async function connect(nextToken){
   if(connecting||core?.pending)throw Error('전달 중인 초안을 먼저 확인해 주세요.');
   connecting=true;
@@ -63,9 +63,12 @@
    }
    const latest=new Map();
    for(const draft of existing.sort((a,b)=>String(a.savedAt||'').localeCompare(String(b.savedAt||''))))latest.set(draft.module+':'+draft.id,draft);
+   const missing=core.missingDrafts(latest);
    for(const [identity,draft] of latest){
     if(pending.has(identity))continue; // Never replace input published during connection setup.
-    publish(draft.module,draft.id,draft,draft.value?.song?.title||draft.value?.title||draft.value?.service?.title||'보관된 초안');
+    const label=draft.value?.song?.title||draft.value?.title||draft.value?.service?.title||'보관된 초안';
+    if(missing.has(identity))publish(draft.module,draft.id,draft,label);
+    else pending.set(identity,{kind:draft.module,id:draft.id,draft,label}); // Keep available for explicit re-pairing.
    }
    if(poll)clearInterval(poll);poll=setInterval(refresh,60000);
   })().catch(()=>{lastStatus='초안 연결을 준비하지 못했습니다. 다시 시도해 주세요.';status()}).finally(()=>{starting=null});return starting;

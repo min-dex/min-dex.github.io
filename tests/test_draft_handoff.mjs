@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {createDraftHandoff} from '../mindex.draft-handoff.mjs';
-const db=new Map();let offline=false,lost=false;
+const deltas=[];const db=new Map();let offline=false,lost=false;
 async function rpc(name,a){
  const owner=createHash('sha256').update(a.p_token).digest('hex'),prefix=owner+':';
  if(offline)throw Error('offline');
+ if(name==='mindex_state_read_delta_v1'){
+  const data=[...db].filter(([k,v])=>k.startsWith(prefix)&&a.p_revisions[v.key]!==v.revision).map(([,v])=>v);
+  deltas.push(data.length);return {data};
+ }
  if(name==='mindex_state_read_v1')return {data:[...db].filter(([k])=>k.startsWith(prefix)).map(([,v])=>v)};
  const key=prefix+a.p_key,old=db.get(key);
  if(old?.requestId===a.p_request_id)return {data:old};
@@ -17,6 +21,17 @@ const a=createDraftHandoff({...options,author:'a'}),b=createDraftHandoff({...opt
 await Promise.all([a.refresh(),b.refresh(),stranger.refresh()]);
 a.publish('scripture','one',{body:'A original'});b.publish('scripture','one',{body:'B simultaneous'});
 await Promise.all([a.flush(),b.flush()]);await a.refresh();assert.equal(a.list().length,2);assert.equal(stranger.list().length,0);
+assert.deepEqual(deltas,[1]);await a.refresh();assert.deepEqual(deltas,[1,0]);
+assert.equal(a.missingDrafts([['scripture:one',{body:'B simultaneous'}]]).size,0);
+assert.equal(a.missingDrafts([['scripture:one',{body:'different'}]]).size,1);
+const revisions=()=>[...db.values()].map(row=>row.revision);
+const beforeRevert=revisions();
+a.publish('scripture','one',{body:'intermediate'});a.publish('scripture','one',{body:'A original'});await a.flush();
+assert.equal(a.list().find(r=>r.author==='a').draft.body,'A original');
+assert.deepEqual(revisions(),beforeRevert);
+lost=true;a.publish('scripture','one',{body:'lost intermediate'});await assert.rejects(a.flush());
+a.publish('scripture','one',{body:'A original'});await a.flush();await b.refresh();
+assert.equal(b.list().find(r=>r.author==='a').draft.body,'A original');
 const initialRows=db.size;a.publish('scripture','one',{body:'A original'});await a.flush();assert.equal(db.size,initialRows);
 offline=true;a.publish('scripture','one',{body:'A offline'});await assert.rejects(a.flush());assert.ok(a.pending);assert.equal(a.list().find(r=>r.author==='a').draft.body,'A original');
 a.publish('scripture','one',{body:'A newer'});offline=false;lost=true;await assert.rejects(a.flush());await a.flush();await b.refresh();

@@ -140,7 +140,7 @@ export function createServerState({rpc,token,scope,makeId=()=>crypto.randomUUID(
   conflicts.delete(review.key);
   return transmit(review.key);
  });}
- return {load,getItem,setItem,reviewConflict,resolveConflict,conflictKeys:()=>[...conflicts.keys()],removeItem:key=>setItem(key,null),retry:key=>exclusive(key,()=>transmit(key)),
+ return {load,getItem,revisionOf:key=>rows.get(key)?.revision,setItem,reviewConflict,resolveConflict,conflictKeys:()=>[...conflicts.keys()],removeItem:key=>setItem(key,null),retry:key=>exclusive(key,()=>transmit(key)),
   get ready(){return loaded},get pending(){return running.size>0||uncertain.size>0},
   keys:()=>[...rows.keys()],pendingKeys:()=>[...uncertain.keys()]};
 }
