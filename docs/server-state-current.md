@@ -471,7 +471,8 @@ smoke_theme_bootstrap.py와 서버 저장·legacy 회귀 검사. 배포 상태�
 ### Background dispatch · 2026-12-15
 
 Only queued background writes wait 900 ms during presenter output (normally
-300 ms). Explicit flushes and journal writes remain immediate. An unsent key
+300 ms). Pending output snapshot or navigation recovery shortens the batch to
+150 ms without restarting its deadline on repeated moves. Explicit flushes and journal writes remain immediate. An unsent key
 uses its latest value when its turn arrives. Connection recovery schedules fresh
 keys and retries only transient failures. Visibility restoration resumes bounded
 recovery. Confirmed conflicts and permission errors require explicit handling.

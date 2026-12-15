@@ -243,9 +243,16 @@
   try{localChannel?.postMessage({scope})}catch{}
   if(scope==='shared'){try{void live?.send({type:'broadcast',event:'changed',payload:{}}).catch(()=>{})}catch{}}
  }
+ let timerDelay=0;
  function schedule(){
-  if(timer!==null||window.navigator?.onLine===false)return;
-  const delay=window.isPresenterOutputWindowOpen?.()?900:300;
+  if(window.navigator?.onLine===false)return;
+  const framePending=[...queued].some(([id,{key}])=>!failures.has(id)&&/^mindex\.presenter\.recovery(?:\.navigation)?$/.test(key));
+  const delay=framePending?150:window.isPresenterOutputWindowOpen?.()?900:300;
+  if(timer!==null){
+   if(timerDelay<=delay)return;
+   clearTimeout(timer);
+  }
+  timerDelay=delay;
   timer=setTimeout(()=>{
    timer=null;
    if(window.navigator?.onLine===false)return;
