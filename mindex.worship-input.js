@@ -2275,7 +2275,7 @@ async function consumeSongSelectionSave(serviceId, itemIndex) {
 // Only explicit picks and moves own undo entries. Never snapshot lyrics, media or the service.
 const serviceEditHistory = new Map();
 const serviceMoveFields = ["sort_order", "label", "_worshipSectionId", "_worshipSectionKey",
-  "_worshipSectionTitle", "_worshipSectionOrder", "_worshipElementOrder", "_worshipSlotKey",
+  "_worshipSectionTitle", "_worshipSectionOrder", "_worshipSectionTemplateModified", "_worshipElementOrder", "_worshipSlotKey",
   "_worshipElementTemplateModified", "_worshipTemplatePlaceholder"];
 const servicePickFields = ["song_id", "version_id", "song_version_id", "raw_title"];
 const serviceVideoPickFields = [...servicePickFields, "label", "memo", "_worshipSlotKey",
@@ -2360,6 +2360,7 @@ function handleServiceEditUndo(event) {
   state.dirty.service = true;
   refreshPresenterForService(service.id, {publish:false, renderControls:false});
   renderCurrentServiceModuleDetail();
+  if (entry.beforeOrder) renderServiceList();
   updateSaveState();
   showToast("변경을 되돌렸습니다. 저장하면 반영됩니다.", "info");
   return true;

@@ -209,6 +209,9 @@ try:
                       check(move,'missing element move');move.focus();move.click();
                       const children=[...refs.songList.querySelectorAll('[data-inline-element-id]')].map(el=>el.dataset.inlineElementId);
                       check(board()[0]===extra.id&&board()[1]===two&&children.indexOf(extra.id)>=0&&children.indexOf(extra.id)<children.indexOf(two),JSON.stringify({two,extra:extra.id,children,board:board()}));
+                      document.activeElement.blur();
+                      check(handleServiceEditUndo({target:document.body,key:'z',ctrlKey:true,preventDefault(){}}),'undo ignored');
+                      check(board()[0]===two&&board()[1]===extra.id&&order()[0]===two,'undo left stale order');
                       return 'PASS real input/save retry/reopen, service return, inline save confirmation and pending preservation';
     }''',theme),flush=True)
     page.unroute_all(behavior='wait')
