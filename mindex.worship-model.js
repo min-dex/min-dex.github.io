@@ -330,7 +330,7 @@ function hasServiceAsset(asset) {
   return Boolean(asset && (asset.kind || asset.name || asset.url || asset.slides?.length));
 }
 
-// A kind alone (e.g. a freshly added 참고 화면) marks the asset type, not content.
+// A kind alone (e.g. a freshly added 자료 화면) marks the asset type, not content.
 function hasServiceAssetContent(asset) {
   return Boolean(asset && (asset.name || asset.url || asset.slides?.length));
 }

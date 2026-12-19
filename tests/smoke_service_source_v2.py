@@ -9,6 +9,7 @@ def main():
         with sync_playwright() as playwright:
             browser = launch_chromium(playwright)
             page = browser.new_page()
+            page.route("**/*supabase*/**", lambda route: route.abort())
             page.goto(url)
             page.wait_for_function("typeof parseServiceSourceText === 'function' && typeof ensurePortableSourceItems === 'function'")
             result = page.evaluate("""() => {
@@ -28,7 +29,8 @@ def main():
                 const items=getServiceItems(service.id);
                 const special=items.find(item=>item.label==='특송');
                 const reading=items.find(item=>item.label==='성경봉독');
-                const media=items.find(item=>item.label==='참고 화면');
+                const media=items.find(item=>item.label==='자료 화면');
+                if(ensurePortableSourceItems(service,[records[2]])!==0) throw Error('legacy media duplicated on import');
                 if(added!==3 || !special || !reading || !media) throw Error('v2 elements not created');
                 applyServiceSourceRecord(service.id,items.indexOf(special),records[0]);
                 applyServiceSourceRecord(service.id,items.indexOf(reading),records[1]);

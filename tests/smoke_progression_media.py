@@ -73,7 +73,7 @@ SCRIPT=r'''async()=>{
  const subgroups=groupPresenterSlidesBySection(slides,service.id).flatMap(g=>g.subgroups);
  const segments=subgroups.filter(g=>g.id===parent.id);
  check(segments.length===2&&segments[0].label===segments[1].label,'resumed song was renumbered');
- check(subgroups.find(g=>g.id===media.id).label==='참고 화면','media was numbered as a song');
+ check(subgroups.find(g=>g.id===media.id).label==='자료 화면','media was numbered as a song');
  const rows=buildWorshipPersistenceRows(service,items,{}, {},{elementTypedStateColumns:{inputMode:true,contentState:true}});
  sanitizeWorshipPersistenceRows(rows,{elementTypedStateColumns:{inputMode:true,contentState:true}});compactWorshipPersistenceRows(rows);
  const saved=rows.elements.find(e=>e.config.mediaPlacement);

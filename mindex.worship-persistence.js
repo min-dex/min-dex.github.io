@@ -972,6 +972,10 @@ function serviceElementSourceRefForSave(existingSourceRef = {}, item = {}, parse
   const itemSlotKey = normalizeWorshipSlotKey(item._worshipSlotKey || item.slotKey || item.slot_key);
   if (itemSlotKey) sourceRef.slotKey = itemSlotKey;
   sourceRef.label = String(item.label || sourceRef.label || "").trim();
+  // Older clients and the offering-video search RPC use this storage label.
+  if (sourceRef.label === "자료 화면" && parsed.inputMode === "asset") {
+    sourceRef.label = /^참고\s*화면$/.test(existingSourceRef?.label || "") ? existingSourceRef.label : "참고 화면";
+  }
   if (parsed.connectedPraise) {
     sourceRef.connectedPraise = parsed.connectedPraise;
     delete sourceRef.connected_praise;

@@ -4703,7 +4703,7 @@ function deriveWorshipSlotKey(context = {}) {
   const elementOrder = Number(context.element?.sort_order || context.item?._worshipElementOrder || context.item?.elementOrder || 0) || 0;
 
   // Reference material is an ordinary media element, never a song/template slot.
-  if (label === "참고화면" && inputMode === "asset") {
+  if (["자료화면", "참고화면"].includes(label) && inputMode === "asset") {
     return ({ sermon: "sermon.media", announcements: "announcements.media", offering: "offering.media" })[sectionKey] || "";
   }
 
@@ -4766,7 +4766,7 @@ function deriveWorshipSlotKey(context = {}) {
   if (sectionKey === "new_family") return "new_family.welcome";
   if (sectionKey === "announcements") {
     if (label === "새가족환영") return "announcements.new_family";
-    if (label === "참고화면" || hasAsset || ["image", "video", "ppt", "pdf"].includes(elementType) || inputMode === "asset") return "announcements.media";
+    if (["자료화면", "참고화면"].includes(label) || hasAsset || ["image", "video", "ppt", "pdf"].includes(elementType) || inputMode === "asset") return "announcements.media";
     if (["청소년부광고", "청년부광고"].includes(label) || (label === "광고" && ["body", "plain_text"].includes(elementType))) return "announcements.department";
     return "announcements.main";
   }
@@ -8217,6 +8217,7 @@ function sundayEditSyncLegacySourceItemLines(sourceLines = [], record = {}, next
 function serviceSourceLabelsMatch(left = "", right = "") {
   const normalize = (value) => {
     const key = compactSearchValue(value);
+    if (key === "참고화면") return "자료화면";
     if (["설교", "설교제목"].includes(key)) return "설교";
     return key;
   };
@@ -13044,7 +13045,7 @@ function presenterReferenceMediaItemSectionKey(item = {}) {
 function isPresenterReferenceMediaItem(item = {}, memo = parseServiceItemMemo(item.memo)) {
   const sectionKey = presenterReferenceMediaItemSectionKey(item);
   return Boolean(sectionKey)
-    && compactSearchValue(item?.label || "") === "참고화면"
+    && ["자료화면", "참고화면"].includes(compactSearchValue(item?.label || ""))
     && serviceMemoInputMode(memo, item) === "asset";
 }
 
@@ -13327,7 +13328,7 @@ async function uploadPresenterReferenceMediaAsset({ file, imageFiles = null, ser
     if (!saved) throw new Error("미디어 항목을 저장하지 못했습니다.");
     renderCurrentServiceModuleDetail();
     renderServiceList();
-    const destination = referenceMedia ? "참고 화면" : String(targetItem.label || targetItem.raw_title || "항목").trim();
+    const destination = referenceMedia ? "자료 화면" : String(targetItem.label || targetItem.raw_title || "항목").trim();
     if (!silentSuccess) showToast(`${serviceAssetFileKindLabel(kind)}을 ${destination}에 추가했습니다.`);
     return true;
   } catch (error) {
@@ -13438,7 +13439,7 @@ async function addAndUploadPresenterReferenceMedia(input, initialItem = null) {
     }
     const destination = initialItem
       ? String(initialItem.label || initialItem.raw_title || "이미지").trim()
-      : "참고 화면";
+      : "자료 화면";
     if (completed === files.length) showToast(isBatch ? `${destination}에 ${completed}장을 추가했습니다.` : `${destination}에 추가했습니다.`);
     else showToast(`${files.length}개 중 ${completed}개 저장됨. 나머지 ${files.length - completed}개는 추가되지 않았습니다.`, "error");
   } finally {
@@ -13562,11 +13563,13 @@ function addPresenterReferenceMedia(serviceId = state.selectedServiceId, request
   }
 
   const source = lastSectionItem.item;
-  const insertAt = lastSectionItem.index + 1;
+  const citation = sectionKey === "sermon" && !placementParent && !options.afterItemId
+    ? sectionIndexes.find(({ item }) => isPresenterPreparationCitationItem(item)) : null;
+  const insertAt = citation?.index ?? lastSectionItem.index + 1;
   const item = normalizeServiceItem({
     service_id: serviceId,
     sort_order: insertAt + 1,
-    label: "참고 화면",
+    label: "자료 화면",
     raw_title: "",
     memo: serializeServiceItemMemo({
       elementType: "image",
@@ -13580,7 +13583,9 @@ function addPresenterReferenceMedia(serviceId = state.selectedServiceId, request
     _worshipSectionTitle: source._worshipSectionTitle || presenterReferenceMediaSectionLabel(sectionKey),
     _worshipSectionTemplateModified: Boolean(source._worshipSectionTemplateModified),
     _worshipSectionOrder: source._worshipSectionOrder || 0,
-    _worshipElementOrder: (Number(source._worshipElementOrder) || sectionIndexes.length) + 1,
+    _worshipElementOrder: citation
+      ? Math.max(...sectionIndexes.map(({ item }) => Number(item._worshipElementOrder) || 0)) + 1
+      : (Number(source._worshipElementOrder) || sectionIndexes.length) + 1,
     _worshipElementTemplateModified: true,
   }, insertAt);
   items.splice(insertAt, 0, item);
@@ -22425,14 +22430,41 @@ function recoverAllGenerationsOfferingItems(service, items = []) {
   });
 }
 
+// Reorder only media and citation positions within the same sermon. Preserve
+// unrelated elements, media order and the source indices used by the editor.
+function orderSermonMedia(items) {
+  const groups = new Map();
+  items.forEach((item, index) => {
+    if (item._worshipSectionKey !== "sermon") return;
+    const media = isPresenterReferenceMediaItem(item);
+    if (!media && !isPresenterPreparationCitationItem(item)) return;
+    const key = item._worshipSectionId || "sermon";
+    if (!groups.has(key)) groups.set(key, { positions: [], media: [], citations: [] });
+    const group = groups.get(key);
+    group.positions.push(index);
+    (media ? group.media : group.citations).push(item);
+  });
+  let result = items;
+  for (const { positions, media, citations } of groups.values()) {
+    if (!media.length || !citations.length) continue;
+    [...media, ...citations].forEach((item, rank) => {
+      const index = positions[rank];
+      if (item === items[index]) return;
+      if (result === items) result = items.slice();
+      result[index] = { ...item, sort_order: index + 1 };
+    });
+  }
+  return result;
+}
+
 function projectWorshipServiceItemsFromTemplate(service, items = [], options = {}) {
   items = normalizeLegacyWorshipRoleItems(items);
   const appTypeId = worshipAppServiceTypeId(service?.type_id);
   if (!TEMPLATE_PROJECTED_SERVICE_TYPES.has(appTypeId)) {
     // Preserve the live collection/item identities when there is no deletion.
     // Audio/timing editors can retain references while applying a draft.
-    return items.some(isTemplateSuppressedServiceItem)
-      ? items.filter(item => !isTemplateSuppressedServiceItem(item)) : items;
+    return orderSermonMedia(items.some(isTemplateSuppressedServiceItem)
+      ? items.filter(item => !isTemplateSuppressedServiceItem(item)) : items);
   }
   const sourceItems = mergeMonthlyCorporatePrayerItems(options.storedOnly ? recoverAllGenerationsOfferingItems(service, items) : mergeRememberedTemplateSuppressionItems(service?.id, recoverAllGenerationsOfferingItems(service, items)));
 
@@ -22619,6 +22651,8 @@ function collapseDuplicateTemplateProjectionItems(service = null, items = []) {
 
   items.forEach((item, index) => {
     if (isTemplateSuppressedServiceItem(item)) return;
+    // Multiple sermon assets are authored rows, even when a template reuses their ordinal.
+    if (item._worshipSectionKey === "sermon" && isPresenterReferenceMediaItem(item)) return;
     const meta = serviceTemplateHierarchyMetaForItem(hierarchy, item);
     if (!meta?.groupKey) return;
     const elementOrder = Number(meta.elementOrder) || Number(item._worshipElementOrder) || 0;
@@ -23024,7 +23058,7 @@ function normalizeServiceItemsForTemplateHierarchy(service, items = [], options 
       ...item,
       sort_order: index + 1,
     }));
-  return collapseBenedictionLordsPrayerProjectionItems(ordered).map((item, index) => ({
+  return orderSermonMedia(collapseBenedictionLordsPrayerProjectionItems(ordered)).map((item, index) => ({
     ...item,
     sort_order: index + 1,
   }));
@@ -23331,7 +23365,7 @@ function serviceTypeGroupKey(typeId) {
 
 function getServicesByType(typeId) {
   const appTypeId = worshipAppServiceTypeId(typeId);
-  return sortServicesByDate(state.services.filter((s) => worshipAppServiceTypeId(s.type_id) === appTypeId));
+  return sortServicesByDate(state.services.filter((s) => worshipAppServiceTypeId(s.type_id) === appTypeId && !isChristmasReplacementMarker(s, state.services)));
 }
 
 function serviceTypeName(typeId) {
@@ -24261,7 +24295,7 @@ function getFilteredServicesForType(typeId) {
 function getFilteredServices(inRange = null) {
   const allowed = new Set(state.serviceTypes.map(type => type.id));
   const matches = serviceSearchMatcher(normalizeSearchValue(state.search));
-  return sortServicesByDate(state.services.filter(s => allowed.has(s.type_id) && (!inRange || inRange(s)) && matches(s)));
+  return sortServicesByDate(state.services.filter(s => allowed.has(s.type_id) && !isChristmasReplacementMarker(s, state.services) && (!inRange || inRange(s)) && matches(s)));
 }
 
 function recentServiceWeeks(base = new Date()) {
@@ -24367,7 +24401,7 @@ function getServiceSidebarServices() {
 }
 
 function getRecentServiceShortcuts(limit = 8) {
-  return sortServicesByDate(state.services, "desc").slice(0, limit);
+  return sortServicesByDate(state.services.filter(s => !isChristmasReplacementMarker(s, state.services)), "desc").slice(0, limit);
 }
 
 function getUpcomingServiceShortcuts(baseDate = new Date()) {
@@ -24774,6 +24808,7 @@ function serviceElementDisplayLabel(value = "") {
   if (["청소년부광고", "청년부광고"].includes(key)) return "광고";
   // Older records keep their stored label for compatibility, while every UI
   // surface presents the concise current element name.
+  if (["참고화면", "자료화면"].includes(key)) return "자료 화면";
   if (key === "설교제목") return "설교";
   return label;
 }
@@ -26385,7 +26420,7 @@ function ensurePortableSourceItems(service, records = []) {
   const changedSections = new Set();
   for (const [recordIndex, record] of records.entries()) {
     if (!record.portable) continue;
-    const exists = items.some((item) => compactSearchValue(item.label) === compactSearchValue(record.label)
+    const exists = items.some((item) => serviceSourceLabelsMatch(item.label, record.label)
       && compactSearchValue(serviceSourceSectionTitle(item)) === compactSearchValue(record.sectionTitle));
     if (exists) continue;
     const elementType = normalizeServiceElementType(record.elementType || "");
@@ -28812,8 +28847,10 @@ function presenterPreparationCitationItems(service, items, references) {
 
   const existing = items.filter(isPresenterPreparationCitationItem);
   const next = items.filter((item) => !isPresenterPreparationCitationItem(item));
-  const insertionIndex = next.findIndex((item) => item.id === anchor.id) + 1;
-  const baseOrder = Number(anchor._worshipElementOrder) || 2;
+  const media = next.filter(item => item._worshipSectionKey === "sermon"
+    && item._worshipSectionId === anchor._worshipSectionId && isPresenterReferenceMediaItem(item));
+  const insertionIndex = Math.max(next.indexOf(anchor), next.indexOf(media.at(-1))) + 1;
+  const baseOrder = Number(next[insertionIndex - 1]._worshipElementOrder) || 2;
   const current = existing[0] || {};
   const parsed = parseServiceItemMemo(current.memo || "");
   parsed.elementType = "scripture_body";
@@ -29485,7 +29522,7 @@ function renderPresenterServiceAssetInput(item, index, memo, options = {}) {
     : asset.kind || elementType || "file";
   const typeLabel = serviceAssetFileKindLabel(kind);
   const commonLayout = !reference || kind === "video";
-  const nameLabel = commonLayout ? `${item.label || "파일"} 이름` : "참고 화면 제목";
+  const nameLabel = commonLayout ? `${item.label || "파일"} 이름` : "자료 화면 제목";
   const unknownKind = reference && asset.url && !detected && !asset.original;
   const offeringVideo = isOfferingVideoItem(item, memo);
   return `
@@ -29495,7 +29532,7 @@ function renderPresenterServiceAssetInput(item, index, memo, options = {}) {
       <div class="svc-reference-media-toolbar${commonLayout ? " svc-reference-media-toolbar--asset" : ""}">
         ${unknownKind ? `<label class="svc-presenter-input-field">
           <span>종류</span>
-          <select class="svc-presenter-input-control" data-service-item-field="element_type" data-service-item-index="${index}" data-service-id="${escapeAttr(serviceId)}" aria-label="참고 화면 종류">
+          <select class="svc-presenter-input-control" data-service-item-field="element_type" data-service-item-index="${index}" data-service-id="${escapeAttr(serviceId)}" aria-label="자료 화면 종류">
             <option value="image"${kind === "image" ? " selected" : ""}>이미지</option>
             <option value="video"${kind === "video" ? " selected" : ""}>영상</option>
             <option value="audio"${kind === "audio" ? " selected" : ""}>음원</option>
@@ -29504,7 +29541,7 @@ function renderPresenterServiceAssetInput(item, index, memo, options = {}) {
         ${options.headerActions ? "" : renderPresenterAssetUpload(item, index, memo, serviceId)}
       </div>
       ${offeringVideo || options.hideAssetName ? "" : renderPresenterAssetNameInput(asset.name, index, serviceId, nameLabel, "", commonLayout ? `${typeLabel} 이름` : nameLabel)}
-      ${renderPresenterServiceAssetUrlInput(asset, index, serviceId, reference ? "참고 화면 공개 링크" : `${item.label || "파일"} 링크`, reference || offeringVideo ? "공개 링크" : "파일/링크", offeringVideo ? "영상 URL" : "파일을 선택하거나 공개 URL 입력")}
+      ${renderPresenterServiceAssetUrlInput(asset, index, serviceId, reference ? "자료 화면 공개 링크" : `${item.label || "파일"} 링크`, reference || offeringVideo ? "공개 링크" : "파일/링크", offeringVideo ? "영상 URL" : "파일을 선택하거나 공개 URL 입력")}
       ${renderPresenterReferenceMediaPreview(asset, kind, [serviceId,item.id||index])}
       ${reference ? renderPresenterMediaOrder(item, serviceId) : ""}
     </div>`;
