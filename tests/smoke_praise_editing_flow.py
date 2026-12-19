@@ -1,3 +1,5 @@
+import os
+os.environ["MINDEX_SMOKE_OFFLINE"] = "1"
 from smoke_app import launch_chromium, start_local_app_server, sync_playwright
 
 
@@ -7,7 +9,7 @@ def check_flow(browser, url, engine, width, theme):
     page.on('pageerror', lambda error: errors.append(str(error)))
     page.route('**/*supabase*/**', lambda route: route.abort())
     page.goto(url, wait_until='domcontentloaded')
-    page.wait_for_function("typeof renderSingleVersionForms === 'function'")
+    page.wait_for_function("typeof renderSingleVersionForms === 'function' && !document.body.classList.contains('ui-booting')")
     page.evaluate('''({theme}) => {
       state.client=state.client||{};state.auth.session={user:{id:'offline-fixture'}};state.connectionError='';
       state.module='praise';state.selectedSongId='fixture';state.selectedVersionId='v1';
@@ -103,6 +105,22 @@ def check_flow(browser, url, engine, width, theme):
     page.wait_for_function("state.selectedVersionId==='v1' && state.forms.length===3")
     assert page.locator('.form-textarea').first.input_value() == 'Edited line\nSecond line'
     assert page.evaluate('state.dirty.forms')
+    page.evaluate("""() => {
+      state.forms=normalizeForms([1,2,3].map(n=>({id:'verse'+n, song_id:'v1',part_type:'Verse',
+        label:'Verse '+n,part_number:n,lyrics:'Line '+n})));
+      renderDetail();
+    }""")
+    page.locator('[data-form-action="delete"][data-index="1"]').first.click()
+    assert page.evaluate("state.forms.map(f=>[f.id,f.label,f.part_number,f.lyrics])") == [
+        ['verse1','Verse 1',1,'Line 1'],['verse3','Verse 2',2,'Line 3']]
+    assert page.evaluate("""async () => {
+      addForm('Verse');
+      const result=state.forms.map(displayLabel);
+      state.forms=normalizeForms([1,2,3].map(n=>({part_type:'Verse',label:'Verse '+n,lyrics:'line'}))
+        .concat({part_type:'Verse',label:'Verse 3 A',lyrics:'variant'},{part_type:'Chorus',label:'Chorus',lyrics:'other'}));
+      await runFormAction('delete',1);
+      return result.concat(normalizeForms(state.forms).map(displayLabel));
+    }""") == ['Verse 1','Verse 2','Verse 3','Verse 1','Verse 2','Verse 2 A','Chorus']
     assert not errors, errors
     page.screenshot(path=f'/tmp/praise-editing-{engine}-{theme}-{width}.png')
     print('PASS editing flow', engine, theme, width, flush=True)

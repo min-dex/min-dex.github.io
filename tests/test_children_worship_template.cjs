@@ -49,6 +49,11 @@ const praise=rows.sections.find(s=>s.section_key==='praise');
 assert.equal(rows.elements.filter(e=>e.section_id===praise.id).length,4);
 const offering=rows.sections.find(s=>s.section_key==='offering');
 assert.deepEqual(Array.from(rows.elements.filter(e=>e.section_id===offering.id),e=>e.source_ref.label),['봉헌찬양','봉헌기도']);
+const movedOffering=groupWorshipElements(rows.sections,rows.elements)[service.id]
+  .filter(item=>item._worshipSectionKey==='offering').reverse()
+  .map((item,i)=>({...item,_worshipElementTemplateModified:true,_worshipElementOrder:i+1}));
+assert.deepEqual(Array.from(normalizeServiceItemsForTemplateHierarchy(service,movedOffering),item=>item.label),
+  ['봉헌기도','봉헌찬양'],'explicit element order must override the default');
 const announcement=rows.elements.find(e=>e.source_ref.label==='광고');
 assert.ok(!announcement.person);
 assert.ok(rows.elements.every(element => element.person !== '인도자'));

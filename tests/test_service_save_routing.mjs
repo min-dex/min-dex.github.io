@@ -15,6 +15,8 @@ function fixture({newItem=false, structural=false, outcome=false, unsupported=fa
   const state={selectedServiceId:'service',saving:false,services:[{id:'service'}],
     dirtyServiceStructureIds:new Set(structural?['service']:[])};
   const ctx=vm.createContext({state,Set,JSON,Boolean,Error,
+    pendingSundayEditSync:new Map(),
+    resumeSundayOfferingSync:async id=>calls.push('resume:'+id),
     requireClient:()=>true,getServiceItems:()=>[item,sibling],isUuid:()=>!newItem,
     saveService:async()=>{calls.push('full');return true;},
     validateServiceItemScriptureInput:async()=>calls.push('validate'),
@@ -48,4 +50,13 @@ test('blocked item save does not broaden its scope',async()=>{
   const {ctx,calls}=fixture();
   assert.equal(await vm.runInContext('saveServiceItemMutation("service",99)',ctx),false);
   assert.deepEqual(calls,[]);
+});
+
+test('only a committed patch resumes waiting offering work',async()=>{
+  for(const outcome of [true,false]){
+    const {ctx,calls}=fixture({outcome});
+    ctx.pendingSundayEditSync.set('offering',{awaitingOrder:true});
+    assert.equal(await vm.runInContext('saveServiceItemMutation("service",0)',ctx),outcome);
+    assert.deepEqual(calls,outcome?['validate','patch','resume:service']:['validate','patch']);
+  }
 });

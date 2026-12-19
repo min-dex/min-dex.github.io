@@ -145,8 +145,10 @@
   function measureCommit(start) {
     if (!Number.isFinite(start)) return;
     try {
+      // Sample both timestamps on the same clock, even at reduced precision.
+      const end = Math.max(start, performance.now());
       performance.clearMeasures("mindex.output.commit");
-      performance.measure("mindex.output.commit", { start });
+      performance.measure("mindex.output.commit", { start, end });
     } catch { /* Diagnostics must not affect playback. */ }
   }
 

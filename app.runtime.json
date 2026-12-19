@@ -1,6 +1,6 @@
 {
   "generator": "terser@5.44.0",
-  "version": "20261216-stability-133",
+  "version": "20261219-worship-134",
   "options": {
     "compress": false,
     "mangle": {
@@ -14,10 +14,10 @@
       "comments": "@license|@preserve|^!"
     }
   },
-  "source_sha256": "fd353bdac9ee8998f3f472260ac5dd3f37c68d1c2ad7706546e375b4485f14fe",
-  "runtime_sha256": "ac05ee5e9e59b2d75fbcec5c9f6440eeaa4c6837339f6f6052480f1f2a22ee3a",
-  "source_bytes": 1363843,
-  "runtime_bytes": 973077,
-  "source_gzip": 314446,
-  "runtime_gzip": 246349
+  "source_sha256": "a6a8dc78241c73d9bf9daa34f47ea83304c170a601c3dc2d3c304845100cec5d",
+  "runtime_sha256": "5771762d12cd90ea8ae3438d4ca4cc79340d6b0fcd1ec9a895ca638276b586e1",
+  "source_bytes": 1366468,
+  "runtime_bytes": 974768,
+  "source_gzip": 315171,
+  "runtime_gzip": 246923
 }

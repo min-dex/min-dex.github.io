@@ -76,7 +76,14 @@ def run(browser, url):
         for(let i=0;i<12;i++)await Promise.resolve();
         assert(root.querySelector('.is-active').textContent.includes('Latest'),'stale image overwrote text');
         const samples=performance.getEntriesByName('mindex.output.commit');
-        assert(samples.length===1 && samples[0].duration>=0,'expected a bounded output commit measurement');
+        assert(samples.length===1 && samples[0].duration>=0,`expected a bounded output commit measurement, got ${JSON.stringify(samples.map(s=>[s.startTime,s.duration]))}`);
+        // Simulate an end clock one tick behind the sampled start.
+        MindexPresenterRefresh.measureCommit(performance.now()+100);
+        const latest=performance.getEntriesByName('mindex.output.commit');
+        assert(latest.length===1 && latest[0].duration===0,'negative output duration on clock skew');
+        MindexPresenterRefresh.measureCommit(performance.now()-5);
+        const timed=performance.getEntriesByName('mindex.output.commit');
+        assert(timed.length===1 && timed[0].duration>=4,'elapsed time lost after skew');
         assert(!root.querySelector('.is-entering,.is-exiting'),'transition was reintroduced');
       } finally {nextAnimationFrame=originalFrame;}
       await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));

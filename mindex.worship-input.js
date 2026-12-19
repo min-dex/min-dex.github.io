@@ -598,6 +598,20 @@ function updateServiceItemField(field, options = {}) {
   updateSaveState();
 }
 
+async function saveBulletinAnnouncement(client, id, itemId, before, value) {
+  const service = state.services.find(row => row.id === id);
+  if (!client || client !== state.client || !service || !serviceSupportsBulletin(service)
+    || state.saving || state.presenterPreparationDrafts[id] || sundayEditSyncHasLocalDraft(id)) throw new Error("예배 편집 또는 송출을 마친 뒤 다시 저장해 주세요.");
+  const options = { feedbackServiceId:id, feedbackItemId:itemId, throwOnError:true, silent:true,
+    bulletinNews:{client,before,value} };
+  const result = await runServiceSave(options, async () => {
+    const saved = await saveWorshipServiceElementPatch(service,itemId,options);
+    if (!saved || saved.news !== value) throw new Error("저장된 광고를 확인하지 못했습니다. 예배에서 확인해 주세요.");
+    return saved;
+  });
+  return result.news;
+}
+
 function applyServiceAnnouncementRegion(item, key, value) {
   const parsed = parseServiceItemMemo(item.memo);
   const regions = serviceAnnouncementRegions(item, parsed);
@@ -2261,7 +2275,7 @@ async function consumeSongSelectionSave(serviceId, itemIndex) {
 // Only explicit picks and moves own undo entries. Never snapshot lyrics, media or the service.
 const serviceEditHistory = new Map();
 const serviceMoveFields = ["sort_order", "label", "_worshipSectionId", "_worshipSectionKey",
-  "_worshipSectionTitle", "_worshipSectionOrder", "_worshipElementOrder", "_worshipSlotKey",
+  "_worshipSectionTitle", "_worshipSectionOrder", "_worshipSectionTemplateModified", "_worshipElementOrder", "_worshipSlotKey",
   "_worshipElementTemplateModified", "_worshipTemplatePlaceholder"];
 const servicePickFields = ["song_id", "version_id", "song_version_id", "raw_title"];
 const serviceVideoPickFields = [...servicePickFields, "label", "memo", "_worshipSlotKey",
@@ -2346,6 +2360,7 @@ function handleServiceEditUndo(event) {
   state.dirty.service = true;
   refreshPresenterForService(service.id, {publish:false, renderControls:false});
   renderCurrentServiceModuleDetail();
+  if (entry.beforeOrder) renderServiceList();
   updateSaveState();
   showToast("변경을 되돌렸습니다. 저장하면 반영됩니다.", "info");
   return true;
