@@ -4191,6 +4191,7 @@ function autoUpcomingPublicServiceTargets(baseDate = new Date()) {
   };
 
   const wednesday = nextDateForWeekday(3, "wednesday");
+  const wednesdayStart = wednesdayStartTime(wednesday);
   const friday = nextDateForWeekday(5, "friday");
   const fridayTarget = autoFridayServiceTarget(friday);
   const sunday = nextDateForWeekday(0, "sunday-main");
@@ -4198,7 +4199,10 @@ function autoUpcomingPublicServiceTargets(baseDate = new Date()) {
   const skippedSundayServiceTypes = calendarSkippedServiceTypesForDate(sunday);
   const sundayMainVariant = sundayMainWorshipServiceVariantForDate(sunday);
   return [
-    { typeId: "wednesday", date: wednesday },
+    {
+      typeId: "wednesday", date: wednesday,
+      ...(wednesdayStart ? { sourceRef: { start_time: wednesdayStart } } : {}),
+    },
     fridayTarget,
     { typeId: "sunday-first", date: sunday },
     { typeId: "sunday-second", date: sunday },

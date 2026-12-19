@@ -819,7 +819,7 @@ Small visual polish that does not alter behavior does not need an entry.
 - Home selects public Worship by each service's actual KST meeting window, not
   by service date alone. A currently running service is shown before the next
   future service.
-- Regular windows are: 수요예배 `19:10-20:30`, 금요기도회 and 월삭예배
+- Regular windows are: 수요예배 `19:10-20:30` through 2027-01-05 and `19:30-20:30` from 2027-01-06, 금요기도회 and 월삭예배
   `20:00-22:00`, 주일예배 [1부] `07:00-08:00`, [2부] `08:50-10:00`,
   [3부] `10:50-12:00`, and 주일오후예배 `13:20-14:30`.
 - Department and special services have no inferred time window. Until they

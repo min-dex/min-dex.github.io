@@ -231,7 +231,7 @@ in sync when the church changes a regular meeting time.
 
 | Service type | Meeting window |
 | --- | --- |
-| 수요예배 (`wednesday`) | 19:10-20:30 |
+| 수요예배 (`wednesday`) | 19:10-20:30 through 2027-01-05, 19:30-20:30 from 2027-01-06 (explicit times take precedence) |
 | 금요기도회 (`friday`) | 20:00-22:00 |
 | 월삭예배 (`monthly`) | 20:00-22:00 |
 | 주일예배 [1부] (`sunday-first`) | 07:00-08:00 |

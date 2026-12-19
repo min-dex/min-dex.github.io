@@ -789,6 +789,10 @@ function worshipReplacementServiceId(service = {}) {
   return typeof id === 'string' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id) && id.toLowerCase() !== String(service?.id || '').toLowerCase() ? id.toLowerCase() : '';
 }
 
+function wednesdayStartTime(date) {
+  return String(date || "").slice(0, 10) >= "2027-01-06" ? "19:30" : "";
+}
+
 // Explicit meeting times win; dawn variants have distinct published start times.
 function worshipServiceTimeRange(service = {}, fallback = null) {
   const source = service._worshipSourceRef || service.source_ref || {};
@@ -796,6 +800,10 @@ function worshipServiceTimeRange(service = {}, fallback = null) {
   const explicit = [service.start_time, service.service_time, source.start_time, source.service_time, source.mindexServiceDocument?.startTime].find(valid);
   const type = WORSHIP_SERVICE_TYPE_ALIASES[service.type_id || service.service_type_id] || service.type_id || service.service_type_id;
   let range = fallback;
+  if (type === 'wednesday') {
+    const start = wednesdayStartTime(service.date || service.service_date);
+    if (start) range = { ...fallback, start, end: fallback?.end || '20:30' };
+  }
   if (type === 'holy-week-dawn') {
     const name = [service.title, service.alias, service.service_alias, source.mindexServiceDocument?.serviceAlias].filter(Boolean).join('').replace(/\s+/g, '');
     const start = name.includes('감사특별새벽기도회') ? '04:55' : name.includes('고난주간') ? '04:50' : '05:00';
