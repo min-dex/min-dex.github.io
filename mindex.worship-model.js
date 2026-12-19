@@ -812,3 +812,48 @@ function worshipServiceTimeRange(service = {}, fallback = null) {
   if (!explicit) return range;
   return { start: explicit, end: valid(source.end_time) ? source.end_time : range?.end || explicit };
 }
+
+function presenterReferenceMediaItemSectionKey(item = {}) {
+  return String(item?._worshipSectionKey || item?.sectionKey || item?.section_key || "").trim();
+}
+
+function isPresenterReferenceMediaItem(item = {}, memo = parseServiceItemMemo(item.memo)) {
+  const sectionKey = presenterReferenceMediaItemSectionKey(item);
+  return Boolean(sectionKey)
+    && ["자료화면", "참고화면"].includes(compactSearchValue(item?.label || ""))
+    && serviceMemoInputMode(memo, item) === "asset";
+}
+
+function isPresenterPreparationCitationItem(item = {}) {
+  const slotKey = serviceItemSlotKey(item);
+  if (isSermonCitationSlotKey(slotKey)) return true;
+  return String(item._worshipSectionKey || "") === "sermon"
+    && /^인용구절\d*$/.test(compactSearchValue(item.label || ""));
+}
+
+// Reorder only media and citation positions within the same sermon. Preserve
+// unrelated elements, media order and the source indices used by the editor.
+function orderSermonMedia(items) {
+  const groups = new Map();
+  items.forEach((item, index) => {
+    if (item._worshipSectionKey !== "sermon") return;
+    const media = isPresenterReferenceMediaItem(item);
+    if (!media && !isPresenterPreparationCitationItem(item)) return;
+    const key = item._worshipSectionId || "sermon";
+    if (!groups.has(key)) groups.set(key, { positions: [], media: [], citations: [] });
+    const group = groups.get(key);
+    group.positions.push(index);
+    (media ? group.media : group.citations).push(item);
+  });
+  let result = items;
+  for (const { positions, media, citations } of groups.values()) {
+    if (!media.length || !citations.length) continue;
+    [...media, ...citations].forEach((item, rank) => {
+      const index = positions[rank];
+      if (item === items[index]) return;
+      if (result === items) result = items.slice();
+      result[index] = { ...item, sort_order: index + 1 };
+    });
+  }
+  return result;
+}
