@@ -4848,6 +4848,12 @@ function groupWorshipElements(sections = [], elements = []) {
       config.connectedPraise || config.connected_praise || sourceRef.connectedPraise || sourceRef.connected_praise,
     );
     const manualSlides = serviceElementManualSlides(element, config, { section, sourceRef });
+    const displayTitle = worshipElementDisplayTitle(element, section, sourceRef, config);
+    // Older department announcements duplicated a whole dated notice in title and body.
+    // Only rebuild those mirrors. Independent titles and separately authored screens survive.
+    const regions = sectionKey === "announcements" && normalizeAnnouncementRegions(config.announcementRegions);
+    const mirrors = text => /^오늘도 (?:청년부|청소년부|어린이부) 예배에 오신/.test(String(text).replaceAll("**", "").trim());
+    const regionScreens = regions && Object.values(regions).filter(text => text.trim());
     const slotKey = deriveWorshipSlotKey({
       element,
       section,
@@ -4866,7 +4872,7 @@ function groupWorshipElements(sections = [], elements = []) {
       sort_order: (Number(section.sort_order) || 0) * 1000 + (Number(element.sort_order) || 0),
       label,
       assignee: element.person || "",
-      raw_title: worshipElementDisplayTitle(element, section, sourceRef, config),
+      raw_title: regions && mirrors(displayTitle) ? regionScreens.join("\n\n") : displayTitle,
       ...(state.singleSongCatalog
         ? state.singleSongCatalog.singleItem({ praise_record_id: element.praise_record_id || null, song_id: element.song_id || null, song_version_id: element.song_version_id || null })
         : { song_id: element.song_id || null, song_version_id: element.song_version_id || null }),
@@ -4892,7 +4898,7 @@ function groupWorshipElements(sections = [], elements = []) {
         announcementRegions: config.announcementRegions,
         introSlide,
         sermonSubtitle: config.sermonSubtitle,
-        slides: manualSlides,
+        slides: regions && mirrors(manualSlides[0]) && manualSlides.slice(1).every(text => /^[①-⑳◈◇◆]/.test(text)) ? regionScreens : manualSlides,
         asset,
         audioAsset,
         audioTiming: normalizeServiceAudioTiming(config.audioTiming),
@@ -7390,7 +7396,7 @@ async function runServiceSave(options, save) {
   state.saving = true;
   updateSaveState();
   const savePromise = (async () => {
-    await saveDirtyServiceTypes();
+    if (!options.bulletinNews) await saveDirtyServiceTypes();
     return save();
   })();
   activeServiceSavePromise = savePromise;
@@ -7454,6 +7460,7 @@ async function saveService(serviceId = state.selectedServiceId, options = {}) {
       state.dirtyServiceStructureIds.delete(serviceId);
     }
     finishServiceSaveDirtyState(unchanged, serviceId);
+    if (unchanged && pendingSundayEditSync.size) await resumeSundayOfferingSync(serviceId);
     if (!options.silent) showToast("예배를 저장했습니다.");
     // The atomic save already refreshes the presenter board incrementally.
     // Keep the mounted editor and its media while saving the displayed service.
@@ -7733,6 +7740,7 @@ async function saveServiceItemPatch(serviceId = state.selectedServiceId, index =
     }
     if (saved.unchanged) clearServiceElementDirty(serviceId, item);
     finishServiceSaveDirtyState(saved.unchanged, serviceId);
+    if (saved.unchanged && pendingSundayEditSync.size) await resumeSundayOfferingSync(serviceId);
     if (!options.silent) showToast("항목을 저장했습니다.");
     // The active editor already owns the saved value and the presenter has
     // refreshed incrementally. Avoid rebuilding the full detail pane after a
@@ -7770,6 +7778,14 @@ async function saveWorshipServiceElementPatch(service, itemId, options = {}) {
     normalizeServiceItemsInCurrentOrder(structuredClone(getServiceItems(serviceId))),
   )).filter((item) => !isUnmodifiedTemplatePlaceholder(item));
   if (!items.some((item) => item.id === targetItemId)) return false;
+  if (options.bulletinNews) {
+    const item = items.find(candidate => candidate.id === targetItemId);
+    if (!existingElementById[targetItemId] || !isAnnouncementTextInputItem(item)
+      || serviceAnnouncementRegions(item).news.trim() !== options.bulletinNews.before
+      || sundayEditSyncHasLocalDraft(serviceId)) throw new Error("예배 광고가 변경됐거나 편집 중입니다. 예배에서 확인해 주세요.");
+    applyServiceAnnouncementRegion(item, "news", options.bulletinNews.value);
+    item._worshipElementTemplateModified = true;
+  }
   const documentService = structuredClone(service);
 
   const elementTypedStateColumns = await worshipElementTypedStateColumns();
@@ -7804,6 +7820,8 @@ async function saveWorshipServiceElementPatch(service, itemId, options = {}) {
   }
   let sourceRef = withServiceDocumentSnapshot(documentService, committedItems);
   const atomic = await worshipAtomicClient();
+  if (options.bulletinNews && (state.presenterPreparationDrafts[serviceId] || sundayEditSyncHasLocalDraft(serviceId) || state.client !== options.bulletinNews.client))
+    throw new Error("예배 편집 상태가 변경되어 광고 저장을 중단했습니다.");
   const committed = await atomic.commit({ serviceId,
     rows: { sections: sectionRow ? [sectionRow] : [], elements: [elementRow] },
     document: sourceRef[MINDEX_SERVICE_DOCUMENT_SOURCE_REF_KEY],
@@ -7843,7 +7861,7 @@ async function saveWorshipServiceElementPatch(service, itemId, options = {}) {
         _worshipElementOrder: item._worshipElementOrder,
       }
       : item);
-  await syncSharedSundayContentAfterSave(
+  if (!options.bulletinNews) await syncSharedSundayContentAfterSave(
     service,
     items.filter((item) => item.id === targetItemId),
     {
@@ -7852,6 +7870,7 @@ async function saveWorshipServiceElementPatch(service, itemId, options = {}) {
     },
   );
   refreshPresenterForService(serviceId, { renderControls: !serviceHasPendingTextEdits(serviceId) });
+  if (options.bulletinNews) return { news:serviceAnnouncementRegions(savedItem).news.trim() };
   return { unchanged };
 }
 
@@ -7920,7 +7939,15 @@ async function syncSharedSundayContentAfterSave(sourceService, sourceItems = [],
       continue;
     }
     try {
-      await persistSundayEditSync(job, options);
+      const result = await persistSundayEditSync(job, options);
+      if (result === "awaiting-order") {
+        job.awaitingOrder = true;
+        try { await persistPendingSundayEditSync(); } catch {
+          delete job.awaitingOrder;
+          throw new Error("봉헌찬송 연동 대기를 저장하지 못했습니다.");
+        }
+        continue;
+      }
       pendingSundayEditSync.delete(jobKey);
       retryRecordPersisted = await persistPendingSundayEditSync() && retryRecordPersisted;
     } catch (error) {
@@ -7938,8 +7965,40 @@ async function syncSharedSundayContentAfterSave(sourceService, sourceItems = [],
 const SUNDAY_EDIT_SYNC_STORAGE_KEY = "mindex.worship.edit-sync.v1";
 const pendingSundayEditSync = readPendingSundayEditSync();
 
+// A date-only draft cannot accept a patch. Resume after its own first save,
+// without adopting another tab's baseline or overwriting a local selection.
+async function resumeSundayOfferingSync(serviceId) {
+  for (const [key,job] of pendingSundayEditSync) {
+    if (!job.awaitingOrder || job.targetId !== serviceId || job.key !== "offering-hymn") continue;
+    if (sundayEditSyncHasLocalDraft(serviceId) || sundayEditSyncHasLocalDraft(job.sourceServiceId)) continue;
+    const source = state.services.find(row => row.id === job.sourceServiceId);
+    const target = state.services.find(row => row.id === serviceId);
+    if (!source || !target) continue;
+    try {
+      const atomic = await worshipAtomicClient();
+      const latest = await atomic.read(source.id, { adopt: false });
+      if (pendingSundayEditSync.get(key) !== job || sundayEditSyncHasLocalDraft(source.id)) continue;
+      const fresh = normalizeWorshipService(latest.service);
+      const items = groupWorshipElements(latest.sections, latest.elements)[source.id] || [];
+      const hymns = items.filter(item => sundaySharedContentKey(item, fresh) === job.key);
+      if (fresh.date === target.date && fresh.type_id === source.type_id && hymns.length === 1
+        && !allGenerationsHasOfferingReplacement(fresh, items)
+        && sundayEditSyncEligible(hymns[0], fresh)
+        && sundaySharedContentTypesForItem(hymns[0], fresh).includes(worshipAppServiceTypeId(target.type_id))
+        && sundayEditSyncSignature(hymns[0]) === sundayEditSyncSignature(job.item)) {
+        if (await persistSundayEditSync(job) === "awaiting-order") continue;
+      }
+      if (pendingSundayEditSync.get(key) === job) pendingSundayEditSync.delete(key);
+    } catch (error) {
+      delete job.awaitingOrder;
+      showToast(`예배는 저장됐지만 봉헌찬송 연동을 다시 확인해 주세요. ${error.message}`, "error");
+    }
+    await persistPendingSundayEditSync();
+  }
+}
+
 function hasPendingSundayEditSync(serviceId) {
-  return [...pendingSundayEditSync.values()].some((job) => job.sourceServiceId === serviceId);
+  return [...pendingSundayEditSync.values()].some((job) => job.sourceServiceId === serviceId && !job.awaitingOrder);
 }
 
 function readPendingSundayEditSync() {
@@ -8177,6 +8236,9 @@ async function persistSundayEditSync(job, options = {}) {
   const matches = items.filter((item) => sundaySharedContentKey(item, freshService) === job.key);
   // Never create template placeholders or reinterpret substitute elements as shared content.
   if (!matches.length && job.key === "offering-hymn" && !allGenerationsHasOfferingReplacement(freshService, items)) {
+    if (serviceRow.status === "draft" && serviceRow.source_ref?.auto_generated === true
+      && !sections.length && !elements.length && !serviceRow.source_ref.mindexServiceDocument
+      && !String(serviceRow.notes || "").trim()) return "awaiting-order";
     throw new Error(`${label}: 봉헌찬송 항목이 없습니다. 해당 예배 순서를 확인해 주세요. 다른 항목은 덮어쓰지 않았습니다.`);
   }
   if (matches.length !== 1 || !sundayEditSyncEligible(matches[0], freshService)) return;
@@ -8186,6 +8248,7 @@ async function persistSundayEditSync(job, options = {}) {
     && !item.song_id && !item.version_id && !item.song_version_id
     && !String(item.raw_title || "").trim()
     && !(parseServiceItemMemo(item.memo).slides || []).some(slide => String(slide || "").trim());
+  if (job.awaitingOrder && !emptyThirdHymn) return;
   if (!emptyThirdHymn && sundayEditSyncSignature(item) !== sundayEditSyncSignature(job.previous)
     && !(job.previousSignatures || []).some(signature => sundayEditSyncPreviousSignatureMatches(signature, item))
     && sundayEditSyncSignature(item) !== sundayEditSyncSignature(job.item)) throw conflict();
@@ -8210,8 +8273,9 @@ async function persistSundayEditSync(job, options = {}) {
     delete patch.source_ref.scriptureReference;
     delete patch.source_ref.scripture_reference;
   }
-  if (next.song_id) patch.song_version_id = next.version_id || next.song_version_id || null;
+  if (next.song_id && !patch.praise_record_id) patch.song_version_id = next.version_id || next.song_version_id || null;
   patch.updated_at = new Date().toISOString();
+  if (sundayEditSyncHasLocalDraft(target.id)) throw conflict();
   const nextItems = items.map((candidate) => candidate.id === item.id ? next : candidate);
   const previousDocument = serviceDocumentSnapshotFromRef(freshService);
   const sourceText = previousDocument?.sourceText
@@ -10229,31 +10293,6 @@ function updateFormField(field) {
   updateSaveState();
 }
 
-function addForm(type) {
-  const song = getSelectedSong();
-  if (!song) return;
-
-  state.forms.push(
-    withLocalId({
-      id: null,
-      song_id: getSelectedVersionId(),
-      part_type: type,
-      part_number: null,
-      lyrics: "",
-      sort_order: state.forms.length + 1,
-    }),
-  );
-  state.forms = normalizeForms(state.forms);
-  state.dirty.forms = true;
-  renderDetail();
-  updateSaveState();
-  requestAnimationFrame(() => {
-    const field = refs.detailPane.querySelector(`[data-form-field="lyrics"][data-index="${state.forms.length - 1}"]`);
-    field?.focus({ preventScroll: true });
-    field?.scrollIntoView({ block: "nearest" });
-  });
-}
-
 async function assertPraiseVersionsUnused(versionIds) {
   const ids = versionIds.filter(isUuid);
   if (!ids.length) return;
@@ -10384,54 +10423,6 @@ function addVersion(sourceVersionId = getSelectedVersionId()) {
   persistUiState();
   renderDetail();
   updateSaveState();
-}
-
-async function runVersionFormAction(action, index, versionId) {
-  if (state.saving) return;
-  if (versionId && versionId !== getSelectedVersionId()) {
-    const song = getSelectedSong();
-    const version = song?.versions?.find(candidate => candidate.id === versionId);
-    const form = version && getFormsForVersion(version)[index];
-    if (!form) return;
-    if (action === "copy") { copyText(form.lyrics || ""); return; }
-    await selectVersion(versionId);
-    if (getSelectedSong()?.id !== song.id || getSelectedVersionId() !== versionId || state.forms[index]?.id !== form.id) return;
-  }
-  await runFormAction(action, index);
-}
-
-async function runFormAction(action, index) {
-  const form = state.forms[index];
-  if (!form) return;
-  const shouldAutoSave = action === "mark-reviewed";
-
-  if (action === "up" && index > 0) {
-    [state.forms[index - 1], state.forms[index]] = [state.forms[index], state.forms[index - 1]];
-  }
-
-  if (action === "down" && index < state.forms.length - 1) {
-    [state.forms[index + 1], state.forms[index]] = [state.forms[index], state.forms[index + 1]];
-  }
-
-  if (action === "copy") {
-    copyText(form.lyrics || "");
-    return;
-  }
-
-  if (action === "mark-reviewed") {
-    form.review_status = "reviewed";
-    delete form.import_source;
-  }
-
-  if (action === "delete") {
-    state.forms.splice(index, 1);
-  }
-
-  state.forms = normalizeForms(state.forms);
-  state.dirty.forms = true;
-  renderDetail();
-  updateSaveState();
-  if (shouldAutoSave) await saveAll();
 }
 
 async function runVersionAction(action) {
@@ -15282,6 +15273,7 @@ function mountServiceBulletinWorkbench(service) {
     saveTemplate: saveBulletinTemplate,
     loadSource: window.MindexBulletin.createSourceLoader(bulletinClient, loadServiceBulletinSource),
     onEditWorship: openBulletinWorshipItem,
+    saveAnnouncement: (id,itemId,before,value) => saveBulletinAnnouncement(bulletinClient,id,itemId,before,value),
     onServiceChange: id => {
       const selected = state.services.find(candidate => candidate.id === id);
       if (!selected || !serviceSupportsBulletin(selected)) return false;
@@ -23273,7 +23265,7 @@ function compareServiceItemsByTemplateHierarchy(a = {}, b = {}) {
   if (templateProjectionSectionKey(a) === "offering" && templateProjectionSectionKey(b) === "offering") {
     const aPrayer = compactSearchValue(a.label || "") === "봉헌기도";
     const bPrayer = compactSearchValue(b.label || "") === "봉헌기도";
-    if (aPrayer !== bPrayer) return aPrayer ? 1 : -1;
+    if (aPrayer !== bPrayer && !(a._worshipElementTemplateModified && b._worshipElementTemplateModified)) return aPrayer ? 1 : -1;
   }
   const elementA = Number(a._worshipElementOrder) || Number.POSITIVE_INFINITY;
   const elementB = Number(b._worshipElementOrder) || Number.POSITIVE_INFINITY;

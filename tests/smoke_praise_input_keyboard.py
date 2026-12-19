@@ -56,6 +56,18 @@ try:
             }""")
             print(engine, result or 'PASS composition/229 ignored; Enter saves once; Escape/Tab do not save; focus/caret/content preserved', flush=True)
             failures.extend((engine, item) for item in result)
+            page.evaluate("""() => {
+              state.forms=normalizeForms([1,2,3].map(n=>({id:crypto.randomUUID(),song_id:state.selectedVersionId,
+                part_type:'Verse',part_number:n,label:'Verse '+n,lyrics:'Line '+n})));
+              renderDetail();
+            }""")
+            last=page.evaluate('state.forms[2].id')
+            page.locator('[data-form-action="delete"][data-index="1"]').click(timeout=4000)
+            assert page.evaluate("state.forms[1].id") == last
+            assert page.evaluate("state.forms[1].lyrics") == 'Line 3'
+            assert page.locator('.form-type-select').nth(1).locator('option:checked').inner_text() == 'Verse 2'
+            page.evaluate("addForm('Verse')")
+            assert page.evaluate("normalizeForms(state.forms).map(displayLabel)") == ['Verse 1','Verse 2','Verse 3']
             page.set_viewport_size({'width':390, 'height':844})
             page.locator('[data-open-metadata]').click()
             field = page.locator('[data-song-field="subtitle"]')

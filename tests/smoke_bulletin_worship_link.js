@@ -94,6 +94,11 @@ async () => {
  window.linkEditor=B.mount(host,{serviceId:id,scope:'linked-fixture',documents:linkDocuments,services:[{id,label:'청소년부'}],
    loadSource:async()=>({...structuredClone(window.linkSource),monthlySchedule:structuredClone(window.monthlySchedule)}),
    loadDraft:async()=>({revision:1,...B.storedValue(doc)}),saveDraft:async()=>{throw Error('Unexpected weekly write')},
+   saveAnnouncement:async(sid,item,before,value)=>{
+     if(sid!==id||item!==linkSource.editTargets.announcements||before!==linkSource.news)throw Error('wrong announcement target');
+     if(!window.allowNews)throw Error('광고 충돌');
+     return linkSource.news=value;
+   },
    onEditWorship:(...target)=>window.editNavigation.push(target),
    saveMonthlySchedule:async(month,events,revision)=>{
      if(month!==window.monthlySchedule.month||revision!==window.monthlySchedule.revision)throw Error('공통 일정이 변경되었습니다.');

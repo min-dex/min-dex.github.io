@@ -84,7 +84,8 @@ function patchPresenterControlTree(current, next) {
   // Input events already retain its draft; remote/preview refreshes must not rewrite it.
   if (current.matches?.('.svc-presenter-input-rail')
     && current.dataset.serviceId === next.dataset?.serviceId
-    && current.contains(document.activeElement)) {
+    && current.contains(document.activeElement)
+    && !document.activeElement.closest("[data-service-section-action]")) {
     return false;
   }
   if (current.isEqualNode(next)) return true;
@@ -94,6 +95,12 @@ function patchPresenterControlTree(current, next) {
   }
   if (current.nodeType !== Node.ELEMENT_NODE) {
     current.textContent = next.textContent;
+    return true;
+  }
+  // A positional patch must not transfer dirty textarea values to a different item.
+  if ((current.matches(".service-outline-element") && current.dataset.inlineElementId !== next.dataset.inlineElementId)
+    || (current.matches(".svc-board-subgroup-control-item") && current.dataset.serviceItemId !== next.dataset.serviceItemId)) {
+    current.replaceWith(next.cloneNode(true));
     return true;
   }
   // Preview geometry belongs to the mounted frame, not the slide markup.

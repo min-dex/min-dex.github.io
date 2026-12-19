@@ -30,6 +30,17 @@ try:
    assert field.input_value()=='1. 작성 중 대지'
    assert field.evaluate('(el)=>el===document.activeElement && el.selectionStart===4')
    assert '변경된 소식' in page.locator('.bulletin-canvas').inner_text()
+   news=page.locator('[data-bulletin-news]')
+   assert news.input_value()=='① 변경된 소식'
+   news.fill('① 새 광고')
+   assert page.locator('[data-bulletin-print]').is_disabled()
+   page.locator('[data-bulletin-news-save]').click()
+   page.wait_for_function("document.querySelector('[data-bulletin-news-status]').textContent==='광고 충돌'",timeout=3000)
+   assert news.input_value()=='① 새 광고' and page.locator('[data-bulletin-news-reset]').is_visible()
+   page.evaluate('window.allowNews=true')
+   page.locator('[data-bulletin-news-save]').click()
+   page.wait_for_function("linkSource.news==='① 새 광고' && document.querySelector('.bulletin-canvas').textContent.includes('새 광고')",timeout=3000)
+   assert field.input_value()=='1. 작성 중 대지'
    page.locator('[data-bulletin-section=monthly] summary').click()
    schedule = page.locator('[data-bulletin-shared-schedule]')
    assert '세 부서 공통' in schedule.locator('..').text_content()

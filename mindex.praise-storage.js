@@ -669,3 +669,89 @@ function matchingPraiseCandidates(lookups, titleOnly) {
   }
   return Array.from(positions).sort((a,b) => a-b).map(i => songs[i]);
 }
+
+// Form editing actions stay with the selected praise version.
+function addForm(type) {
+  const song = getSelectedSong();
+  if (!song) return;
+
+  state.forms.push(
+    withLocalId({
+      id: null,
+      song_id: getSelectedVersionId(),
+      part_type: type,
+      part_number: null,
+      lyrics: "",
+      sort_order: state.forms.length + 1,
+    }),
+  );
+  state.forms = normalizeForms(state.forms);
+  state.dirty.forms = true;
+  renderDetail();
+  updateSaveState();
+  requestAnimationFrame(() => {
+    const field = refs.detailPane.querySelector(`[data-form-field="lyrics"][data-index="${state.forms.length - 1}"]`);
+    field?.focus({ preventScroll: true });
+    field?.scrollIntoView({ block: "nearest" });
+  });
+}
+
+async function runVersionFormAction(action, index, versionId) {
+  if (state.saving) return;
+  if (versionId && versionId !== getSelectedVersionId()) {
+    const song = getSelectedSong();
+    const version = song?.versions?.find(candidate => candidate.id === versionId);
+    const form = version && getFormsForVersion(version)[index];
+    if (!form) return;
+    if (action === "copy") { copyText(form.lyrics || ""); return; }
+    await selectVersion(versionId);
+    if (getSelectedSong()?.id !== song.id || getSelectedVersionId() !== versionId || state.forms[index]?.id !== form.id) return;
+  }
+  await runFormAction(action, index);
+}
+
+async function runFormAction(action, index) {
+  const form = state.forms[index];
+  if (!form) return;
+  const shouldAutoSave = action === "mark-reviewed";
+
+  if (action === "up" && index > 0) {
+    [state.forms[index - 1], state.forms[index]] = [state.forms[index], state.forms[index - 1]];
+  }
+
+  if (action === "down" && index < state.forms.length - 1) {
+    [state.forms[index + 1], state.forms[index]] = [state.forms[index], state.forms[index + 1]];
+  }
+
+  if (action === "copy") {
+    copyText(form.lyrics || "");
+    return;
+  }
+
+  if (action === "mark-reviewed") {
+    form.review_status = "reviewed";
+    delete form.import_source;
+  }
+
+  if (action === "delete") {
+    // Compact only a consecutive base run in the editor, never imported gaps on load.
+    const peers = state.forms.filter(row => row.part_type === form.part_type);
+    const numbers = [...new Set(peers.map(row => row.part_number))].sort((a,b) => a-b);
+    const removed = form.part_number;
+    state.forms.splice(index, 1);
+    if (removed && numbers.every((n,i) => n === i+1)
+      && !peers.some(row => row !== form && row.part_number === removed)) {
+      for (const row of peers) {
+        if (row.part_number <= removed) continue;
+        row.part_number -= 1;
+        row.label = formatFormPartLabel(row.part_type, row.part_number, row.part_variant);
+      }
+    }
+  }
+
+  state.forms = normalizeForms(state.forms);
+  state.dirty.forms = true;
+  renderDetail();
+  updateSaveState();
+  if (shouldAutoSave) await saveAll();
+}

@@ -135,6 +135,31 @@ def main():
                   const songsBeforeAudit=state.songs;
                   state.songs=['old-song','new-song'].map((id,index)=>({id,title:'검증 찬송 '+index,hymn_no:index+1,praise_type:'hymn',versions:[]}));
                   const loadSongsBeforeAudit=loadSongsForIds;loadSongsForIds=async()=>{};
+                  reset();
+                  const offeringPrior=musicItem(source,'offering.praise','봉헌찬송','score_db','old-song');
+                  const changed={...offeringPrior,song_id:'new-song',_worshipSharedContentDirty:true};
+                  const originRows=buildWorshipPersistenceRows(source,[changed],{},{},{elementTypedStateColumns:typed});
+                  state.worshipSections=originRows.sections;state.worshipElements=originRows.elements;
+                  serviceRow.status='draft';serviceRow.source_ref={auto_generated:true};
+                  db={sections:[],elements:[]};
+                  pendingSundayEditSync.clear();
+                  await syncSharedSundayContentAfterSave(source,[changed],{previousItems:[offeringPrior],elementTypedStateColumns:typed});
+                  check(writes.length===0&&pendingSundayEditSync.size===1&&[...readPendingSundayEditSync().values()][0]?.awaitingOrder
+                    &&!hasPendingSundayEditSync(sid),'empty auto draft must defer without dirty save');
+                  const mock=await worshipAtomicClient(), originalRead=mock.read, originalTyped=worshipElementTypedStateColumns;
+                  mock.read=async(id,opts)=>id===sid&&opts?.adopt===false
+                    ?{service:{id:sid,service_type_id:'sun_2nd',service_date:source.date},...clone(originRows)}:originalRead();
+                  worshipAtomicClient=async()=>mock;worshipElementTypedStateColumns=async()=>typed;
+                  const vacant=musicItem(target,'offering.praise','봉헌찬송','score_db',null);
+                  db=clone(buildWorshipPersistenceRows(target,[vacant],{}, {},{elementTypedStateColumns:typed}));
+                  const waiting=[...pendingSundayEditSync.entries()][0];
+                  await resumeSundayOfferingSync(tid);
+                  check(writes.length===1&&db.elements[0].song_id==='new-song'&&!pendingSundayEditSync.size,'first save did not resume');
+                  pendingSundayEditSync.set(...waiting);
+                  db.elements[0].song_id='old-song';
+                  await resumeSundayOfferingSync(tid);
+                  check(writes.length===1&&!pendingSundayEditSync.size,'explicit selection overwritten');
+                  worshipElementTypedStateColumns=originalTyped;mock.read=originalRead;
                   for(const [targetMode,sourceMode] of [['score_db','lyrics_db'],['lyrics_db','score_db']]) {
                     reset();
                     const local=musicItem(target,'offering.praise','봉헌찬송',targetMode,'old-song');

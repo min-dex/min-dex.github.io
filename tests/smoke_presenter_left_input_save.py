@@ -40,6 +40,7 @@ try:
                         slides:[regions.welcome,regions.news,regions.footer]});
                       const typed={inputMode:true,contentState:true};
                       worshipElementTypedStateColumns=async()=>typed;
+                      const originalRefresh=refreshPresenterForService;
                       refreshPresenterForService=()=>{};
                       const rows=buildWorshipPersistenceRows(service,items,{}, {},{elementTypedStateColumns:typed});
                       sanitizeWorshipPersistenceRows(rows,{elementTypedStateColumns:typed});compactWorshipPersistenceRows(rows);
@@ -78,6 +79,27 @@ try:
 
                       state.module='presenter';state.serviceTypes=[{id:'fixture',name:'검증 예배'}];state.serviceError='';state.connectionError='';state.search='';
                       document.body.dataset.module='presenter';document.body.classList.remove('ui-booting');
+                      renderServiceList();renderPresenterDetail();
+                      const supported=serviceSupportsBulletin;
+                      serviceSupportsBulletin=row=>row.id===sid;
+                      const newsId=db.elements[0].id;
+                      const historic=structuredClone(db.elements);
+                      historic[0].body=historic[0].title='오늘도 **청소년부 예배**에 오신 여러분을 환영합니다.\\n\\n① 11월 1일 이전 소식';
+                      delete historic[0].config.bodySlideLengths;
+                      const current=groupWorshipElements(db.sections,historic)[sid].find(t=>t.id===newsId);
+                      check(!current.raw_title.includes('11월')&&!parseServiceItemMemo(current.memo).slides.join('').includes('11월')&&current.raw_title.includes(regions.news)&&historic[0].body.includes('11월'),'stale announcement mirror');
+                      historic[0].config.announcementRegions={welcome:'',news:'',footer:''};
+                      const empty=groupWorshipElements(db.sections,historic)[sid].find(t=>t.id===newsId);
+                      check(!empty.raw_title&&!parseServiceItemMemo(empty.memo).slides.length,'cleared announcement revived');
+
+                      const savedNews=await saveBulletinAnnouncement(state.client,sid,newsId,regions.news,'① 주보 수정');
+                      check(savedNews==='① 주보 수정'&&writes.at(-1).elementPatches.length===1&&writes.at(-1).elementPatches[0].id===newsId,'wrong bulletin patch');
+                      let refused=false;
+                      try{await saveBulletinAnnouncement(state.client,sid,newsId,regions.news,'stale')}catch{refused=true}
+                      check(refused&&writes.length===1,'stale bulletin overwrote worship');
+                      await saveBulletinAnnouncement(state.client,sid,newsId,savedNews,regions.news);
+                      serviceSupportsBulletin=supported;
+                      writes.length=0;
                       renderServiceList();renderPresenterDetail();
                       for(const toggle of refs.songList.querySelectorAll('[data-presenter-inline-toggle]'))toggle.click();
                       const field=refs.songList.querySelector('[data-presenter-preparation-field-label="광고"]');
@@ -170,6 +192,23 @@ try:
                       returned=refs.songList.querySelector('[data-presenter-preparation-field]');
                       check(returned.value==='아직 반영하지 않은 입력'&&!returned.closest('.svc-outline-editor').hidden,'collapse/reopen lost pending input');
                       check(JSON.stringify(state.presenter)===beforeOutput,'service return changed output');
+                      refreshPresenterForService=originalRefresh;
+                      const order=()=>[...refs.songList.querySelectorAll('.service-outline-row--section')].map(el=>el.dataset.serviceOutlineItemId);
+                      const board=()=>[...refs.detailPane.querySelectorAll('.svc-board-subgroup-control-item[data-service-item-id]')].map(el=>el.dataset.serviceItemId);
+                      const [one,two]=order();
+                      const down=refs.songList.querySelector('[data-service-section-action=down]');
+                      down.focus();down.click();
+                      check(one&&two&&order()[0]===two&&board().indexOf(two)>=0&&board().indexOf(two)<board().indexOf(one),JSON.stringify({one,two,left:order(),board:board()}));
+                      const pendingField=refs.songList.querySelector('[data-inline-element-id="'+one+'"] [data-presenter-preparation-field]');
+                      check(pendingField?.value==='아직 반영하지 않은 입력','section move detached pending input');
+                      const pair=state.serviceItems[sid].slice(0,2);
+                      const extra={...pair[0],id:crypto.randomUUID(),label:'추가 항목',raw_title:'다음',_worshipElementOrder:2,_worshipSlotKey:'test.extra'};
+                      state.serviceItems[sid]=normalizeServiceItemsInCurrentOrder([pair[0],extra,...state.serviceItems[sid].slice(1)]);
+                      renderServiceList();renderPresenterDetail();
+                      const move=refs.detailPane.querySelector('[data-presenter-inline-item-action=down][data-service-item-index="0"]');
+                      check(move,'missing element move');move.focus();move.click();
+                      const children=[...refs.songList.querySelectorAll('[data-inline-element-id]')].map(el=>el.dataset.inlineElementId);
+                      check(board()[0]===extra.id&&board()[1]===two&&children.indexOf(extra.id)>=0&&children.indexOf(extra.id)<children.indexOf(two),JSON.stringify({two,extra:extra.id,children,board:board()}));
                       return 'PASS real input/save retry/reopen, service return, inline save confirmation and pending preservation';
     }''',theme),flush=True)
     page.unroute_all(behavior='wait')
