@@ -4191,6 +4191,7 @@ function autoUpcomingPublicServiceTargets(baseDate = new Date()) {
   };
 
   const wednesday = nextDateForWeekday(3, "wednesday");
+  const wednesdayStart = wednesdayStartTime(wednesday);
   const friday = nextDateForWeekday(5, "friday");
   const fridayTarget = autoFridayServiceTarget(friday);
   const sunday = nextDateForWeekday(0, "sunday-main");
@@ -4198,7 +4199,10 @@ function autoUpcomingPublicServiceTargets(baseDate = new Date()) {
   const skippedSundayServiceTypes = calendarSkippedServiceTypesForDate(sunday);
   const sundayMainVariant = sundayMainWorshipServiceVariantForDate(sunday);
   return [
-    { typeId: "wednesday", date: wednesday },
+    {
+      typeId: "wednesday", date: wednesday,
+      ...(wednesdayStart ? { sourceRef: { start_time: wednesdayStart } } : {}),
+    },
     fridayTarget,
     { typeId: "sunday-first", date: sunday },
     { typeId: "sunday-second", date: sunday },
@@ -4221,8 +4225,8 @@ function autoUpcomingPublicServiceTargets(baseDate = new Date()) {
 }
 
 const FRIDAY_SERVICE_VARIANT_START_DATE = "2026-08-01";
-const REGULAR_FRIDAY_SERVICE_DATE_OVERRIDES = new Set([
-  "2026-11-27",
+const DISTRICT_UNION_FRIDAYS = new Set([
+  "2026-08-28", "2026-09-25", "2026-10-23",
 ]);
 
 const FRIDAY_SERVICE_VARIANTS = {
@@ -4292,13 +4296,16 @@ function fridayWeekOfMonth(dateValue = "") {
 function fridayServiceVariantForDate(dateValue = "") {
   const date = String(dateValue || "").trim().slice(0, 10);
   if (!date || date < FRIDAY_SERVICE_VARIANT_START_DATE) return null;
-  if (REGULAR_FRIDAY_SERVICE_DATE_OVERRIDES.has(date)) return null;
   const week = fridayWeekOfMonth(date);
+  if (week === 4 && !DISTRICT_UNION_FRIDAYS.has(date)) return null;
   if ((week === 2 || week === 3) && date.slice(0, 7) !== "2026-08") return null;
   return FRIDAY_SERVICE_VARIANTS[week] || null;
 }
 
 function autoFridayServiceTarget(date = "") {
+  if (date === "2026-12-25") {
+    return { typeId: "special", date, alias: "성탄예배", sourceRef: { start_time: "10:30" } };
+  }
   const variant = fridayServiceVariantForDate(date);
   if (!variant) return { typeId: "friday", date };
   return {
@@ -15899,6 +15906,7 @@ const AUTO_UPCOMING_PUBLIC_SERVICE_TYPES = [
   "wednesday",
   "friday",
   "monthly",
+  "special",
   "sunday-first",
   "sunday-second",
   "sunday-main",

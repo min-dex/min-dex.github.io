@@ -6,6 +6,26 @@ vm.runInContext(`
 const target='a9208dff-ed16-408d-836f-c43160fa3cbc',source='10000000-0000-4000-8000-000000000001';
 const replaced={id:source,type_id:'friday',date:'2026-11-13',alias:'다니엘기도회 대체 · 정규 집회 없음',_worshipSourceRef:{no_gathering:true,replacement_service_id:target}};
 state.services=[replaced,{id:target,type_id:'special',date:'2026-11-01',alias:'다니엘기도회'}];state.serviceItems={[source]:[],[target]:[]};
+for (const [date,start] of [['2026-12-30','19:10'],['2027-01-06','19:30'],['2027-01-13','19:30']]) {
+ const row={type_id:'wednesday',date};
+ assert.equal(worshipServiceTimeRange(row,SERVICE_TIME_WINDOWS.wednesday).start,start);
+ assert.equal(worshipServiceTimeRange({service_type_id:'wed',service_date:date},SERVICE_TIME_WINDOWS.wednesday).start,start);
+ assert.equal(serviceTimeWindow(row).end.getHours(),20);
+ assert.equal(serviceTimeWindow(row).end.getMinutes(),30);
+ assert.equal(serviceStartSortMinutes({...row,_worshipSourceRef:{start_time:'18:00'}}),1080);
+}
+const janWed=autoUpcomingPublicServiceTargets(new Date(2027,0,4,12)).find(t=>t.typeId==='wednesday');
+assert.equal(janWed.date,'2027-01-06');
+assert.equal(janWed.sourceRef.start_time,'19:30');
+const christmasTargets=autoUpcomingPublicServiceTargets(new Date(2026,11,21,12)).filter(t=>t.date==='2026-12-25');
+assert.equal(christmasTargets.length,1);
+const christmas=christmasTargets[0];
+assert.equal(christmas.typeId,'special');
+const meeting={id:target,type_id:'special',date:christmas.date,alias:christmas.alias,_worshipSourceRef:christmas.sourceRef};
+assert.equal(serviceStartSortMinutes(meeting),630);
+assert.ok(worshipServiceMatchesAutoTarget(meeting,christmas));
+assert.ok(!worshipServiceMatchesAutoTarget({...meeting,alias:'다른 예배'},christmas));
+assert.ok(renderServiceDateCard(meeting).includes('성탄예배'));
 const before=JSON.stringify(replaced);
 assert.equal(worshipReplacementServiceId(replaced),target);
 assert.equal(resolveServiceNavigationId(source),target);

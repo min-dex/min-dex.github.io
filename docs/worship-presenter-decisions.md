@@ -819,7 +819,7 @@ Small visual polish that does not alter behavior does not need an entry.
 - Home selects public Worship by each service's actual KST meeting window, not
   by service date alone. A currently running service is shown before the next
   future service.
-- Regular windows are: 수요예배 `19:10-20:30`, 금요기도회 and 월삭예배
+- Regular windows are: 수요예배 `19:10-20:30` through 2027-01-05 and `19:30-20:30` from 2027-01-06, 금요기도회 and 월삭예배
   `20:00-22:00`, 주일예배 [1부] `07:00-08:00`, [2부] `08:50-10:00`,
   [3부] `10:50-12:00`, and 주일오후예배 `13:20-14:30`.
 - Department and special services have no inferred time window. Until they
@@ -1051,9 +1051,11 @@ Small visual polish that does not alter behavior does not need an entry.
 ## Service Auto-Schedule Rules
 - 금요 2주 문화예배와 3주 삼삼오오예배의 자동 배정은 2026년 8월에만
   적용한다. 이후 2·3주는 기본 금요기도회이며, 명시적으로 지정한 개별
-  예외는 유지한다. 1주 월삭예배와 4주 구역연합예배 규칙은 유지한다.
-- 2026-11-27은 4주차라도 구역연합예배가 아닌 일반 금요기도회다. 날짜별
-  일반 예배 override는 별명과 `friday_variant` 자동 메타데이터를 만들지 않는다.
+  예외는 유지한다. 1주 월삭예배는 유지한다.
+- 구역연합예배 자동 지정은 2026-08-28, 09-25, 10-23에만 적용한다.
+  11-27부터 넷째 금요일도 일반 금요기도회이며 별도 지정한 예배는 보존한다.
+- 2026-12-25에는 금요기도회 대신 특별예배 성탄예배(오전 10:30)를 생성한다.
+  기존 금요 초안은 집회 없음으로 표시하고 성탄예배로 연결한다.
 - 어린이부 예배, 청소년부 예배, 청년부 예배는 주일 자동 생성 대상이다.
 - 단, 해당 주일의 교회력 `church_schedule`에 `온세대 찬양예배`가
   명시된 경우에만 어린이부, 청소년부, 청년부 예배를 별도로 생성하지
