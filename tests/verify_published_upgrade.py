@@ -142,13 +142,17 @@ def file_matches(path, record):
     return digest.hexdigest() == record['sha256']
 
 
-def obtain_published_installer(installer, record, version, token):
+# Bound retained disk use on both cold and warm runners. All versions still run.
+CACHED_VERSIONS = frozenset(sorted(PUBLISHED_SOURCES, key=lambda v: tuple(map(int, v.split('.'))))[-4:])
+
+
+def obtain_published_installer(installer, record, version, token, *, cache=True):
     """Download once per immutable asset; a runner cache only replaces the transfer.
 
     Every cached byte is checked against the pinned size and SHA-256 before use,
     so a stale or damaged cache falls back to the published asset.
     """
-    folder = os.environ.get('MINDEX_PUBLISHED_CACHE', '')
+    folder = os.environ.get('MINDEX_PUBLISHED_CACHE', '') if cache else ''
     cached = Path(folder) / (record['sha256'] + '-' + record['file']) if folder else None
     if cached and cached.is_file() and not cached.is_symlink():
         # A read-only installer can share an inode in the disposable runner.
@@ -209,7 +213,7 @@ def main():
         record = asset_record(published[previous], previous, target)
         with tempfile.TemporaryDirectory(prefix='mindex-published-download-') as folder:
             installer = Path(folder) / record['file']
-            obtain_published_installer(installer, record, previous, token)
+            obtain_published_installer(installer, record, previous, token, cache=previous in CACHED_VERSIONS)
             state = receipt_dir / (previous + '-install.json')
             proof = receipt_dir / (previous + '-proof.json')
             subprocess.run([sys.executable, 'tests/install_test_fixture.py', str(installer), str(state), 'internal'], check=True)
@@ -243,13 +247,13 @@ def main():
             remove_completed_tree(root)
             saved = json.loads(proof.read_text(encoding='utf-8'))
             profile = Path(saved['profile']).parent
-            token = saved['token']
-            assert len(token) == 32 and all(c in '0123456789abcdef' for c in token)
+            profile_id = saved['token']
+            assert len(profile_id) == 32 and all(c in '0123456789abcdef' for c in profile_id)
             assert profile.parent.resolve() == Path(tempfile.gettempdir()).resolve()
-            assert not profile.is_symlink() and profile.name == 'mindex-isolated-upgrade-' + token
+            assert not profile.is_symlink() and profile.name == 'mindex-isolated-upgrade-' + profile_id
             marker = profile / 'fixture-only.json'
             assert not marker.is_symlink()
-            assert json.loads(marker.read_text(encoding='utf-8')) == {'token': token, 'appId': 'kr.mindex.app.test'}
+            assert json.loads(marker.read_text(encoding='utf-8')) == {'token': profile_id, 'appId': 'kr.mindex.app.test'}
             remove_completed_tree(profile)
             print(f'PASS published {previous} -> {version} {target}; synthetic data preserved', flush=True)
 

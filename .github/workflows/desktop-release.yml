@@ -340,7 +340,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/published-installers
-          key: published-installers-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tests/fixtures/published-desktop-upgrades.json') }}
+          key: published-installers-last4-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tests/fixtures/published-desktop-upgrades.json') }}
       - name: Verify preservation from published versions
         if: ${{ !inputs.publish_release }}
         shell: bash

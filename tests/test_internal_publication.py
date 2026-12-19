@@ -193,6 +193,27 @@ class PublishedUpgradeIdentity(unittest.TestCase):
   self.assertEqual(public.full_url,request.full_url+'&public=1')
   self.assertEqual(public.get_header('Accept'),'application/octet-stream')
 
+ def test_all_baselines_verified_with_bounded_cache(self):
+  import verify_published_upgrade as upgrade
+  versions=list(upgrade.PUBLISHED_SOURCES)
+  self.assertEqual(upgrade.CACHED_VERSIONS,set(versions[-4:]))
+  with tempfile.TemporaryDirectory() as folder:
+   root=pathlib.Path(folder);cache=root/'cache'
+   def download(dest,record,version,token):
+    dest.write_text(version)
+   with patch.dict(os.environ,{'MINDEX_PUBLISHED_CACHE':str(cache)}),patch.object(upgrade,'download_published_installer',side_effect=download) as fetch:
+    for run in range(2):
+     for v in versions:
+      row={'file':v+'.exe','bytes':len(v),'sha256':hashlib.sha256(v.encode()).hexdigest()}
+      dest=root/(str(run)+'-'+v)
+      upgrade.obtain_published_installer(dest,row,v,'',cache=v in upgrade.CACHED_VERSIONS)
+      self.assertEqual(dest.read_text(),v)
+     self.assertEqual(len(list(cache.iterdir())),4)
+    self.assertEqual(fetch.call_count,2*len(versions)-4)
+    with patch.object(upgrade,'download_published_installer',side_effect=RuntimeError('failed')):
+     with self.assertRaisesRegex(RuntimeError,'failed'):
+      upgrade.obtain_published_installer(root/'failed',row,versions[0],'',cache=False)
+
  def test_published_installer_cache_is_reused_only_after_integrity_checks(self):
   import verify_published_upgrade as upgrade
   payload=b'published fixture';row={'file':'Mindex-1.0.0-win-x64.exe','id':1,'bytes':len(payload),'sha256':hashlib.sha256(payload).hexdigest()}
