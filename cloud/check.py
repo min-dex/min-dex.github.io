@@ -379,6 +379,8 @@ SMOKES = (
     "smoke_children_audio_default.py",
     "smoke_praise_media.py",
     "smoke_reference_batch.py",
+    "smoke_progression_media.py",
+    "smoke_service_source_v2.py",
     "smoke_theme_bootstrap.py",
     "smoke_theme_switch.py",
     "smoke_scripture_aliases.py",

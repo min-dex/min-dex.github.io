@@ -1,3 +1,14 @@
+// Keep the no-gathering record for old clients and deep links. Hide it only
+// while its actual Christmas service is available in the same service list.
+function isChristmasReplacementMarker(row, services) {
+  if ((row.date || row.service_date) !== '2026-12-25' || !['fri','friday'].includes(row.type_id || row.service_type_id)) return false;
+  const ref = row._worshipSourceRef || row.source_ref || row;
+  const id = ref.replacement_service_id;
+  return !!id && ref.no_gathering === true && services.some(target =>
+    target.id === id && (target.date || target.service_date) === '2026-12-25'
+    && (target.type_id || target.service_type_id) === 'special');
+}
+
 (function(root) {
   const publicSlots = [['sunday-second','주일예배 [2부]'],['sunday-main','주일예배 [3부]'],['sunday-afternoon','주일오후예배'],['wednesday','수요예배'],['friday','금요기도회']];
   const departmentSlots = [['nursery','유치부 예배'],['children','어린이부 예배'],['youth','청소년부 예배'],['young-adult','청년부 예배']];
@@ -35,8 +46,9 @@
       if(!weeks.has(key))weeks.set(key,{actual:[],scheduled:[]});
       weeks.get(key)[kind].push(row);
     }
-    for(const entry of entries)addRow(entry.source.service_date,'actual',entry);
-    for(const service of services)if(type(service.service_type_id)!=='sunday-first')addRow(service.service_date,'scheduled',service);
+    const hidden = new Set(services.filter(row => isChristmasReplacementMarker(row, services)).map(row => row.id));
+    for(const entry of entries)if(!hidden.size || !hidden.has(entry.source.service_id || String(entry.source.id || '').replace(/^worship:/,'')))addRow(entry.source.service_date,'actual',entry);
+    for(const service of services)if(!hidden.has(service.id)&&type(service.service_type_id)!=='sunday-first')addRow(service.service_date,'scheduled',service);
     const groups=[];
     for(const key of [...weeks.keys()].sort().reverse()) {
       const {actual,scheduled}=weeks.get(key);
@@ -84,6 +96,9 @@ function serviceNavigationName(service = {}) { return serviceNavigationDetails(s
 // Every upcoming surface uses the service type first, followed by its alias.
 function serviceUpcomingNavigationDetails(service = {}) {
   const {base, name} = serviceNavigationDetails(service);
+  if (service.date === '2026-12-25' && service.type_id === 'special' && name === '성탄예배') {
+    return {title:name, alias:""};
+  }
   return {title:base, alias:compactSearchValue(base) !== compactSearchValue(name) ? name : ""};
 }
 function serviceNavigationTypeName(typeId) { return serviceNavigationName({ type_id: typeId }); }
@@ -124,6 +139,7 @@ function serviceUpcomingDisplayServices(services) {
   let all;
   return services.filter(service => {
     const source = service._worshipSourceRef || service.source_ref || {};
+    if (isChristmasReplacementMarker(service, state.services)) return false;
     if (!source.navigation_duplicate_of) return true;
     all ??= new Map(state.services.map(row => [row.id, row]));
     const target = all.get(source.navigation_duplicate_of);

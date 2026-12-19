@@ -687,8 +687,8 @@ function addPresenterSlideToSubgroup(group, entry) {
     const entrancePraise = group.kind === "main-praise" && isPresenterEntrancePraiseSlide(slide);
     const number = group.kind === "main-praise" ? presenterMainPraiseSongSubgroupCount(group) + 1 : group.subgroups.length;
     const earlierSegment = group.subgroups.find(subgroup => subgroup.id === id);
-    const referenceMedia = compactSearchValue(slide.elementLabel || slide.label || "") === "참고화면";
-    const label = earlierSegment ? earlierSegment.label : referenceMedia ? "참고 화면" : group.kind === "main-praise"
+    const referenceMedia = ["자료화면", "참고화면"].includes(compactSearchValue(slide.elementLabel || slide.label || ""));
+    const label = earlierSegment ? earlierSegment.label : referenceMedia ? "자료 화면" : group.kind === "main-praise"
       ? mainPraiseMarker
         ? slide.elementLabel || "환영"
         : entrancePraise
@@ -803,7 +803,7 @@ function presenterBoardLinkedSongTitle(slide = {}) {
 function presenterMainPraiseSongSubgroupCount(group = {}) {
   return new Set((group.subgroups || []).filter((subgroup) =>
     !subgroup.slides?.every(({ slide }) => isPresenterPraiseSectionMarkerSlide(slide)
-      || compactSearchValue(slide.elementLabel || slide.label || "") === "참고화면")
+      || ["자료화면", "참고화면"].includes(compactSearchValue(slide.elementLabel || slide.label || "")))
   ).map(subgroup => subgroup.id)).size;
 }
 
@@ -959,7 +959,7 @@ function renderPresenterBoardSubgroup(subgroup, activeIndex, serviceId, options 
   const headerDbContext = options.showHead ? single : null;
   const keynoteAsset = headerContext && singleInput?.mode === "asset" ? normalizeServiceAsset(singleInput.memo.asset) : null;
   const keynoteTitle = keynoteAsset?.original?.format === "key"
-    ? renderPresenterAssetNameInput(keynoteAsset.name, headerContext.index, serviceId, "참고 화면 제목", "svc-reference-media-title--header")
+    ? renderPresenterAssetNameInput(keynoteAsset.name, headerContext.index, serviceId, "자료 화면 제목", "svc-reference-media-title--header")
     : "";
   const structureActions = context ? renderPresenterBoardStructureActions(serviceId, context) : "";
   const medleyHeader = options.showHead && inputContexts.length > 1 && inputContexts.every(({item}) => serviceItemConnectedPraise(item));

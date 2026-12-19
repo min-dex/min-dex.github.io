@@ -1940,7 +1940,7 @@ const CHILDREN_OFFERING_VIDEO_TITLE = "문들아 머리 들어라";
 function isOfferingVideoItem(item, memo) {
   const label = compactSearchValue(item?.label);
   return item?._worshipSectionKey === "offering" && serviceMemoElementType(memo) === "video"
-    && label !== "참고화면"
+    && !["참고화면", "자료화면"].includes(label)
     && (["offering.media", "offering.video"].includes(item._worshipSlotKey)
       || ["봉헌찬양", "봉헌찬송", "봉헌특송", "봉헌영상", "어린이부봉헌영상"].includes(label));
 }
