@@ -6,6 +6,15 @@ vm.runInContext(`
 const target='a9208dff-ed16-408d-836f-c43160fa3cbc',source='10000000-0000-4000-8000-000000000001';
 const replaced={id:source,type_id:'friday',date:'2026-11-13',alias:'다니엘기도회 대체 · 정규 집회 없음',_worshipSourceRef:{no_gathering:true,replacement_service_id:target}};
 state.services=[replaced,{id:target,type_id:'special',date:'2026-11-01',alias:'다니엘기도회'}];state.serviceItems={[source]:[],[target]:[]};
+const christmasTargets=autoUpcomingPublicServiceTargets(new Date(2026,11,21,12)).filter(t=>t.date==='2026-12-25');
+assert.equal(christmasTargets.length,1);
+const christmas=christmasTargets[0];
+assert.equal(christmas.typeId,'special');
+const meeting={id:target,type_id:'special',date:christmas.date,alias:christmas.alias,_worshipSourceRef:christmas.sourceRef};
+assert.equal(serviceStartSortMinutes(meeting),630);
+assert.ok(worshipServiceMatchesAutoTarget(meeting,christmas));
+assert.ok(!worshipServiceMatchesAutoTarget({...meeting,alias:'다른 예배'},christmas));
+assert.ok(renderServiceDateCard(meeting).includes('성탄예배'));
 const before=JSON.stringify(replaced);
 assert.equal(worshipReplacementServiceId(replaced),target);
 assert.equal(resolveServiceNavigationId(source),target);

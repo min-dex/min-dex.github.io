@@ -156,6 +156,9 @@ function manualWorshipServiceCreation(form) {
 function worshipServiceMatchesAutoTarget(service, target) {
   const actual = worshipAppServiceTypeId(service.type_id), wanted = worshipAppServiceTypeId(target.typeId);
   if (String(service.date || '').trim() !== String(target.date || '').trim()) return false;
+  if (actual === wanted && wanted === 'special' && target.alias) {
+    return compactSearchValue(service.alias || service.title) === compactSearchValue(target.alias);
+  }
   if (actual === wanted) return true;
   if (wanted !== 'monthly' || actual !== 'friday' || !target.alias
     || compactSearchValue(service.alias) !== compactSearchValue(target.alias)) return false;
