@@ -1920,7 +1920,37 @@
       }catch(e){target.dirty=true;target.saveError=e.message;saveError=e.message;return false;}
       finally{target.saving=false;if(!signal.aborted&&doc===target)status();}
     }
+    let memoryRequest=null;
+    async function loadMemoryVerse(input){
+      const target=doc, raw=input.value, previous=fieldValue(target,"memoryVerse");
+      const hint=q("[data-memory-status]");
+      if(!hint)return;
+      hint.textContent="본문을 불러오는 중…";
+      try{
+        const {reference,text}=await options.lookupMemoryVerse(raw);
+        if(!input.isConnected||target!==doc||input.value!==raw||controller.signal.aborted)return;
+        if(previous!==fieldValue(target,"memoryVerse")){
+          hint.textContent="직접 수정한 본문을 유지했습니다.";return;
+        }
+        remember();
+        input.value=target.fields.memoryReference=reference;
+        const body=q('[data-bulletin-field="memoryVerse"]');
+        if(String(previous).replace(/\s+/g,"").normalize()!==text.replace(/\s+/g,"").normalize()){
+          target.fields.memoryVerse=text;
+          if(body)body.value=text;
+        }
+        hint.textContent="본문과 줄바꿈을 직접 편집할 수 있습니다.";
+        fitInputs();persist();preview();
+      }catch(err){
+        if(input.value===raw)hint.textContent=err.message||"성구를 확인해 주세요.";
+      }
+    }
     async function save(){
+      if(memoryRequest){
+        const current=doc;
+        await memoryRequest;
+        if(current!==doc||controller.signal.aborted)return false;
+      }
       if(templateSession)return saveTemplate();
       const target=doc;if(!target||target.saving||loading||error||!target.dbLoaded)return false;
       endDrag();
@@ -2055,7 +2085,7 @@
         const child=doc.source?.department==="children",tov=["youth-tov","swiss-youth"].includes(doc.settings.design);
         const field=key=>key==="issue"?`<div class="bulletin-connected" data-bulletin-auto-issue><span>호수 · 자동 계수</span><strong>${escape(fieldValue(doc,key)||"—")}</strong></div>`:doc.settings.editorFields?.[key]?.visible===false||linkedWorshipField(doc,key)?"":`<label ${["news","outline","notices","welcome"].includes(key)?'data-inline-bold-editor':''}><span class="bulletin-field-label">${escape(doc.settings.editorFields?.[key]?.label||(key==="leader"&&swissDesign(doc.settings.design)?"예배 인도자":tov&&key==="staff"?"섬김이 · 임원진":fields[key]))}</span>${["issue","church","website","memoryReference"].includes(key)?
           `<input data-bulletin-field="${key}" value="${escape(fieldValue(doc,key))}" ${key==="issue"?'inputmode="numeric"':''}>`:
-          `${["news","outline","notices","welcome"].includes(key)?'<button type="button" data-inline-bold-button aria-label="선택한 문구 굵게" title="굵게 (⌘B / Ctrl+B)"><b>B</b></button>':''}<textarea ${["news","outline","notices","welcome"].includes(key)?'data-inline-bold':''} data-bulletin-field="${key}" ${key==="news"?'data-announcement-numbered aria-describedby="bulletin-news-help"':''} rows="1">${escape(fieldValue(doc,key))}</textarea>`}${key==='leader'&&swissDesign(doc.settings.design)?`<small class="bulletin-input-help">찬양 인도자: ${escape(doc.source?.praiseLeader||'미입력')} · 운영 탭에서 연동</small>`:''}${key==="news"?'<small id="bulletin-news-help" class="bulletin-input-help">Enter 다음 번호 · Shift+Enter 이어 쓰기</small>':''}</label>`;
+          `${["news","outline","notices","welcome"].includes(key)?'<button type="button" data-inline-bold-button aria-label="선택한 문구 굵게" title="굵게 (⌘B / Ctrl+B)"><b>B</b></button>':''}<textarea ${["news","outline","notices","welcome"].includes(key)?'data-inline-bold':''} data-bulletin-field="${key}" ${key==="news"?'data-announcement-numbered aria-describedby="bulletin-news-help"':''} rows="1">${escape(fieldValue(doc,key))}</textarea>`}${key==='leader'&&swissDesign(doc.settings.design)?`<small class="bulletin-input-help">찬양 인도자: ${escape(doc.source?.praiseLeader||'미입력')} · 운영 탭에서 연동</small>`:''}${key==="memoryReference"&&options.lookupMemoryVerse?'<small class="bulletin-input-help" data-memory-status role="status">성구 입력 후 Enter 또는 다른 칸으로 이동하면 본문을 불러옵니다.</small>':''}${key==="news"?'<small id="bulletin-news-help" class="bulletin-input-help">Enter 다음 번호 · Shift+Enter 이어 쓰기</small>':''}</label>`;
         if(templateSession){
           p.innerHTML=`<section class="bulletin-property-section"><h3>${escape(departmentName(doc.source.department))} 기본 문구</h3><p class="bulletin-help">같은 부서의 주보에 공통으로 적용됩니다.</p>${profileKeys.filter(key=>!linkedWorshipField(templateSession.weekly,key)).map(field).join("")}</section>`;
           fitInputs();return;
@@ -2071,7 +2101,7 @@
             <p role="status" class="bulletin-help" data-bulletin-news-status></p>`:"";
         const linkedRow=(key,label,value)=>`<div class="bulletin-linked-row" data-bulletin-linked="${key}"><div><span>${label}</span><strong>${escape(value||"미입력")}</strong></div>${options.onEditWorship&&targets[key]?`<button type="button" data-bulletin-edit-worship="${key}" aria-label="${label} 예배에서 편집">예배에서 편집</button>`:""}</div>`;
         const detail=(id,label,body)=>body?`<details class="bulletin-property-section" data-bulletin-section="${id}" ${id==="common"?"data-bulletin-common ":""}${window.MindexDisclosure?.attrs(["bulletin",doc.id,id])||""}><summary>${label}</summary>${body}</details>`:"";
-        const weekly=(child?["coverTitle","news","monthlyTheme","memoryVerse","memoryReference","readingPlan"]:tov?["news","outline",...(!swissDesign(doc.settings.design)||!doc.frames.find(f=>f.id==="reflection")?.hidden?["reflection"]:[])]:["news","outline"]).map(field).join("");
+        const weekly=(child?["coverTitle","news","monthlyTheme","memoryReference","memoryVerse","readingPlan"]:tov?["news","outline",...(!swissDesign(doc.settings.design)||!doc.frames.find(f=>f.id==="reflection")?.hidden?["reflection"]:[])]:["news","outline"]).map(field).join("");
         const common=profileKeys.filter(key=>(!child||key!=="brand")&&(!shared||Object.hasOwn(doc.fields,key))).map(field).join("");
         p.innerHTML=`<section class="bulletin-property-section" aria-label="이번 주 내용"><h3>이번 주</h3>${doc.source?.hasArchiveReference?`<label><input type="checkbox" data-bulletin-setting="archiveReference" ${doc.settings.archiveReference!==false?"checked":""}> 발행 원본의 담당·요점·위원표 사용</label>`:""}${weekly}${detail("weekly","담당·발행 정보",linked?field("issue")+linkedRow("leader","예배 인도자",fieldValue(doc,"leader")):["leader","issue","announcer",...(!child?["sermonReference","outlineTitle"]:[])].map(field).join(""))}</section>
           ${linked?`<section class="bulletin-property-section bulletin-linked-fields"><h3>예배 연동</h3>${linkedRow("announcements","광고·안내",doc.source.announcer)}${editor}${linkedRow("sermon","설교",doc.source.sermon)}${linkedRow("scripture","성경 본문",doc.source.scripture)}</section>`:""}
@@ -2236,8 +2266,18 @@
       else doc.fields[key]=event.target.value;
       fitInputs();persist();preview();
     });
+    on(root,"keydown",event=>{
+      if(event.target.dataset.bulletinField==="memoryReference"&&event.key==="Enter"&&!event.isComposing){
+        event.preventDefault();event.target.blur();
+      }
+    });
     on(root,"change",event=>{
       const t=event.target;
+      if(t.dataset.bulletinField==="memoryReference"&&options.lookupMemoryVerse&&t.value.trim()){
+        const request=memoryRequest=loadMemoryVerse(t);
+        request.finally(()=>{if(memoryRequest===request)memoryRequest=null;});
+        return;
+      }
       if(t.dataset.bulletinRule){const key=t.dataset.bulletinRule;if(swissDesign(doc.settings.design)&&['allPageBars','hymnNumberSize','orderParenthesisSize','outlineNumberSize'].includes(key))changeAppearance(value=>{value.rules[key]=key==='allPageBars'?t.checked:Number(t.value);});return;}
       if(t.matches("[data-bulletin-editor-key]")){
         q("[data-bulletin-editor-label]").value=doc.settings.editorFields?.[t.value]?.label||fields[t.value];

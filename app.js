@@ -15256,6 +15256,13 @@ function mountServiceBulletinWorkbench(service) {
   host.bulletinController = window.MindexBulletin.mount(host, {
     remoteBlocked: () => state.client !== bulletinClient || departmentRefreshBlocked(),
     projectionBlocked: () => state.client !== bulletinClient || departmentRefreshBlocked({projection:true}),
+    async lookupMemoryVerse(value) {
+      const {references, resolved} = await validateScriptureReferences(value);
+      const passages = new Map(resolved.map(entry => [entry.normalized, entry.verses]));
+      const text = references.flatMap(key => passages.get(key)).map(row => row.text).join(" ").replace(/\s+/g, " ").trim();
+      if (!text) throw new Error("성경 본문을 찾지 못했습니다.");
+      return {reference: references.join(", "), text};
+    },
     documents: bulletinTabSessions.get(tabId),
     onStateChange: () => syncSaveButtonChrome(),
     serviceId: service.id,
