@@ -14,7 +14,7 @@ def main():
                 page.route('**/*supabase*/**', lambda r: r.abort())
                 page.route("**/app.runtime.js*",lambda r:r.fulfill(path=str(Path(__file__).resolve().parents[1]/"app.js"),content_type="text/javascript"))
                 page.goto(url+'?mindexSmokeRaw=1', wait_until='domcontentloaded')
-                page.wait_for_function("typeof handleSaveShortcut === 'function'")
+                page.wait_for_function("typeof handleSaveShortcut === 'function' && typeof window.MINDEX_PAGE_TAB_SESSION?.capture === 'function' && typeof window.MINDEX_PAGE_TAB_SESSION?.restore === 'function'")
                 print(engine, page.evaluate('''async () => {
                   const check=(v,m)=>{if(!v)throw Error(m)};
                   const original=saveAll;
