@@ -1179,7 +1179,7 @@ function presenterFormPartTypeForPresetTarget(target = {}) {
 
 function findPresenterFormForPresetLabel(forms = [], label = "") {
   const target = normalizePresenterFormPresetLabel(label);
-  if (!target.key) return null;
+  if (!target.key || target.invalid) return null;
   if (target.type === "title") return { _presenterTitle: true, id: "preset-title", label: "T", lyrics: "" };
   if (target.blank) return presenterBlankFormPresetItem(label, target);
   if (target.type === "tag") {
@@ -1277,11 +1277,12 @@ function presenterFormPresetGroupItem(label = "", target = {}, form = {}) {
 function presenterGroupedLyricChunks(lyrics = "", target = {}) {
   const groupIndex = Number(target?.groupIndex) || 0;
   if (!groupIndex) return splitPresenterLyricChunks(lyrics);
+  if (groupIndex > 2) return [];
   const sourceLines = String(lyrics || "").replace(/\r\n?/g, "\n").split("\n").map((line) => line.trim());
   const lineIndexes = sourceLines.flatMap((line, index) => line ? [index] : []);
   if (lineIndexes.length < 2) return lineIndexes.map((index) => sourceLines[index]);
   // Keep the established A/B line selection, including authored paragraph breaks inside it.
-  const chunkSize = Math.max(1, Math.ceil(lineIndexes.length / Math.max(groupIndex, 2)));
+  const chunkSize = Math.ceil(lineIndexes.length / 2);
   const chunks = [];
   for (let index = 0; index < lineIndexes.length; index += chunkSize) {
     const selected = lineIndexes.slice(index, index + chunkSize);
@@ -1298,7 +1299,7 @@ function presenterFormDisplayLabel(form = {}) {
 function normalizePresenterFormPresetLabel(value = "") {
   const raw = canonicalServiceFormToken(value);
   const compact = compactSearchValue(raw);
-  if (serviceFormTokenHasInvalidNumber(raw)) return { key: `invalid:${compact}`, type: "invalid", invalid: true };
+  if (serviceFormTokenHasInvalidNumber(raw) || serviceFormTokenHasInvalidGroup(raw)) return { key: `invalid:${compact}`, type: "invalid", invalid: true };
   if (raw === "T") return { key: "title", type: "title", number: 0 };
   if (raw === "L") return { key: "lyrics", type: "lyrics", number: 0 };
   const lastVerse = /^(vl|마지막절|lastverse|last)$/i.test(compact);

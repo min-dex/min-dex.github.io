@@ -430,6 +430,35 @@ function normalizeServiceFormHint(value = "") {
   return normalizeServiceFormPresetForms(value).join("-");
 }
 
+// Validate the canonical token, keeping invalid drafts intact for correction.
+function serviceFormTokenHasInvalidGroup(raw) {
+  if (raw === "VL" || raw === "Tags") return false;
+  return /^(?:V|C|PC|B|Coda|Lyrics|L|후렴|Int|Tag)\s*\d*\s*@?\s*[C-Z]@?$/i.test(raw);
+}
+
+function songFormGroupProblem(value) {
+  const token = normalizeServiceFormPresetForms(value?.forms || value?.hint || value)
+    .find(serviceFormTokenHasInvalidGroup);
+  return token ? `${token}의 송폼 구간은 A(상반) 또는 B(하반)만 입력할 수 있어요.` : "";
+}
+
+function serviceItemFormGroupProblem(item) {
+  const memo = parseServiceItemMemo(item.memo);
+  return songFormGroupProblem(memo.formHint) || songFormGroupProblem(memo.formPreset);
+}
+
+function praiseFormGroupProblem(song) {
+  for (const source of [song, ...(song.versions || [])]) {
+    const problem = songFormGroupProblem(source.metadata?.presenter_form);
+    if (problem) return problem;
+    for (const form of source.forms || []) {
+      const invalid = songFormGroupProblem(form.label);
+      if (invalid) return invalid;
+    }
+  }
+  return "";
+}
+
 function serviceFormTokenHasInvalidNumber(raw = "") {
   const match = raw.match(/^(?:V|C|PC|B|Coda|Lyrics|L|후렴)(\d+)(?:@?[A-Z])?@?$/i);
   return Boolean(match && Number(match[1]) === 0);
@@ -438,7 +467,7 @@ function serviceFormTokenHasInvalidNumber(raw = "") {
 function normalizeSongFormPresetLabel(value = "") {
   const raw = canonicalServiceFormToken(value);
   const compact = compactSearchValue(raw);
-  if (serviceFormTokenHasInvalidNumber(raw)) return { key: `invalid:${compact}`, type: "invalid", invalid: true };
+  if (serviceFormTokenHasInvalidNumber(raw) || serviceFormTokenHasInvalidGroup(raw)) return { key: `invalid:${compact}`, type: "invalid", invalid: true };
   if (raw === "T") return { key: "title", type: "title", number: 0 };
   if (raw === "L") return { key: "lyrics", type: "lyrics", number: 0 };
   if (/^(vl|마지막절|lastverse|last)$/i.test(compact)) return { key: "last-verse", type: "verse", number: 0, lastVerse: true };

@@ -151,3 +151,25 @@ console.log('PASS zero-number rejection, strict numbered group identity, Unicode
   assert.equal(c.presenterFormPresetWithAvailableForms(preset,forms.slice(0,4)).forms.map(x=>c.canonicalServiceFormToken(x)).join('-'),'V1-PC-C-V2-PC-C');
 }
 console.log('PASS inferred regular chorus retained before supplemental variants; explicit order and source unchanged');
+
+for (const suffix of 'CDEFGHIJKLMNOPQRSTUVWXYZ') {
+  for (const base of ['V','V2','C','PC','B','Coda','Verse 2 ','Pre-Chorus 1 ','후렴','Lyrics','V1@','Bridge @ ']) {
+    const raw=base+suffix;
+    if (raw==='VL') continue;
+    assert.equal(c.normalizeSongFormPresetLabel(raw).invalid,true,raw);
+    assert.equal(c.normalizePresenterFormPresetLabel(raw).invalid,true,raw);
+    assert.match(c.songFormGroupProblem(raw),/상반/,raw);
+    assert.equal(c.findPresenterFormForPresetLabel(unnumbered,raw),null,raw);
+    assert.equal(c.findPresenterFormForPresetLabel([{label:raw,lyrics:'keep'}],raw),null,raw);
+  }
+  assert.equal(c.normalizeFormPartVariant(suffix),'');
+}
+for(const valid of ['VA','VB','V2A','V2B','VL','C','PC','B','Coda','Tag','Tags','V1@A','V1B@','T','L','Int']) {
+  assert.equal(c.songFormGroupProblem(valid),'',valid);
+  assert.ok(!c.normalizePresenterFormPresetLabel(valid).invalid,valid);
+}
+assert.match(c.praiseFormGroupProblem({metadata:{presenter_form:{forms:['V','VD']}}}),/VD/);
+assert.equal(c.normalizeServiceFormHint('VA-VD-C'),'VA-VD-C');
+assert.equal(c.findPresenterFormForPresetLabel(unnumbered,'VA').lyrics,'first\nsecond');
+assert.equal(c.findPresenterFormForPresetLabel(unnumbered,'VB').lyrics,'third\nfourth');
+console.log('PASS A/B halves only, invalid drafts retained, VL and independent markers preserved');

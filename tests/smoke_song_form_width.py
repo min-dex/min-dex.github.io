@@ -37,6 +37,24 @@ try:
       elif width>=800:assert result['sameRow'] and result['form']>=120,(engine,width,result)
       if width in [1500,520] and not db_link:page.screenshot(path=f'/tmp/mindex-song-width-{engine}-{theme}-{width}.png')
      title=page.locator('#width-host .svc-edit-title');form=page.locator('#width-host .svc-form-hint')
+     assert form.evaluate("""field=>{
+       const service=state.services[0], item=state.serviceItems[service.id][0], saved=item.memo;
+       try {
+         field.value='VC-VD';
+         applyServiceItemMetadataField(item,field,service);
+         syncServiceFormInputError(field);
+         if(field.getAttribute('aria-invalid')!=='true'||!field.title.includes('상반')||
+           !serviceInputSaveProblem(service).includes('상반')||field.value!=='VC-VD')return false;
+         let blocked=false;
+         try {serviceElementConfigForSave({},parseServiceItemMemo(item.memo),{item,service})}
+         catch(error){blocked=error.message.includes('상반')}
+         if(!blocked)return false;
+         field.value='C';
+         applyServiceItemMetadataField(item,field,service);
+         syncServiceFormInputError(field);
+         return field.getAttribute('aria-invalid')==='false'&&!serviceInputSaveProblem(service);
+       } finally {item.memo=saved}
+     }""")
      title.fill('미저장 제목');form.fill('V1-C-C-Tag');form.focus()
      page.locator('#width-host').evaluate('e=>e.style.width="1500px"')
      assert title.input_value()=='미저장 제목' and form.input_value()=='V1-C-C-Tag'

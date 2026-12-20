@@ -785,6 +785,8 @@ function serviceElementTitleForSave(item = {}, elementType = "") {
 
 function serviceElementConfigForSave(existingConfig = {}, parsed = emptyServiceItemMemo(), options = {}) {
   const config = { ...(existingConfig && typeof existingConfig === "object" ? existingConfig : {}) };
+  const groupProblem = songFormGroupProblem(parsed.formHint) || songFormGroupProblem(parsed.formPreset);
+  if (groupProblem) throw new Error(groupProblem);
   // Current-mode storage only. Historical recovery snapshots remain untouched.
   delete config.offeringVariants;
   delete config.benedictionReplacement;

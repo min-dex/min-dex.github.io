@@ -6718,6 +6718,8 @@ async function saveSelectedPraise(song) {
 
   try {
     writeFormsToSelectedVersion();
+    const formProblem = praiseFormGroupProblem(song);
+    if (formProblem) throw new Error(formProblem);
     const savedWithoutNewInput = await saveSongMeta(song);
     if (publishClient !== state.client || getSelectedSong() !== song) return;
     if (publishClient === state.client) window.MINDEX_CONTENT_LIVE?.publish("song", song.id);
@@ -11947,9 +11949,10 @@ function serviceItemSongVersionIdForSave(item = {}, service = selectedServiceFor
 
 function serviceInputSaveProblem(service = selectedServiceForEditor()) {
   if (!service) return "예배를 찾을 수 없습니다.";
-  const item = getServiceItems(service.id).find((candidate) => {
-    return serviceItemSongSelectionInvalid(candidate, service) || serviceItemScriptureInputInvalid(candidate);
-  });
+  const items = getServiceItems(service.id);
+  const formProblem = items.map(serviceItemFormGroupProblem).find(Boolean);
+  if (formProblem) return formProblem;
+  const item = items.find(candidate => serviceItemSongSelectionInvalid(candidate, service) || serviceItemScriptureInputInvalid(candidate));
   if (!item) return "";
   const label = String(item.label || "이 항목").trim();
   if (item.song_id && !serviceItemLinkedSong(item)) return `${label}의 연결된 찬양을 불러온 뒤 다시 저장해 주세요.`;
@@ -18764,10 +18767,7 @@ function normalizeFormPartNumber(value = "") {
 
 function normalizeFormPartVariant(value = "") {
   const raw = String(value || "").trim().replace(/\s+/g, "").replace(/^([a-z])@$/i, "@$1");
-  const atVariant = raw.match(/^@([a-z])?$/i);
-  if (atVariant) return `@${String(atVariant[1] || "").toUpperCase()}`;
-  const match = raw.match(/^[a-z]$/i);
-  return match ? match[0].toUpperCase() : "";
+  return /^(?:@?[ab]|@)$/i.test(raw) ? raw.toUpperCase() : "";
 }
 
 function formPartLabelIdentity(value = "", partType = "") {
