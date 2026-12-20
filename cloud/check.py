@@ -182,6 +182,7 @@ SMOKES = (
     "smoke_single_song_activation.py",
     "smoke_linked_song_input_hydration.py",
     "smoke_worship_native_version_picker.py",
+    "smoke_service_song_picker_search.py",
     "smoke_native_praise_mode_reference.py",
     "smoke_presenter_return.py",
     "smoke_presenter_output_latency.py",

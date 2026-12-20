@@ -17,7 +17,7 @@ STYLES_CSS = APP_DIR / "styles.css"
 # target architecture sizes.
 # Ratchets lowered after unused runtime cleanup on 2026-10-13.
 # Lower a limit when code is extracted; do not raise one without documenting why.
-MAX_APP_JS_LINES = 30_099
+MAX_APP_JS_LINES = 30_077
 MAX_PRESENTER_JS_LINES = 5_118
 MAX_STYLES_LINES = 3_300
 MAX_FUNCTION_LINES = 450

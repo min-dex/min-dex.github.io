@@ -2091,11 +2091,11 @@ function scheduleWorshipRecoverySnapshotHistoryWrite(snapshotJson = "") {
     window.MINDEX_SERVER_STORAGE.appendRecoveryHistory(current, snapshotJson), { appendHistory:true }).catch(() => {});
 }
 
-function buildWorshipRecoverySnapshot(service = null, reason = "before-save") {
+function buildWorshipRecoverySnapshot(service = null, reason = "before-save", projected) {
   const serviceId = String(service?.id || "").trim();
   if (!serviceId) return null;
   const rows = worshipRecoverySnapshotRows(serviceId);
-  const serviceDocument = buildWorshipRecoveryServiceDocument(service);
+  const serviceDocument = buildWorshipRecoveryServiceDocument(service, projected);
   if (!rows.sections.length && !rows.elements.length && !serviceDocument) return null;
   return {
     schema: 1,
@@ -2111,20 +2111,20 @@ function buildWorshipRecoverySnapshot(service = null, reason = "before-save") {
   };
 }
 
-function buildWorshipRecoveryServiceDocument(service = null) {
+function buildWorshipRecoveryServiceDocument(service = null, projected) {
   if (!service?.id || typeof buildServiceDocumentSnapshot !== "function") {
     return serviceDocumentSnapshotFromRef(service);
   }
   try {
-    return buildServiceDocumentSnapshot(service, getServiceItems(service.id));
+    return buildServiceDocumentSnapshot(service, projected ?? getServiceItems(service.id));
   } catch (error) {
     console.warn("Could not build worship recovery service document.", error);
     return serviceDocumentSnapshotFromRef(service);
   }
 }
 
-async function captureWorshipRecoverySnapshot(service = null, reason = "before-save", defer = false) {
-  const snapshot = buildWorshipRecoverySnapshot(service, reason);
+async function captureWorshipRecoverySnapshot(service = null, reason = "before-save", defer = false, projected) {
+  const snapshot = buildWorshipRecoverySnapshot(service, reason, projected);
   if (!snapshot) return false;
   let snapshotJson = "";
   try {
@@ -7754,8 +7754,7 @@ async function saveServiceItemPatch(serviceId = state.selectedServiceId, index =
   const result = await runServiceSave({ ...options, feedbackServiceId: serviceId, feedbackItemId: itemId }, async () => {
     const scriptureSaveSnapshot = JSON.stringify(item);
     await validateServiceItemScriptureInput(item);
-    if (scriptureSaveSnapshot !== JSON.stringify(getServiceItems(serviceId).find(candidate => candidate.id === itemId))) throw new Error("예배 입력이 변경되었습니다. 다시 저장해 주세요.");
-    const saved = await saveWorshipServiceElementPatch(service, item.id, options);
+    const saved = await saveWorshipServiceElementPatch(service, item.id, options, scriptureSaveSnapshot);
     if (!saved) {
       needsFullSave = true;
       return false;
@@ -7781,16 +7780,18 @@ async function saveServiceItemMutation(serviceId = state.selectedServiceId, inde
   return saveServiceItemPatch(serviceId, index, options);
 }
 
-async function saveWorshipServiceElementPatch(service, itemId, options = {}) {
+async function saveWorshipServiceElementPatch(service, itemId, options = {}, validatedInput) {
   const serviceId = service?.id || "";
   const targetItemId = String(itemId || "").trim();
   if (!serviceId || !targetItemId) return false;
   await ensureWorshipServiceRowsLoadedForPersistence(serviceId);
   await requireFullServiceSourceRef(serviceId);
+  const elementTypedStateColumns = await worshipElementTypedStateColumns();
 
   const projected = getServiceItems(serviceId);
   const inputItem = projected.find((item) => item.id === targetItemId);
   const inputSignature = JSON.stringify(inputItem);
+  if (validatedInput !== undefined && inputSignature !== validatedInput) throw new Error("예배 입력이 변경되었습니다. 다시 저장해 주세요.");
   const existingSections = state.worshipSections.filter((section) => section.service_id === serviceId);
   const existingElements = state.worshipElements.filter((element) =>
     existingSections.some((section) => section.id === element.section_id));
@@ -7811,7 +7812,6 @@ async function saveWorshipServiceElementPatch(service, itemId, options = {}) {
   }
   const documentService = structuredClone(service);
 
-  const elementTypedStateColumns = await worshipElementTypedStateColumns();
   const rows = buildWorshipPersistenceRows(service, items, existingSectionById, existingElementById, {
     elementTypedStateColumns,
     singleSongCatalog: state.singleSongCatalog, singleSongStorage: state.singleSongStorage,
@@ -7826,7 +7826,7 @@ async function saveWorshipServiceElementPatch(service, itemId, options = {}) {
   assertServicePraiseModeReference(elementRow, options.expectedPraiseReference);
   let sectionRow = existingSectionById[elementRow.section_id]
     || rows.sections.find((section) => section.id === elementRow.section_id);
-  const recovery = await captureWorshipRecoverySnapshot(service, "before-element-patch", !options.bulletinNews);
+  const recovery = await captureWorshipRecoverySnapshot(service, "before-element-patch", !options.bulletinNews, projected);
   const committedSections = sectionRow
     ? [...existingSections.filter(section => section.id !== sectionRow.id), sectionRow] : existingSections;
   const committedElements = [...existingElements.filter(element => element.id !== elementRow.id), elementRow];
@@ -12850,7 +12850,7 @@ function selectServiceSongForItem(index, songId) {
   state.dirty.service = true;
   markServiceElementDirty(serviceId, item);
   refreshPresenterForService(serviceId, { renderControls: false });
-  renderCurrentServiceModuleDetail();
+  if (!refreshPickedPraiseTitle(service, index, item)) renderCurrentServiceModuleDetail();
   updateSaveState();
   if (serviceSongHasMultipleSelectableVersions(song, item, service)) {
     showServiceSongVersionChoiceNotice([songServiceOptionLabel(song) || song.title || item.label || "찬양"]);
@@ -26990,29 +26990,7 @@ function renderServiceItemGroups(items) {
         html += `
         <article class="svc-edit-item svc-edit-item--sub${group.kind === "main-praise" ? " svc-edit-item--praise-sub" : ""}">
           ${group.kind === "main-praise" ? "" : renderServiceEditorAssigneeControl(item, origIndex, { service: selectedService }, subModel)}
-          <div class="svc-edit-title-wrap${subModel.strictSong ? " svc-edit-title-wrap--song" : ""}${subModel.titleInvalid ? " is-invalid" : ""}">
-            <span class="svc-subsection-chip">${escapeHtml(`${group.label} ${localNumber}`)}</span>
-            ${renderServicePraiseInputModeControl(item, origIndex, subModel)}
-            ${subModel.showTitle ? `
-              <input
-                class="svc-edit-title${subModel.titleInvalid ? " is-invalid" : ""}"
-                type="text"
-                data-service-item-field="raw_title"
-                data-service-item-index="${origIndex}"
-                value="${escapeAttr(subModel.titleValueOverride !== undefined ? subModel.titleValueOverride : subModel.titleValue || item.raw_title || "")}"
-                placeholder="${escapeAttr(subModel.titlePlaceholder)}"
-                onkeydown="handleDetailKeydown(event)"
-                ${subModel.song ? `autocomplete="off" spellcheck="false"` : ""}
-                ${subModel.scripture ? `list="serviceScriptureOptions"` : ""}
-                ${subModel.strictSong ? `data-service-song-required="true"` : ""}
-                ${subModel.titleInvalid ? `aria-invalid="true"` : ""}
-                aria-label="항목 내용"
-              />`
-              : `<span class="svc-edit-empty" aria-hidden="true"></span>`}
-            ${renderServiceSongPicker(item, origIndex, subModel)}
-            ${renderServiceEditorFormControls(item, origIndex, subModel, { compact: true, placeholder: "송폼" })}
-            ${renderServiceItemLinkControl(item, origIndex)}
-          </div>
+          ${renderGroupedServiceTitle(item, origIndex, subModel, `${group.label} ${localNumber}`)}
           <div class="svc-edit-actions">
             ${renderServiceItemMoveButton({ actionAttr: "data-service-item-action", indexAttr: "data-service-item-index", index: origIndex, direction: "up", disabled: upDisabled, label: "항목 위로 이동" })}
             ${renderServiceItemMoveButton({ actionAttr: "data-service-item-action", indexAttr: "data-service-item-index", index: origIndex, direction: "down", disabled: downDisabled, label: "항목 아래로 이동" })}

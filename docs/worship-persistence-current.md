@@ -739,3 +739,15 @@ metadata/document change per full save, with two warmups and 12 measured
 saves per arm. Timing includes snapshot serialization through cleanup and
 excludes browser rendering, initial loading and linked service follow-ups.
 No additional SQL migration is needed beyond the optional snapshot endpoint.
+
+## Grouped praise selection and single-item save
+
+Refresh only the selected grouped DB song controls and the first song's
+shared form controls in the preparation editor. Preserve sibling inputs.
+Use the full render for structural edits, manual lyrics, connected medleys
+and other editor layouts. After asynchronous validation and schema reads,
+compare the selected item against the validated input before writing.
+Build the pre-save recovery document from that same projection, including
+sibling drafts. Build the canonical patch from persisted siblings only.
+Re-read the current editor after the receipt to protect in-flight edits.
+Keep the three sequential confirmations and independent history append.

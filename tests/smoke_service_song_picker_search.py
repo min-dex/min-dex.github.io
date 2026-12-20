@@ -45,7 +45,9 @@ try:
                 assert buttons.count()==1
                 field.fill('엡 5:19')
                 page.wait_for_function("document.querySelectorAll('.svc-prep-editor [data-service-song-index=\"1\"]').length===2")
+                page.evaluate("window.pickEditor=document.querySelector('.svc-prep-editor');window.otherPick=pickEditor.querySelector('[data-service-item-index=\"2\"]');window.firstForm=pickEditor.querySelector('.svc-group--praise .svc-group-head .svc-form-hint')")
                 page.locator('[data-service-song-select="eph18"]').click()
+                assert page.evaluate("pickEditor.isConnected && otherPick.isConnected && !firstForm.isConnected && !!pickEditor.querySelector('.svc-group--praise .svc-group-head .svc-form-hint')")
                 assert page.evaluate("getServiceItems('picker-test')[1].song_id==='eph18' && savedSelections.includes('eph18')")
                 # Replacing a linked song must search the new draft, not show its old linkage.
                 field.fill('존재하지않는곡')

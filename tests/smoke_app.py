@@ -588,7 +588,7 @@ def main() -> int:
     element_patch_end = app_source.find("async function syncSharedSundayContentAfterSave", element_patch_start)
     element_patch_body = app_source[element_patch_start:element_patch_end]
     element_commit_index = element_patch_body.find('await atomic.commit(')
-    element_snapshot_index = element_patch_body.find('captureWorshipRecoverySnapshot(service, "before-element-patch", !options.bulletinNews)')
+    element_snapshot_index = element_patch_body.find('captureWorshipRecoverySnapshot(service, "before-element-patch", !options.bulletinNews, projected)')
     if (
         element_snapshot_index >= 0
         and element_commit_index >= 0

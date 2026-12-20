@@ -2396,6 +2396,62 @@ function saveUndoableServiceItemPick(service, item, index, before, fields, optio
   return done;
 }
 
+function renderGroupedServiceTitle(item, origIndex, subModel, chip) {
+  return `<div class="svc-edit-title-wrap${subModel.strictSong ? " svc-edit-title-wrap--song" : ""}${subModel.titleInvalid ? " is-invalid" : ""}">
+            <span class="svc-subsection-chip">${escapeHtml(chip)}</span>
+            ${renderServicePraiseInputModeControl(item, origIndex, subModel)}
+            ${subModel.showTitle ? `
+              <input
+                class="svc-edit-title${subModel.titleInvalid ? " is-invalid" : ""}"
+                type="text"
+                data-service-item-field="raw_title"
+                data-service-item-index="${origIndex}"
+                value="${escapeAttr(subModel.titleValueOverride !== undefined ? subModel.titleValueOverride : subModel.titleValue || item.raw_title || "")}"
+                placeholder="${escapeAttr(subModel.titlePlaceholder)}"
+                onkeydown="handleDetailKeydown(event)"
+                ${subModel.song ? `autocomplete="off" spellcheck="false"` : ""}
+                ${subModel.scripture ? `list="serviceScriptureOptions"` : ""}
+                ${subModel.strictSong ? `data-service-song-required="true"` : ""}
+                ${subModel.titleInvalid ? `aria-invalid="true"` : ""}
+                aria-label="항목 내용"
+              />`
+              : `<span class="svc-edit-empty" aria-hidden="true"></span>`}
+            ${renderServiceSongPicker(item, origIndex, subModel)}
+            ${renderServiceEditorFormControls(item, origIndex, subModel, { compact: true, placeholder: "송폼" })}
+            ${renderServiceItemLinkControl(item, origIndex)}
+          </div>`;
+}
+
+// A grouped DB song pick changes only its title, version and form controls.
+// Leave the surrounding editor, including other unfinished inputs, intact.
+function refreshPickedPraiseTitle(service, index, picked) {
+  if (!service || state.servicePrepEditorOpenId !== service.id || state.dirtyServiceStructureIds.has(service.id)) return false;
+  const input = refs.detailPane.querySelector(`.svc-prep-editor .svc-edit-item--praise-sub [data-service-item-field="raw_title"][data-service-item-index="${index}"]`);
+  const wrap = input?.closest(".svc-edit-title-wrap");
+  if (!wrap) return false;
+  const item = getServiceItems(service.id)[index];
+  if (!item || item.id !== picked.id || item.song_id !== picked.song_id) return false;
+  const model = serviceItemEditorModel(item, { service });
+  if (!model.strictSong || servicePraiseUsesDirectLyrics(model.praiseInputMode) || serviceItemConnectedPraise(item, model.parsed)?.groupId) return false;
+  const group = wrap.closest(".svc-group--praise");
+  const first = group?.querySelector(":scope > .svc-edit-item") === wrap.closest(".svc-edit-item");
+  const label = first && group.querySelector(":scope > .svc-group-head .svc-group-label-wrap");
+  if (!group || (first && !label)) return false;
+  const template = document.createElement("template");
+  template.innerHTML = renderGroupedServiceTitle(item, index, model, wrap.querySelector(".svc-subsection-chip").textContent);
+  const next = template.content.firstElementChild;
+  if (label) {
+    const title = label.querySelector(".svc-group-label");
+    const badge = renderServiceTemplateBadge(service.type_id, item);
+    if (!title) return false;
+    label.innerHTML = title.outerHTML + badge + renderServiceEditorFormControls(item, index, model, { compact:true, placeholder:"송폼/범위" });
+    refreshIcons(label);
+  }
+  wrap.replaceWith(next);
+  refreshIcons(next);
+  return true;
+}
+
 function saveUndoableServiceSongPick(service, item, index, before) {
   const mode = servicePraiseInputMode(item, parseServiceItemMemo(item.memo), service);
   const pickedSongId = servicePraiseUsesDirectLyrics(mode) ? null : item.song_id;
