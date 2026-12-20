@@ -1,4 +1,4 @@
-import { createWorshipStore } from './mindex.worship-store.mjs?v=snapshot-prepare-20261221';
+import { createWorshipStore } from './mindex.worship-store.mjs?v=full-prepare-20261221';
 
 const clone = value => JSON.parse(JSON.stringify(value));
 const ignored = new Set(['id', 'service_id', 'section_id', 'created_at', 'updated_at']);
@@ -286,7 +286,10 @@ export function createWorshipAtomicClient({rpc, journal, namespace = '', makeId 
     },
     async commit(input, snapshot) {
       const id = input.serviceId;
-      if (snapshot && (reloadRequired.has(id) || store.pending(id))) await snapshot.save();
+      if (snapshot && (reloadRequired.has(id) || store.pending(id))) {
+        await snapshot.save();
+        snapshot.assertCurrent?.();
+      }
       if (reloadRequired.has(id)) throw new Error('ATOMIC_RELOAD_REQUIRED');
       const pending = store.pending(id);
       if (pending) {
@@ -308,6 +311,7 @@ export function createWorshipAtomicClient({rpc, journal, namespace = '', makeId 
       // still uses the committed revision and normal server conflict checking.
       if (unchangedCommit(payload, baseline)) {
         if (snapshot) await snapshot.save();
+        snapshot?.assertCurrent?.();
         return clone(baseline);
       }
       try {

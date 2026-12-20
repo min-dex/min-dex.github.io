@@ -571,13 +571,14 @@ def main() -> int:
     full_save_end = app_source.find("async function saveServiceItemPatch", full_save_start)
     full_save_body = app_source[full_save_start:full_save_end]
     service_update_index = full_save_body.find('await atomic.commit(')
-    full_save_snapshot_index = full_save_body.find('captureWorshipRecoverySnapshot(service, "before-full-save")')
+    full_save_snapshot_index = full_save_body.find('captureWorshipRecoverySnapshot(service, "before-full-save", true)')
     full_save_validate_index = full_save_body.find("validateWorshipPersistenceRows(rows, { serviceId });")
     if (
         full_save_snapshot_index >= 0
         and service_update_index >= 0
         and full_save_validate_index >= 0
         and full_save_snapshot_index < full_save_validate_index < service_update_index
+        and "{ ...snapshot, assertCurrent }" in full_save_body[service_update_index:]
     ):
         pass_("worship-full-save-captures-recovery-snapshot")
     else:
@@ -10990,6 +10991,8 @@ def prepare_server_state_fixture(page):
             entries = [('pending', args['p_pending_key']), ('history', 'mindex.worshipRecoverySnapshots.v1')]
             if name == 'mindex_worship_snapshot_prepare_v1':
                 page._snapshot_batches = getattr(page, '_snapshot_batches', 0) + 1
+                if json.loads(args['p_latest_value']).get('reason') == 'before-full-save':
+                    page._full_snapshot_batches = getattr(page, '_full_snapshot_batches', 0) + 1
                 entries.insert(0, ('latest', args['p_latest_key']))
             for field, key in entries:
                 prefix = 'p_' + field + '_'

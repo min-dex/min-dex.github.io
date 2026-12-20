@@ -7545,161 +7545,168 @@ async function saveWorshipServiceInstance(service, options = {}) {
   }
   let inputSignature;
   const metadataSignature = serviceSaveMetadataSignature(service);
-  const recovery = withServiceItemsScope(() => {
+  const snapshot = await withServiceItemsScope(() => {
     inputSignature = JSON.stringify(getServiceItems(serviceId));
-    return captureWorshipRecoverySnapshot(service, "before-full-save");
+    return captureWorshipRecoverySnapshot(service, "before-full-save", true);
   });
   // Comparing must not reproject the same medley and rewrite its derived rows.
   const inputStillCurrent = () => inputSignature === JSON.stringify(state.serviceItems[serviceId])
     && metadataSignature === serviceSaveMetadataSignature(service);
-  await recovery;
-  if (!inputStillCurrent()) throw new Error("예배 입력이 변경되었습니다. 다시 저장해 주세요.");
-  const canonicalTypeId = canonicalWorshipServiceTypeId(service.type_id);
-  const praiseLeader = serviceUsesPraiseLeader(service.type_id)
-    ? cleanServiceAssignee(service.praiseLeader || service.leader)
-    : "";
-  const items = ensureUniqueServiceItemPersistenceIds(collapseLegacyPresenterCitationItems(
-    normalizeServiceItemsForTemplateHierarchy(
-      service,
-      normalizeServiceItemsInCurrentOrder(JSON.parse(inputSignature)),
-    ),
-  )).filter((item) => !isUnmodifiedTemplatePlaceholder(item));
-  let sourceRef;
-  const servicePayload = {
-    service_type_id: canonicalTypeId,
-    service_date: service.date,
-    service_date_end: service.date_end || null,
-    title: normalizeWorshipServiceTitle(service.title || "", service),
-    status: service._worshipStatus || "draft",
-    praise_leader: praiseLeader,
-    notes: service.raw_text || "",
+  const assertCurrent = () => {
+    if (!inputStillCurrent()) throw new Error("예배 입력이 변경되었습니다. 다시 저장해 주세요.");
   };
-  if (state.serviceAliasSupported) servicePayload.service_alias = String(service.alias || "").trim();
+  let submitted = false;
+  try {
+    assertCurrent();
+    const canonicalTypeId = canonicalWorshipServiceTypeId(service.type_id);
+    const praiseLeader = serviceUsesPraiseLeader(service.type_id) ? cleanServiceAssignee(service.praiseLeader || service.leader) : "";
+    const items = ensureUniqueServiceItemPersistenceIds(collapseLegacyPresenterCitationItems(
+      normalizeServiceItemsForTemplateHierarchy(
+        service,
+        normalizeServiceItemsInCurrentOrder(JSON.parse(inputSignature)),
+      ),
+    )).filter((item) => !isUnmodifiedTemplatePlaceholder(item));
+    let sourceRef;
+    const servicePayload = {
+      service_type_id: canonicalTypeId,
+      service_date: service.date,
+      service_date_end: service.date_end || null,
+      title: normalizeWorshipServiceTitle(service.title || "", service),
+      status: service._worshipStatus || "draft",
+      praise_leader: praiseLeader,
+      notes: service.raw_text || "",
+    };
+    if (state.serviceAliasSupported) servicePayload.service_alias = String(service.alias || "").trim();
 
-  const existingSections = state.worshipSections.filter((section) => section.service_id === serviceId);
-  const existingElements = state.worshipElements.filter((element) =>
-    existingSections.some((section) => section.id === element.section_id));
-  const existingSectionById = Object.fromEntries(existingSections.map((section) => [section.id, section]));
-  const existingElementById = Object.fromEntries(existingElements.map((element) => [element.id, element]));
-  const elementTypedStateColumns = await worshipElementTypedStateColumns();
-  const rows = buildWorshipPersistenceRows(service, items, existingSectionById, existingElementById, {
-    elementTypedStateColumns,
-    singleSongCatalog: state.singleSongCatalog, singleSongStorage: state.singleSongStorage,
-  });
-  assertServicePraiseModeReference(rows.elements.find(row => row.id === options.expectedPraiseReference?.itemId), options.expectedPraiseReference);
-  const savedIdentities = new Map(items.map((item, index) => [item.id, {
-    id: rows.elements[index].id,
-    sectionId: rows.elements[index].section_id,
-    sectionKey: item._worshipSectionKey,
-  }]));
-  const suppressedItems = [...state.templateElementSuppressions.values()]
-    .filter((item) => item?.service_id === serviceId);
-  const suppressedIds = state.templateElementSuppressions;
-  const suppressedElements = existingElements.filter((element) =>
-    suppressedIds.has(element.id) || Boolean(element.config?.templateSuppressed || element.config?.template_suppressed));
-  const suppressedSectionIds = new Set(suppressedElements.map((element) => element.section_id));
-  suppressedElements.forEach((element) => {
-    if (rows.elements.some((row) => row.id === element.id)) return;
-    rows.elements.push({
-      ...element,
-      template_modified: true,
-      config: { ...(element.config || {}), templateSuppressed: true },
+    const existingSections = state.worshipSections.filter((section) => section.service_id === serviceId);
+    const existingElements = state.worshipElements.filter((element) =>
+      existingSections.some((section) => section.id === element.section_id));
+    const existingSectionById = Object.fromEntries(existingSections.map((section) => [section.id, section]));
+    const existingElementById = Object.fromEntries(existingElements.map((element) => [element.id, element]));
+    const elementTypedStateColumns = await worshipElementTypedStateColumns();
+    const rows = buildWorshipPersistenceRows(service, items, existingSectionById, existingElementById, {
+      elementTypedStateColumns,
+      singleSongCatalog: state.singleSongCatalog, singleSongStorage: state.singleSongStorage,
     });
-  });
-  existingSections
-    .filter((section) => suppressedSectionIds.has(section.id) && !rows.sections.some((row) => row.id === section.id))
-    .forEach((section) => rows.sections.push(section));
-
-  // A projected item has no database row yet. Persist a suppression marker so a
-  // deliberate delete still survives the next template projection.
-  const virtualSuppressedItems = suppressedItems
-    .filter((item) => !existingElementById[item.id])
-    .map((item) => ({
-      ...item,
-      memo: serializeServiceItemMemo({ ...parseServiceItemMemo(item.memo), templateSuppressed: true }),
-      _worshipElementTemplateModified: true,
-    }));
-  if (virtualSuppressedItems.length) {
-    const virtualRows = buildWorshipPersistenceRows(
-      service,
-      virtualSuppressedItems,
-      existingSectionById,
-      existingElementById,
-      { elementTypedStateColumns, singleSongCatalog: state.singleSongCatalog, singleSongStorage: state.singleSongStorage },
-    );
-    virtualRows.sections.forEach((section) => {
-      if (!rows.sections.some((row) => row.id === section.id)) rows.sections.push(section);
+    assertServicePraiseModeReference(rows.elements.find(row => row.id === options.expectedPraiseReference?.itemId), options.expectedPraiseReference);
+    const savedIdentities = new Map(items.map((item, index) => [item.id, {
+      id: rows.elements[index].id,
+      sectionId: rows.elements[index].section_id,
+      sectionKey: item._worshipSectionKey,
+    }]));
+    const suppressedItems = [...state.templateElementSuppressions.values()]
+      .filter((item) => item?.service_id === serviceId);
+    const suppressedIds = state.templateElementSuppressions;
+    const suppressedElements = existingElements.filter((element) =>
+      suppressedIds.has(element.id) || Boolean(element.config?.templateSuppressed || element.config?.template_suppressed));
+    const suppressedSectionIds = new Set(suppressedElements.map((element) => element.section_id));
+    suppressedElements.forEach((element) => {
+      if (rows.elements.some((row) => row.id === element.id)) return;
+      rows.elements.push({
+        ...element,
+        template_modified: true,
+        config: { ...(element.config || {}), templateSuppressed: true },
+      });
     });
-    virtualRows.elements.forEach((element) => {
-      if (!rows.elements.some((row) => row.id === element.id)) rows.elements.push(element);
-    });
-  }
+    existingSections
+      .filter((section) => suppressedSectionIds.has(section.id) && !rows.sections.some((row) => row.id === section.id))
+      .forEach((section) => rows.sections.push(section));
 
-  sanitizeWorshipPersistenceRows(rows, { elementTypedStateColumns });
-  compactWorshipPersistenceRows(rows);
-  preserveExistingWorshipContentRows(rows, existingSections, existingElements);
-  removeSupersededWorshipSuppressionRows(rows);
-  normalizeWorshipPersistenceSortOrders(rows);
-  validateWorshipPersistenceRows(rows, { serviceId });
-
-  const atomic = await worshipAtomicClient();
-  if (!inputStillCurrent()) throw new Error("예배 입력이 변경되었습니다. 다시 저장해 주세요.");
-  const committedItems = groupWorshipElements(rows.sections, rows.elements)[serviceId] || [];
-  sourceRef = withServiceDocumentSnapshot(structuredClone(service), committedItems);
-  const nextElementIds = new Set(rows.elements.map(element => element.id));
-  const nextSectionIds = new Set(rows.sections.map(section => section.id));
-  const committed = await atomic.commit({ serviceId, rows,
-    metadata: { ...servicePayload, source_ref: sourceRef },
-    document: sourceRef[MINDEX_SERVICE_DOCUMENT_SOURCE_REF_KEY],
-    deleteElementIds: existingElements.map(row => row.id).filter(id => !nextElementIds.has(id)),
-    deleteSectionIds: existingSections.map(row => row.id).filter(id => !nextSectionIds.has(id)),
-  });
-  rows.sections = committed.sections;
-  rows.elements = committed.elements;
-  sourceRef = committed.service.source_ref;
-
-  service._worshipSourceRef = sourceRef;
-  const unchanged = inputStillCurrent();
-  state.worshipSections = [
-    ...state.worshipSections.filter((section) => section.service_id !== serviceId),
-    ...rows.sections,
-  ];
-  const existingSectionIdsForService = new Set(existingSections.map((section) => section.id));
-  state.worshipElements = [
-    ...state.worshipElements.filter((element) => !existingSectionIdsForService.has(element.section_id)),
-    ...rows.elements,
-  ];
-  suppressedItems.forEach((item) => {
-    if (suppressedIds.get(item.id) === item) suppressedIds.delete(item.id);
-  });
-  if (unchanged) {
-    state.serviceItems[serviceId] = projectWorshipServiceItemsFromTemplate(
-      service,
-      groupWorshipElements(rows.sections, rows.elements)[serviceId] || [],
-    );
-  } else {
-    // Keep newer content, but acknowledge IDs assigned to newly persisted items.
-    state.serviceItems[serviceId] = getServiceItems(serviceId).map((item) => {
-      const identity = savedIdentities.get(item.id);
-      if (!identity) return item;
-      return {
+    // A projected item has no database row yet. Persist a suppression marker so a
+    // deliberate delete still survives the next template projection.
+    const virtualSuppressedItems = suppressedItems
+      .filter((item) => !existingElementById[item.id])
+      .map((item) => ({
         ...item,
-        id: identity.id,
-        _worshipSectionId: item._worshipSectionKey === identity.sectionKey
-          ? identity.sectionId : item._worshipSectionId,
-      };
-    });
-    const dirtyIds = state.dirtyServiceElementIds.get(serviceId);
-    if (dirtyIds) state.dirtyServiceElementIds.set(serviceId,
-      new Set([...dirtyIds].map((id) => savedIdentities.get(id)?.id || id)));
-  }
+        memo: serializeServiceItemMemo({ ...parseServiceItemMemo(item.memo), templateSuppressed: true }),
+        _worshipElementTemplateModified: true,
+      }));
+    if (virtualSuppressedItems.length) {
+      const virtualRows = buildWorshipPersistenceRows(
+        service,
+        virtualSuppressedItems,
+        existingSectionById,
+        existingElementById,
+        { elementTypedStateColumns, singleSongCatalog: state.singleSongCatalog, singleSongStorage: state.singleSongStorage },
+      );
+      virtualRows.sections.forEach((section) => {
+        if (!rows.sections.some((row) => row.id === section.id)) rows.sections.push(section);
+      });
+      virtualRows.elements.forEach((element) => {
+        if (!rows.elements.some((row) => row.id === element.id)) rows.elements.push(element);
+      });
+    }
 
-  await syncSharedSundayContentAfterSave(service, items, {
-    elementTypedStateColumns,
-    previousItems: groupWorshipElements(existingSections, existingElements)[serviceId] || [],
-  });
-  refreshPresenterForService(serviceId, { renderControls: !serviceHasPendingTextEdits(serviceId) });
-  return { unchanged, itemIds: new Map([...savedIdentities].map(([id, saved]) => [id, saved.id])) };
+    sanitizeWorshipPersistenceRows(rows, { elementTypedStateColumns });
+    compactWorshipPersistenceRows(rows);
+    preserveExistingWorshipContentRows(rows, existingSections, existingElements);
+    removeSupersededWorshipSuppressionRows(rows);
+    normalizeWorshipPersistenceSortOrders(rows);
+    validateWorshipPersistenceRows(rows, { serviceId });
+
+    const atomic = await worshipAtomicClient();
+    assertCurrent();
+    const committedItems = groupWorshipElements(rows.sections, rows.elements)[serviceId] || [];
+    sourceRef = withServiceDocumentSnapshot(structuredClone(service), committedItems);
+    const nextElementIds = new Set(rows.elements.map(element => element.id));
+    const nextSectionIds = new Set(rows.sections.map(section => section.id));
+    submitted = true;
+    const committed = await atomic.commit({ serviceId, rows,
+      metadata: { ...servicePayload, source_ref: sourceRef },
+      document: sourceRef[MINDEX_SERVICE_DOCUMENT_SOURCE_REF_KEY],
+      deleteElementIds: existingElements.map(row => row.id).filter(id => !nextElementIds.has(id)),
+      deleteSectionIds: existingSections.map(row => row.id).filter(id => !nextSectionIds.has(id)),
+    }, snapshot?.save ? { ...snapshot, assertCurrent } : undefined);
+    rows.sections = committed.sections;
+    rows.elements = committed.elements;
+    sourceRef = committed.service.source_ref;
+
+    service._worshipSourceRef = sourceRef;
+    const unchanged = inputStillCurrent();
+    state.worshipSections = [
+      ...state.worshipSections.filter((section) => section.service_id !== serviceId),
+      ...rows.sections,
+    ];
+    const existingSectionIdsForService = new Set(existingSections.map((section) => section.id));
+    state.worshipElements = [
+      ...state.worshipElements.filter((element) => !existingSectionIdsForService.has(element.section_id)),
+      ...rows.elements,
+    ];
+    suppressedItems.forEach((item) => {
+      if (suppressedIds.get(item.id) === item) suppressedIds.delete(item.id);
+    });
+    if (unchanged) {
+      state.serviceItems[serviceId] = projectWorshipServiceItemsFromTemplate(
+        service,
+        groupWorshipElements(rows.sections, rows.elements)[serviceId] || [],
+      );
+    } else {
+      // Keep newer content, but acknowledge IDs assigned to newly persisted items.
+      state.serviceItems[serviceId] = getServiceItems(serviceId).map((item) => {
+        const identity = savedIdentities.get(item.id);
+        if (!identity) return item;
+        return {
+          ...item,
+          id: identity.id,
+          _worshipSectionId: item._worshipSectionKey === identity.sectionKey
+            ? identity.sectionId : item._worshipSectionId,
+        };
+      });
+      const dirtyIds = state.dirtyServiceElementIds.get(serviceId);
+      if (dirtyIds) state.dirtyServiceElementIds.set(serviceId,
+        new Set([...dirtyIds].map((id) => savedIdentities.get(id)?.id || id)));
+    }
+
+    await syncSharedSundayContentAfterSave(service, items, {
+      elementTypedStateColumns,
+      previousItems: groupWorshipElements(existingSections, existingElements)[serviceId] || [],
+    });
+    refreshPresenterForService(serviceId, { renderControls: !serviceHasPendingTextEdits(serviceId) });
+    return { unchanged, itemIds: new Map([...savedIdentities].map(([id, saved]) => [id, saved.id])) };
+  } finally {
+    // Preserve the captured draft even when projection or validation fails.
+    if (!submitted && snapshot?.save) await snapshot.save();
+  }
 }
 
 function serviceSaveMetadataSignature(service) {

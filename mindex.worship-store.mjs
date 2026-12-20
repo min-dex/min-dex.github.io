@@ -10,6 +10,15 @@ export function createWorshipStore({ rpc, journal, methods, namespace = '', make
   const baselines = new Map();
   const running = new Set();
   const preparing = new Set();
+  // A changed full editor may invalidate a prepared journal before the first
+  // canonical RPC. If cleanup fails, a retry may only finish that cleanup.
+  const cancelled = new Map();
+  async function discardUnsent(id, requestId) {
+    if (getPending(id)?.request.requestId !== requestId) throw new Error('REQUEST_ID_MISMATCH');
+    cancelled.set(id,requestId);
+    await persist(() => journal.removeItem(key(id)), 'cleanup');
+    cancelled.delete(id);
+  }
   // Keep only the last local sample per stage. No IDs, records or network telemetry.
   const timed = async (stage, action) => {
     const start = globalThis.performance?.now();
@@ -58,6 +67,10 @@ export function createWorshipStore({ rpc, journal, methods, namespace = '', make
     if (!entry) throw new Error('NO_PENDING_REQUEST');
     running.add(id);
     try {
+      if (cancelled.get(id) === entry.request.requestId) {
+        await discardUnsent(id, entry.request.requestId);
+        throw new Error('예배 입력이 변경되었습니다. 다시 저장해 주세요.');
+      }
       // A new clone prevents an RPC adapter mutating the durable retry payload.
       const send = () => rpc(methods[entry.operation], { req:clone(entry.request) });
       const ownsRequest = () => getPending(id)?.request.requestId === entry.request.requestId;
@@ -109,6 +122,13 @@ export function createWorshipStore({ rpc, journal, methods, namespace = '', make
           if (snapshot) await snapshot.save();
           return journal.setItem(key(id), value);
         });
+        if (snapshot?.assertCurrent) {
+          try { snapshot.assertCurrent(); }
+          catch (error) {
+            await discardUnsent(id, request.requestId);
+            throw error;
+          }
+        }
       }
       finally { preparing.delete(id); }
       return retry(id);

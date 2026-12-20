@@ -109,6 +109,20 @@ def main():
                       check(interrupted&&writes.length===beforeRecoveryWrites,'recovery delay wrote a newer draft');
                       const pendingDraft=state.serviceItems[sid].find(x=>x.id===second.id);
                       check(pendingDraft.raw_title==='Typed during recovery','recovery delay lost a newer draft');
+                      const journal=MINDEX_SERVER_STORAGE.journal,prepare=journal.prepareJournal;
+                      let blocked=false,prepared=false;
+                      journal.prepareJournal=async(...args)=>{
+                        await prepare(...args);
+                        prepared=true;
+                        pendingDraft.raw_title='Typed after prepare';
+                      };
+                      try {await saveWorshipServiceInstance(service);}
+                      catch(error){blocked=error.message.includes('다시 저장');}
+                      finally {journal.prepareJournal=prepare;}
+                      check(prepared&&blocked&&writes.length===beforeRecoveryWrites,'prepared full save sent an obsolete request');
+                      check(!client.pending(sid)&&pendingDraft.raw_title==='Typed after prepare','stale request or lost edit');
+                      const savedDraft=JSON.parse(MINDEX_SERVER_STORAGE.getItem('local',worshipRecoveryLatestSnapshotKey(sid)));
+                      check(savedDraft.reason==='before-full-save','missing full recovery snapshot');
                       pendingDraft.raw_title='Sibling UNSAVED';
                       duringSave=()=>{state.serviceItems[sid].find(x=>x.id===second.id).raw_title='Newer local edit'};
                       timeoutOnce=true;
@@ -138,6 +152,7 @@ def main():
                       check(client.baseline(sid).revision===oldRevision,'background read rebased dirty draft');
                       return {initial,writes};
                     }'''))
+                    assert getattr(page, '_full_snapshot_batches', 0) > 0, 'full save missed snapshot batch'
                     print(f'PASS {engine}: actual full/element RPC paths, rollback, sibling/inflight draft isolation, no legacy fallback')
                     fixtures.append(page.evaluate('''async () => {
                       const check=(ok,msg)=>{if(!ok)throw Error(msg)};

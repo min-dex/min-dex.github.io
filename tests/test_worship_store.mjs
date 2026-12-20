@@ -91,3 +91,20 @@ await assert.rejects(delayed,e=>e.message==='JOURNAL_NOT_CONFIRMED'&&e.journalPh
 assert.equal(serverCalls,1);assert.ok(asyncStore.pending('service'));
 assert.equal(asyncStore.baseline('service').revision,'2');
 console.log('PASS confirmed async journal before RPC, concurrent save exclusion, cleanup failure retains replay without masquerading as worship rollback');
+
+{
+ const data=new Map();
+ let attempts=0, sent=0;
+ const guarded=createWorshipStore({methods,rpc:()=>{sent++;throw Error('unexpected canonical save')},
+  journal:{getItem:key=>data.get(key),setItem:(key,value)=>data.set(key,value),
+   removeItem:key=>{if(++attempts===1)throw Error('offline');data.delete(key)}}});
+ guarded.acceptRead('service',aggregate('1'));
+ await assert.rejects(guarded.save('save',draft,{save:async()=>{},assertCurrent(){throw Error('draft changed')}}),
+  e=>e.journalPhase==='cleanup');
+ assert.ok(guarded.pending('service'));
+ await assert.rejects(guarded.retry('service'),/다시 저장/);
+ assert.equal(guarded.pending('service'),null);
+ assert.equal(sent,0);
+ assert.equal(attempts,2);
+ console.log('PASS interrupted full save retries cleanup only');
+}

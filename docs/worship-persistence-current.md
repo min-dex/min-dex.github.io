@@ -705,7 +705,7 @@ latest, history and journal together when all three are idle and changed.
 The invoker transaction writes the latest snapshot and calls the pair function.
 Validate all three keys, values, request IDs and next revisions before updating
 the mirror. Only then issue the existing atomic save. Await receipt validation
-before separate journal cleanup. Full saves, bulletin guards and deletes keep
+before separate journal cleanup. Bulletin guards and deletes keep
 their existing order.
 
 Busy or equivalent snapshots use the previous path. A missing endpoint disables
@@ -718,3 +718,20 @@ song swaps and also drops a committed preparation response before retry.
 Rollback only the optional function with argument types
 `(text,text,text,text,uuid,text,text,uuid,text,text,text,uuid)` and reload
 the schema cache. Existing stored rows are unchanged by installation.
+
+## Full-service recovery and prepare · local candidate
+
+Full saves freeze the input and metadata before projection. Use the same
+snapshot/prepare endpoint as element edits and the existing full aggregate
+RPC, including deletions, source document and expected revision. Preserve
+the snapshot on projection/validation failure. Check the original input again
+after journal confirmation and before sending the mutation. If it changed,
+discard only the matching unsent request. Within the same store a failed
+discard retries cleanup only. An edit during the actual mutation remains
+dirty. Uncertain sent requests keep their original replay behavior.
+
+The isolated PostgreSQL test benchmarks six sections, 24 elements and a
+metadata/document change per full save, with two warmups and 12 measured
+saves per arm. Timing includes snapshot serialization through cleanup and
+excludes browser rendering, initial loading and linked service follow-ups.
+No additional SQL migration is needed beyond the optional snapshot endpoint.
