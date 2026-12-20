@@ -205,7 +205,29 @@
   await store.resolveConflict(review,'local',next);
   return true;
  }
- function setItem(scope,key,value){
+ // Only adjacent appends to the same history tail may share a receipt.
+ // A writer already building its payload (or replaying it) is immutable.
+ let historyTail=null;
+ function updateItem(scope,key,update,{appendHistory=false}={}){
+  if(!appendHistory||scope!=='local'||key!=='mindex.worshipRecoverySnapshots.v1')return setItem(scope,key,update);
+  const id=entryId(scope,key);
+  if(historyTail && writers.get(id)===historyTail.task && historyTail.updates.length<12){
+   historyTail.updates.push(update);
+   return historyTail.task;
+  }
+  // Register the writer immediately for unload protection, but give the
+  // critical journal prepare a turn before serializing up to 4 MiB of history.
+  const tail={updates:[update]};
+  tail.task=setItem(scope,key,current=>{
+   if(historyTail===tail)historyTail=null;
+   return tail.updates.reduce((value,append)=>append(value),current);
+  },true);
+  historyTail=tail;
+  const release=()=>{if(historyTail===tail)historyTail=null};
+  tail.task.then(release,release);
+  return tail.task;
+ }
+ function setItem(scope,key,value,backgroundHistory=false){
   if(transient(key)){value===null?ephemeral.delete(key):ephemeral.set(key,String(value));return Promise.resolve(true);}
   if(!ready)return Promise.reject(Error('SERVER_STORAGE_NOT_READY'));
   const captured=connection,store=stores[namespace(scope,key)],id=entryId(scope,key);
@@ -214,6 +236,7 @@
   // Serialize one key while allowing independent preferences/drafts to proceed.
   const previous=writers.get(id)||Promise.resolve();
   const task=previous.catch(()=>{}).then(async()=>{
+   if(backgroundHistory)await new Promise(resolve=>setTimeout(resolve,0));
    if(connection!==captured)throw Error('SERVER_STORAGE_PROJECT_CHANGED');
    const before=store.revisionOf(key),replaying=store.pendingKeys().includes(key);
    if(replaying){
@@ -421,5 +444,5 @@
   if(failures.size)void retry({automatic:true}).catch(()=>{});
  });
  document.addEventListener?.('visibilitychange',()=>{if(!document.hidden)scheduleRecovery()});
- window.MINDEX_SERVER_STORAGE={initialize,compactRecoveryHistory,appendRecoveryHistory,keys:scope=>ready?stores[namespace(scope,'')].keys():[],getItem,canSkipEmptyWrite,setItem,updateItem:(scope,key,update)=>setItem(scope,key,update),queue,flush,retry,journal,get ready(){return ready},get pending(){return pending()}};
+ window.MINDEX_SERVER_STORAGE={initialize,compactRecoveryHistory,appendRecoveryHistory,keys:scope=>ready?stores[namespace(scope,'')].keys():[],getItem,canSkipEmptyWrite,setItem,updateItem,queue,flush,retry,journal,get ready(){return ready},get pending(){return pending()}};
 })();

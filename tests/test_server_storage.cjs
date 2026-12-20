@@ -240,6 +240,52 @@ const {webcrypto}=require('node:crypto');
  }
  assert.equal(bridge.appendRecoveryHistory('[{"serviceId":"remote"}]','{"serviceId":"new"}'),'[{"serviceId":"remote"},{"serviceId":"new"}]');
  assert.throws(()=>bridge.appendRecoveryHistory('broken','{"serviceId":"new"}'));
+ {
+  // Only adjacent unsent history appends share a CAS. Keep A -> B -> A.
+  const append=s=>bridge.updateItem('local',historyKey,v=>bridge.appendRecoveryHistory(v,s),{appendHistory:true});
+  const releaseHistory=async()=>{
+   await new Promise(setImmediate);
+   for(const [id,fn] of [...timers])if(fn.delay===0){timers.delete(id);fn()}
+   await new Promise(setImmediate);
+  };
+  const historyWrites=()=>writes.filter(r=>r.p_key===historyKey);
+  const count=historyWrites().length;
+  const batch=[append(snap('1','A')),append(snap('2','B')),append(snap('3','A'))];
+  assert.equal(bridge.pending,true);
+  assert.equal(batch[0],batch[2]);
+  await releaseHistory();await Promise.all(batch);
+  assert.equal(historyWrites().length,count+1);
+  const contents=()=>JSON.parse(bridge.getItem('local',historyKey)).filter(r=>r.serviceId==='fixture').map(r=>r.serviceDocument.sourceText);
+  assert.deepEqual(contents().slice(-3),['A','B','A']);
+  block=true;
+  const firstBatch=append(snap('4','C'));await releaseHistory();
+  const follow=append(snap('5','D'));
+  assert.notEqual(follow,firstBatch);
+  assert.equal(follow,append(snap('6','E')));
+  release();await firstBatch;await releaseHistory();await follow;
+  assert.deepEqual(contents().slice(-3),['C','D','E']);
+  lose=true;
+  const lostBatch=append(snap('7','F'));append(snap('8','G'));
+  const rejected=assert.rejects(lostBatch);
+  await releaseHistory();await rejected;
+  const priorRequest=historyWrites().at(-1);
+  const retryBatch=append(snap('9','H'));
+  await releaseHistory();await retryBatch;
+  assert.deepEqual(historyWrites().at(-2),priorRequest);
+  assert.deepEqual(contents().slice(-3),['F','G','H']);
+  assert.equal(bridge.pending,false);
+  // An intervening non-append writer must fence independent batches.
+  const early=append(snap('10','I'));
+  let atBarrier;
+  const barrier=bridge.updateItem('local',historyKey,current=>{
+   atBarrier=JSON.parse(current).at(-1).serviceDocument.sourceText;return current;
+  });
+  const late=append(snap('11','J'));
+  assert.notEqual(early,late);
+  await releaseHistory();await early;await barrier;await releaseHistory();await late;
+  assert.equal(atBarrier,'I');
+  assert.deepEqual(contents().slice(-2),['I','J']);
+ }
  // While A is blocked, B must send only its most recent queued draft.
  for(const [id,fn] of [...timers]){timers.delete(id);fn()}
  const baseCount=writes.length;

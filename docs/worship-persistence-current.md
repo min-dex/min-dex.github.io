@@ -660,3 +660,14 @@ A retry sample describes the last retry, which may belong to an earlier save.
 ### Atomic patch size · 2026-12-15
 
 Compare metadata to the confirmed revision before cloning the outbound patch. Existing asset, config, content_state and source_ref JSONB objects send changed top-level keys only. Send complete replacement values for changed nested objects, arrays and explicit nulls. Keep removeKeys for omitted row keys and preserve the metadata source_ref merge contract. New rows and the canonical document remain complete. Request identity, revision checks, replay and rollback are unchanged.
+
+## 예배 복구 이력 묶음 저장 · 2026-12-20
+
+한 번의 곡 교체에서 최신 복구본, 재시도 요청 기록, 예배 저장, 재시도 기록 삭제는
+각각 기존 확인 순서를 지킨다. 이력 추가는 최신 복구본이 확인된 뒤 즉시 쓰기 대기열에
+등록해 창 닫기 경고에 포함하고, 다음 이벤트 루프에서 처리해 재시도 기록 전송을 우선한다.
+같은 기기의 같은 이력 키에 연속으로 대기 중인 추가 작업만 최대 12건씩 합친다.
+앞선 불확실한 요청을 먼저 동일 ID로 재시도하고 확인된 값에 순서대로 적용한다.
+각 단계에서 기존 중복 판정과 12건·4 MiB 제한을 지킨다. A → B → A는 모두 보존한다.
+전송할 값을 만들기 시작했거나 다른 쓰기가 끼면 다음 묶음을 연다.
+한 건만 저장할 때는 별도 이력 요청이 남는다. 운영 SQL이나 권한 변경은 없다.

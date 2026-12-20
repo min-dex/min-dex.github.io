@@ -2088,7 +2088,7 @@ function scheduleWorshipRecoverySnapshotHistoryWrite(snapshotJson = "") {
   // Read after any uncertain request has been replayed, inside the per-key queue.
   // Otherwise a later append could erase a snapshot whose response was lost.
   void window.MINDEX_SERVER_STORAGE.updateItem("local", WORSHIP_RECOVERY_SNAPSHOTS_STORAGE_KEY, current =>
-    window.MINDEX_SERVER_STORAGE.appendRecoveryHistory(current, snapshotJson)).catch(() => {});
+    window.MINDEX_SERVER_STORAGE.appendRecoveryHistory(current, snapshotJson), { appendHistory:true }).catch(() => {});
 }
 
 function buildWorshipRecoverySnapshot(service = null, reason = "before-save") {
