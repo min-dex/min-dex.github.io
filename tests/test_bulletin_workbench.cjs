@@ -52,12 +52,23 @@ const server=http.createServer((req,res)=>{
  await page.setViewportSize({width,height:2200});
  await page.waitForFunction(()=>{
    const canvas=document.querySelector('.bulletin-canvas');
-   return !!document.querySelector('.bulletin-preview-head').offsetHeight===(canvas.scrollHeight>canvas.clientHeight+1);
+   return !!document.querySelector('.bulletin-page-nav').offsetHeight===(canvas.scrollHeight>canvas.clientHeight+1);
  });
- assert.equal(await page.locator('.bulletin-preview-head').isVisible(),false);
+ assert.equal(await page.locator('.bulletin-page-nav').isVisible(),false);
+ const sheet=page.locator('.bulletin-canvas .bulletin-sheet').first();
+ const original=await sheet.evaluate(e=>e.outerHTML);
+ await page.locator('.bulletin-zoom [data-zoom="0"]').click();
+ const fit=(await sheet.boundingBox()).width;
+ assert(await page.locator('.bulletin-zoom [data-zoom="10"]').isDisabled());
+ for(let i=0;i<5;i++)await page.locator('.bulletin-zoom [data-zoom="-10"]').click();
+ assert(await page.locator('.bulletin-zoom [data-zoom="-10"]').isDisabled());
+ assert(Math.abs((await sheet.boundingBox()).width-fit/2)<1);
+ for(let i=0;i<5;i++)await page.locator('.bulletin-zoom [data-zoom="10"]').click();
+ assert.equal(await sheet.evaluate(e=>e.outerHTML),original);
+ assert(await page.locator('.bulletin-canvas').evaluate(e=>e.scrollWidth<=e.clientWidth));
  await page.setViewportSize({width,height:550});
  await page.locator('[data-bulletin-page="1"]').waitFor({state:'visible',timeout:4000});
- const bounds=await page.evaluate(()=>{const w=document.querySelector('.bulletin-workbench'),c=document.querySelector('.bulletin-canvas');return {overflow:w.scrollWidth-w.clientWidth,canvas:c.clientWidth,head:document.querySelector('.bulletin-preview-head').getBoundingClientRect().height};});
+ const bounds=await page.evaluate(()=>{const w=document.querySelector('.bulletin-workbench'),c=document.querySelector('.bulletin-canvas');return {overflow:w.scrollWidth-w.clientWidth,canvas:c.clientWidth,head:document.querySelector('.bulletin-page-nav').getBoundingClientRect().height};});
  assert(bounds.overflow<=1,JSON.stringify({width,...bounds}));assert(bounds.canvas>150);
  for(const selector of ['[data-bulletin-save]','[data-bulletin-print]','[data-bulletin-page="1"]']){const b=await page.locator(selector).boundingBox();assert(b.x>=0&&b.x+b.width<=width,selector+' outside viewport');}
  await page.locator('[data-bulletin-page="1"]').click();

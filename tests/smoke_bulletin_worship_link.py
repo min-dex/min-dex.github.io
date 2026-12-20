@@ -43,7 +43,7 @@ try:
    assert field.input_value()=='1. 작성 중 대지'
    page.locator('[data-bulletin-section=monthly] summary').click()
    assert page.evaluate("linkDocuments.get(linkSource.id).settings.design==='swiss-youth'")
-   assert page.locator('.bulletin-preview-head').inner_text().strip().replace('\n','') in ('','겉면안쪽')
+   assert page.locator('.bulletin-page-nav').inner_text().strip().replace('\n','') in ('','겉면안쪽')
    schedule = page.locator('[data-bulletin-shared-schedule]')
    assert schedule.get_attribute('aria-label')=='월별 교회 일정'
    assert '세 부서 공통' not in schedule.locator('..').text_content()

@@ -1808,7 +1808,8 @@
       <div class="bulletin-meta"><div class="bulletin-status" role="status"></div><details class="bulletin-source-actions"><summary>복구</summary><button type="button" data-bulletin-local title="서버에 보관된 복구 초안을 불러옵니다">임시 초안</button><button type="button" data-bulletin-reload title="DB에 저장한 주보 내용과 양식을 다시 불러옵니다">저장본 불러오기</button></details></div>
       <div class="bulletin-body"><aside class="bulletin-inspector" aria-label="주보 편집 도구">
       <div class="bulletin-modes" role="group" aria-label="편집 방식"><button type="button" data-bulletin-mode="content">내용</button><button type="button" data-bulletin-mode="layout">양식</button></div>
-      <div class="bulletin-properties"></div></aside><section class="bulletin-preview" aria-label="인쇄 미리보기"><div class="bulletin-preview-head"><div class="bulletin-page-nav" role="group" aria-label="주보 면 이동"><button type="button" data-bulletin-page="0">겉면</button><button type="button" data-bulletin-page="1">안쪽</button></div></div><div class="bulletin-canvas" tabindex="0" aria-label="주보 페이지"></div></section></div></section>`;
+      <div class="bulletin-properties"></div></aside><section class="bulletin-preview" aria-label="인쇄 미리보기"><div class="bulletin-preview-head"><div class="bulletin-page-nav" role="group" aria-label="주보 면 이동"><button type="button" data-bulletin-page="0">겉면</button><button type="button" data-bulletin-page="1">안쪽</button></div>
+      <div class="bulletin-zoom" role="group" aria-label="미리보기 배율"><button type="button" data-zoom="-10" aria-label="미리보기 축소">−</button><button type="button" data-zoom="0" title="너비에 맞추기" aria-label="너비에 맞추기">90%</button><button type="button" data-zoom="10" aria-label="미리보기 확대">+</button></div></div><div class="bulletin-canvas" tabindex="0" aria-label="주보 페이지"></div></section></div></section>`;
     const root=host.firstElementChild,q=selector=>root.querySelector(selector);
     window.lucide?.createIcons({root});
     function showPage(index){
@@ -1817,10 +1818,28 @@
       pageNavigation();
     }
     root.querySelectorAll("[data-bulletin-page]").forEach(button=>on(button,"click",()=>showPage(Number(button.dataset.bulletinPage))));
+    let previewWidth=90;
+    const zoom=q(".bulletin-zoom");
+    on(zoom,"click",event=>{
+      const button=event.target.closest("[data-zoom]");
+      if(!button)return;
+      const step=Number(button.dataset.zoom),canvas=q(".bulletin-canvas");
+      const current=q('[data-bulletin-page][aria-current="page"]');
+      const page=canvas.querySelectorAll(".bulletin-sheet")[Number(current?.dataset.bulletinPage)||0];
+      const offset=()=>page.getBoundingClientRect().top-canvas.getBoundingClientRect().top;
+      const top=page?offset():0;
+      previewWidth=step?Math.max(50,Math.min(100,previewWidth+step)):100;
+      canvas.style.setProperty("--preview-width",previewWidth+"%");
+      zoom.children[0].disabled=previewWidth===50;
+      zoom.children[1].textContent=previewWidth+"%";
+      zoom.children[2].disabled=previewWidth===100;
+      if(page)canvas.scrollTop+=offset()-top;
+      pageNavigation();
+    });
     function pageNavigation(){
       const canvas=q(".bulletin-canvas"),bounds=canvas.getBoundingClientRect();
       const pages=[...canvas.querySelectorAll(".bulletin-sheet")];
-      const head=q(".bulletin-preview-head");
+      const head=q(".bulletin-page-nav");
       head.style.display=pages.length>1&&canvas.scrollHeight>canvas.clientHeight+1?"":"none";
       const areas=pages.map(page=>{const r=page.getBoundingClientRect();return Math.max(0,Math.min(r.bottom,bounds.bottom)-Math.max(r.top,bounds.top));});
       const current=areas.length?areas.indexOf(Math.max(...areas)):-1;

@@ -41,11 +41,12 @@ body:has(.bulletin-workbench) .right-sidebar{display:none}
 .bulletin-properties button{font-size:var(--ui-meta-size)}
 .bulletin-help{margin:10px 0 15px}
 .bulletin-preview{display:flex;flex-direction:column;min-width:0;min-height:0;border:0;border-radius:0;overflow:hidden;background:var(--bg)}
-.bulletin-preview-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 0 10px;min-height:45px;box-sizing:border-box;border-bottom:0;font-size:var(--ui-meta-size);color:var(--ink-3)}
-.bulletin-preview-head strong{font-weight:700;color:var(--ink-2)}
-.bulletin-preview-head span{font-variant-numeric:tabular-nums}
-.bulletin-canvas{min-width:0;min-height:0;overflow:auto;display:flex;align-items:center;flex-direction:column;gap:20px;padding:15px;scrollbar-width:thin;flex:1;background:var(--chrome);border-radius:var(--r)}
-.bulletin-canvas>svg.bulletin-sheet{display:block;width:100%;height:auto;aspect-ratio:297/210;max-width:1200px;max-height:none;flex-shrink:0;background:white;box-shadow:var(--shadow-soft);touch-action:pan-y}
+.bulletin-preview-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;flex-shrink:0;gap:5px;padding:0 0 10px;min-height:40px;box-sizing:border-box;border-bottom:0;font-size:var(--ui-meta-size);color:var(--ink-3)}
+.bulletin-zoom{display:flex;margin-left:auto;align-items:center;color:var(--ink-2)}
+.bulletin-zoom button{padding:0;min-height:30px;width:30px;background:transparent;border:0;font-size:18px}
+.bulletin-zoom [data-zoom="0"]{width:48px;font-size:var(--ui-meta-size);font-variant-numeric:tabular-nums}
+.bulletin-canvas{min-width:0;min-height:0;overflow:hidden auto;overflow-anchor:none;display:flex;align-items:center;flex-direction:column;gap:20px;padding:15px;scrollbar-width:thin;flex:1;background:var(--chrome);border-radius:var(--r)}
+.bulletin-canvas>svg.bulletin-sheet{display:block;width:var(--preview-width,90%);height:auto;aspect-ratio:297/210;max-width:100%;max-height:none;flex-shrink:0;background:white;box-shadow:var(--shadow-soft);touch-action:pan-y}
 .bulletin-canvas:focus-visible{outline:2px solid var(--accent,#477953);outline-offset:-3px}
 .bulletin-frame-hit{cursor:move}.bulletin-resize{cursor:nwse-resize}.bulletin-print-frame{position:fixed;left:-10000px;top:0;width:1123px;height:794px;border:0}
 .bulletin-properties label:has(input[type=checkbox]){flex-direction:row;align-items:center;gap:10px}
