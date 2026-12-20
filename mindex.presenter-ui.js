@@ -1426,7 +1426,7 @@ function openServiceElementPicker(button) {
     <label>유형<select name="kind">${presets.map(([key,label]) => `<option value="${key}">${label}</option>`).join("")}
       ${renderServiceElementTypeOptions(initial)}</select></label>
     <label>이름<input name="caption" maxlength="60" autocomplete="off"></label>
-    <footer><button type="button">취소</button><button type="submit" class="primary">추가</button></footer>
+    <footer><button class="btn secondary" type="button">취소</button><button type="submit" class="btn primary">추가</button></footer>
   </form>`;
   const form = dialog.querySelector("form");
   const { kind, caption } = form.elements;
