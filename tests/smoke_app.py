@@ -10994,7 +10994,7 @@ def prepare_server_state_fixture(page):
                 if json.loads(args['p_latest_value']).get('reason') == 'before-full-save':
                     page._full_snapshot_batches = getattr(page, '_full_snapshot_batches', 0) + 1
                 if args['p_history_value'] is None:
-                    assert args['p_history_id'] is None and args['p_history_revision'] is None
+                    assert args['p_history_id'] is None and args['p_history_revision'] in (None, 'receipt-v1')
                     entries.pop()
                 entries.insert(0, ('latest', args['p_latest_key']))
             for field, key in entries:
@@ -11007,7 +11007,11 @@ def prepare_server_state_fixture(page):
                     rows.clear()
                     rows.update(before)
                     return {'error': dict(result['error'], code='P0001')}
-                data['prepare' if field == 'pending' else field] = result['data']
+                row = dict(result['data'])
+                if args['p_history_revision'] == 'receipt-v1':
+                    import hashlib
+                    row['sha256'] = hashlib.sha256(row.pop('value').encode()).hexdigest()
+                data['prepare' if field == 'pending' else field] = row
             return {'data': data}
         owner = 'shared' if args['p_scope'] == 'shared' else args['p_token']
         scope = (owner, args['p_scope'])

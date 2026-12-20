@@ -175,7 +175,7 @@ for(const code of ['PGRST202','P0001','lost','invalid']){
 }
 console.log('PASS recovery pair fallback, uncertain writes and exact retries');
 
-for(const reason of ['lost','malformed','P0001','PGRST202','timeout']){
+for(const reason of ['lost','malformed','badDigest','P0001','PGRST202','timeout']){
  const latest={key:'mindex.worshipRecoverySnapshot.latest.v1.s1',value:'snapshot'};
  const history='mindex.worshipRecoverySnapshots.v1',journal='mindex.atomic.pending.v1:s1';
  const calls=[];
@@ -184,8 +184,9 @@ for(const reason of ['lost','malformed','P0001','PGRST202','timeout']){
    if(name==='mindex_state_read_v1')return {data:[]};
    calls.push(q);
    if(name==='mindex_worship_snapshot_prepare_v1'){
-    assert.deepEqual([q.p_history_value,q.p_history_revision,q.p_history_id],[null,null,null]);
-   if(reason==='lost')throw Error('network lost');
+    assert.deepEqual([q.p_history_value,q.p_history_revision,q.p_history_id],[null,'receipt-v1',null]);
+    if(reason==='badDigest')return {data:{latest:{key:q.p_latest_key,requestId:q.p_latest_id,revision:'1',sha256:'0'.repeat(64)},prepare:{key:q.p_pending_key,requestId:q.p_pending_id,revision:'1',value:q.p_pending_value}}};
+    if(reason==='lost')throw Error('network lost');
     if(reason==='malformed')return {data:{latest:{key:latest.key,value:latest.value,requestId:q.p_latest_id,revision:'1'}}};
     if(reason==='timeout')return {error:{code:'57014',message:'canceling statement due to statement timeout'}};
     return {error:{code:reason}};
@@ -198,7 +199,7 @@ for(const reason of ['lost','malformed','P0001','PGRST202','timeout']){
  const task=prepare();
  assert.equal(prepare(),null);
  await assert.rejects(store.setItem(latest.key,'new edit'),/STATE_WRITE_IN_PROGRESS/);
- if(reason==='lost'||reason==='malformed'){
+ if(reason==='lost'||reason==='malformed'||reason==='badDigest'){
   await assert.rejects(task,/network lost|INVALID_STATE_RECEIPT/);
   assert.deepEqual(store.pendingKeys(),[latest.key,journal]);
   assert.equal(store.getItem(latest.key),null);

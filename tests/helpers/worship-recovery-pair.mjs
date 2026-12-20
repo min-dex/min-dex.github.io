@@ -8,7 +8,8 @@ import {createWorshipAtomicClient} from '../../mindex.worship-atomic-client.mjs'
 export async function checkRecoveryPair({db,load,scalar}){
  await db.exec('create schema extensions; create extension pgcrypto with schema extensions;');
  for(const file of ['2026-10-19-server-client-state','2026-10-21-state-journal-project-key',
-   '2026-12-15-state-owner-usage','2026-12-21-worship-recovery-pair','2026-12-21-worship-snapshot-prepare','2026-12-22-worship-background-history']){
+   '2026-12-15-state-owner-usage','2026-12-21-worship-recovery-pair','2026-12-21-worship-snapshot-prepare','2026-12-22-worship-background-history',
+   '2026-12-23-worship-compact-receipt']){
   await db.exec(await load('../migrations/'+file+'.sql'));
  }
  const songs=[randomUUID(),randomUUID()];
@@ -73,6 +74,13 @@ export async function checkRecoveryPair({db,load,scalar}){
    else {
     assert.ok(['create_worship_service_v1','save_worship_service_v1'].includes(name));
     data=await scalar('select public.'+name+'($1)',[a.req]);
+   }
+   if(name==='mindex_worship_snapshot_prepare_v1'){
+    assert.equal(a.p_history_revision,'receipt-v1');
+    for(const row of [data.latest,data.prepare]){
+     assert.ok(!Object.hasOwn(row,'value'));
+     assert.match(row.sha256,/^[0-9a-f]{64}$/);
+    }
    }
    if(lag)await delay(lag/2);
    if(dropHistory&&name==='mindex_state_write_v1'&&a.p_key===history){

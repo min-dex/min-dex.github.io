@@ -702,7 +702,16 @@ After the paired migration, install
 `mindex_worship_snapshot_prepare_v1` path. For a changed, non-bulletin
 element the editor freezes the pre-save draft. With
 `2026-12-22-worship-background-history.sql`, send all three history
-parameters as null. The invoker transaction commits latest and retry journal
+parameters as null for the original full receipt. With
+`2026-12-23-worship-compact-receipt.sql` and Web Crypto, send
+`receipt-v1` in the unused history revision slot with both history value
+and ID null. This opt-in returns each stored UTF-8 value's SHA-256 plus
+key, request ID and next revision. Compare both digests against the frozen
+strings and validate both identities and revisions before updating either
+mirror. Missing or mismatched confirmation retains both exact requests for
+ordered replay. Older clients still receive complete values. A server that
+rejects the option with a definite rollback can use the ordered fallback.
+The invoker transaction commits latest and retry journal
 together. Validate both keys, values, request IDs and next revisions before
 updating the mirror or sending the existing atomic save. Await the save
 receipt before separate journal cleanup. The full-service path uses the same

@@ -114,7 +114,7 @@ export function createServerState({rpc,token,scope,wakeHistory,makeId=()=>crypto
   if(!snapshotSupported||scope!=='device'||!loaded||loading||
      entries.some(([,k,v])=>running.has(k)||uncertain.has(k)||v===rows.get(k)?.value))return null;
   const args={p_token:token,p_pending_key:key,p_latest_key:latest.key,
-   p_history_value:null,p_history_revision:null,p_history_id:null};
+   p_history_value:null,p_history_revision:globalThis.crypto?.subtle ? 'receipt-v1' : null,p_history_id:null};
   const requests=entries.map(([name,k,v])=>{
    const q={...readArgs,p_key:k,p_value:v,p_revision:rows.get(k)?.revision||'0',p_request_id:makeId()};
    args['p_'+name+'_id']=q.p_request_id;
@@ -133,7 +133,16 @@ export function createServerState({rpc,token,scope,wakeHistory,makeId=()=>crypto
     return false;
    }
    if(error)throw error;
-   const receipts=[data?.latest,data?.prepare];
+   // Only hydrate the exact frozen strings when the server confirms their
+   // UTF-8 digests. A malformed or partial receipt stays pending for replay.
+   const receipts=await Promise.all([data?.latest,data?.prepare].map(async(row,i)=>{
+    if(!row||Object.hasOwn(row,'value')||!args.p_history_revision)return row;
+    const original=requests[i].p_value;
+    const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(original));
+    const hash=Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
+    if(row.sha256!==hash)throw Error('INVALID_STATE_RECEIPT');
+    return {key:row.key,requestId:row.requestId,revision:row.revision,value:original};
+   }));
    if(!requests.every((q,i)=>matches(receipts[i],q)))throw Error('INVALID_STATE_RECEIPT');
    for(const row of receipts){rows.set(row.key,{...row});uncertain.delete(row.key)}
    return true;
