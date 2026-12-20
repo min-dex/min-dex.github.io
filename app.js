@@ -15254,6 +15254,7 @@ function mountServiceBulletinWorkbench(service) {
   if (!bulletinTabSessions.has(tabId)) bulletinTabSessions.set(tabId, new Map());
   const bulletinClient = state.client;
   host.bulletinController = window.MindexBulletin.mount(host, {
+    currentLayouts: true,
     remoteBlocked: () => state.client !== bulletinClient || departmentRefreshBlocked(),
     projectionBlocked: () => state.client !== bulletinClient || departmentRefreshBlocked({projection:true}),
     lookupMemoryVerse: async value => window.MindexBulletin.memoryPassage(await validateScriptureReferences(value)),

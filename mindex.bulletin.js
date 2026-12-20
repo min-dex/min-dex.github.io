@@ -1779,6 +1779,20 @@
   }
 
   function mount(host,options) {
+    function useCurrentLayout(target){
+      const department=target.source?.department;
+      if(!options.currentLayouts||!TEMPLATE_KEYS[department]||target.settings.design==="swiss-"+department)return;
+      target.settings.design="swiss-"+department;
+      target.frames=defaultFrames(target.settings.design);
+      delete target.settings.appearance;
+      delete target.settings.templateBaseline;
+    }
+    function editorTemplate(row){
+      const value=normalizeTemplate(row);
+      if(!options.currentLayouts||swissDesign(value.layout.design))return value;
+      const design="swiss-"+value.department;
+      return {...value,layout:{design,frames:defaultFrames(design)}};
+    }
     const controller=new AbortController(),signal=controller.signal;
     let doc,mode="content",selected="news",loading=false,assetLoaded=false,error="",serial=0,saveError="",printError="",printing=false,issues=new Set();
     const documents=options.documents||new Map(),disclosureState=new Map();
@@ -1794,7 +1808,7 @@
       <div class="bulletin-meta"><div class="bulletin-status" role="status"></div><details class="bulletin-source-actions"><summary>복구</summary><button type="button" data-bulletin-local title="서버에 보관된 복구 초안을 불러옵니다">임시 초안</button><button type="button" data-bulletin-reload title="DB에 저장한 주보 내용과 양식을 다시 불러옵니다">저장본 불러오기</button></details></div>
       <div class="bulletin-body"><aside class="bulletin-inspector" aria-label="주보 편집 도구">
       <div class="bulletin-modes" role="group" aria-label="편집 방식"><button type="button" data-bulletin-mode="content">내용</button><button type="button" data-bulletin-mode="layout">양식</button></div>
-      <div class="bulletin-properties"></div></aside><section class="bulletin-preview" aria-label="인쇄 미리보기"><div class="bulletin-preview-head"><strong>미리보기</strong><div class="bulletin-page-nav" role="group" aria-label="주보 면 이동"><button type="button" data-bulletin-page="0">겉면</button><button type="button" data-bulletin-page="1">안쪽</button></div><span>A4 가로 · 2쪽</span></div><div class="bulletin-canvas" tabindex="0" aria-label="주보 페이지"></div></section></div></section>`;
+      <div class="bulletin-properties"></div></aside><section class="bulletin-preview" aria-label="인쇄 미리보기"><div class="bulletin-preview-head"><div class="bulletin-page-nav" role="group" aria-label="주보 면 이동"><button type="button" data-bulletin-page="0">겉면</button><button type="button" data-bulletin-page="1">안쪽</button></div></div><div class="bulletin-canvas" tabindex="0" aria-label="주보 페이지"></div></section></div></section>`;
     const root=host.firstElementChild,q=selector=>root.querySelector(selector);
     window.lucide?.createIcons({root});
     function showPage(index){
@@ -1806,6 +1820,8 @@
     function pageNavigation(){
       const canvas=q(".bulletin-canvas"),bounds=canvas.getBoundingClientRect();
       const pages=[...canvas.querySelectorAll(".bulletin-sheet")];
+      const head=q(".bulletin-preview-head");
+      head.style.display=pages.length>1&&canvas.scrollHeight>canvas.clientHeight+1?"":"none";
       const areas=pages.map(page=>{const r=page.getBoundingClientRect();return Math.max(0,Math.min(r.bottom,bounds.bottom)-Math.max(r.top,bounds.top));});
       const current=areas.length?areas.indexOf(Math.max(...areas)):-1;
       root.querySelectorAll("[data-bulletin-page]").forEach((button,i)=>{
@@ -1881,7 +1897,7 @@
           if(!unchanged())throw Error('입력이 바뀌어 현재 내용을 유지했습니다.');
           await retainRecovery(target,snapshot(target));
           if(!unchanged())throw Error('입력이 바뀌어 현재 내용을 유지했습니다.');
-          remember();Object.assign(target,selected);persist();properties();preview();status();dialog.close();
+          remember();Object.assign(target,selected);useCurrentLayout(target);persist();properties();preview();status();dialog.close();
         }catch(e){message.textContent=e.message;}finally{apply.disabled=false;select.disabled=false;}
       };
       dialog.addEventListener('close',()=>dialog.remove(),{once:true});document.body.append(dialog);dialog.showModal();
@@ -1894,7 +1910,7 @@
       try{
         const key=templateKey();templateDraft=templateDrafts.get(key)||null;
         const row=await options.loadTemplate(key);if(signal.aborted||doc!==weekly)return;
-        templateRow=row?normalizeTemplate(row):null;
+        templateRow=row?editorTemplate(row):null;
         if(templateDraft&&!templateDraft.dirty)templateDraft=null;
         templateSession={weekly,mode};
         const value=templateRow||{template_key:templateKey(),revision:1,...templateValue(weekly)};
@@ -1905,6 +1921,7 @@
           if(saved?.templateDirty&&saved?.templateRevision===(templateRow?.revision||0)){Object.assign(doc,normalizeSnapshot(saved));doc.dirty=true;}
         }
         doc.source={...weekly.source,linkedWorship:false};doc.backgrounds=weekly.backgrounds;
+        useCurrentLayout(doc);
         templateDraft=doc;templateDrafts.set(key,doc);assetLoaded=false;await readyBackground(doc);assetLoaded=true;mode="layout";saveError=doc.saveError||"";templateError="";
       }catch(e){saveError=e.message;}finally{loading=false;properties();preview();status();}
     }
@@ -2115,7 +2132,7 @@
           ${linked?`<section class="bulletin-property-section bulletin-linked-fields"><h3>예배 연동</h3>${linkedRow("announcements","광고·안내",doc.source.announcer)}${editor}${linkedRow("sermon","설교",doc.source.sermon)}${linkedRow("scripture","성경 본문",doc.source.scripture)}</section>`:""}
           <details class="bulletin-property-section" data-bulletin-section="monthly" ${window.MindexDisclosure?.attrs(["bulletin",doc.id,"monthly"])||""}><summary>${child?"월별 교회 일정":"월별 일정·예배 위원"}</summary>
           ${doc.source?.monthlySchedule&&options.saveMonthlySchedule
-            ?`<label>교회 일정 (세 부서 공통)<textarea data-bulletin-shared-schedule maxlength="12000" placeholder="20일 (주일) 3부 예배 이후 | 제56회 사무총회">${escape(monthlyScheduleDraft()?.events??fieldValue(doc,"eventsText"))}</textarea></label>
+            ?`<label><textarea aria-label="월별 교회 일정" data-bulletin-shared-schedule maxlength="12000" placeholder="20일 (주일) 3부 예배 이후 | 제56회 사무총회">${escape(monthlyScheduleDraft()?.events??fieldValue(doc,"eventsText"))}</textarea></label>
               <button type="button" data-bulletin-shared-schedule-save>공통 일정 저장</button>
               <button type="button" data-bulletin-shared-schedule-reset hidden>공통 일정 다시 불러오기</button>
               <p class="bulletin-help" role="status" data-bulletin-shared-schedule-status></p>`
@@ -2196,6 +2213,7 @@
         }
         const source=await options.loadSource(id,target.settings);if(request!==serial||signal.aborted)return;
         target.source=applySourceSnapshot(source,target.sourceSnapshot);
+        useCurrentLayout(target);
         if(!target.settings.design&&source.date>="2026-11-22"&&!target.revision&&!target.hasLocal){target.settings.design="swiss-"+source.department;target.frames=defaultFrames(target.settings.design);}
         if(source.department==="children"&&!target.settings.design&&!target.revision&&!target.hasLocal){target.settings.design="children-forest";target.frames=defaultFrames("children-forest");}
         if(source.department==="youth"&&!target.settings.design&&!target.revision&&!target.hasLocal){target.settings.design="youth-tov";target.frames=defaultFrames("youth-tov");}
@@ -2207,8 +2225,8 @@
             if(request!==serial||signal.aborted)return;
             if(Object.hasOwn(result,"error"))throw result.error;
             const row=result.row;
-            templateRow=row?normalizeTemplate(row):null;templateError="";
-            if(templateRow&&!target.revision&&!target.hasLocal&&!target.settings.templateKey&&source.date>=templateRow.effective_from){applyTemplate(target,templateRow);}
+            templateRow=row?editorTemplate(row):null;templateError="";
+            if(templateRow&&!target.revision&&!target.hasLocal&&!target.settings.templateKey&&(options.currentLayouts||source.date>=templateRow.effective_from)){applyTemplate(target,templateRow);}
             else if(templateRow)followTemplate(target,templateRow);
           }catch(e){if(request!==serial||signal.aborted)return;templateError=e?.message||"공통 양식을 불러오지 못했습니다.";}
           target.templateChecked=true;
@@ -2224,7 +2242,7 @@
     function history(redo=false){
       if(loading||!doc?.dbLoaded)return;
       const from=redo?doc.future:doc.history,to=redo?doc.history:doc.future;
-      if(!from.length)return;const sourceState=JSON.stringify([doc.settings,doc.sourceSnapshot]);to.push(snapshot(doc));Object.assign(doc,from.pop());persist();properties();preview();
+      if(!from.length)return;const sourceState=JSON.stringify([doc.settings,doc.sourceSnapshot]);to.push(snapshot(doc));Object.assign(doc,from.pop());useCurrentLayout(doc);persist();properties();preview();
       if(sourceState!==JSON.stringify([doc.settings,doc.sourceSnapshot])){if(templateSession)void designImages(doc);else void load(q("[data-bulletin-service]").value);}
     }
     function setDimension(f,key,value){
@@ -2499,12 +2517,12 @@
         if(!row)return true; // A deletion never erases the visible document.
         if(Number(row.revision)<=Number(target.revision))return true;
         const next={...target,...normalizeSnapshot(snapshot(target))};
-        if(isTemplate){const value=normalizeTemplate(row);applyTemplate(next,value);next.fields={...value.common};next.revision=value.revision;next.history=[];next.future=[];next.dirty=false;}
-        else{applyStored(next,row);next.source=applySourceSnapshot(await options.loadSource(id,next.settings),next.sourceSnapshot);next.profile={};if(templateRow)followTemplate(next,templateRow);}
+        if(isTemplate){const value=editorTemplate(row);applyTemplate(next,value);next.fields={...value.common};next.revision=value.revision;next.history=[];next.future=[];next.dirty=false;}
+        else{applyStored(next,row);useCurrentLayout(next);next.source=applySourceSnapshot(await options.loadSource(id,next.settings),next.sourceSnapshot);next.profile={};if(templateRow)followTemplate(next,templateRow);}
         await readyBackground(next);
         if(stale())return false;
         const positions=[".bulletin-canvas",".bulletin-inspector"].map(selector=>[selector,q(selector).scrollTop,q(selector).scrollLeft]);
-        Object.assign(target,next);if(isTemplate)templateRow=normalizeTemplate(row);
+        Object.assign(target,next);if(isTemplate)templateRow=editorTemplate(row);
         // Remote adoption is a canonical read, not an authored local draft.
         properties();preview();status();
         for(const [selector,top,left] of positions){q(selector).scrollTop=top;q(selector).scrollLeft=left;}
@@ -2522,11 +2540,11 @@
         if(stale())return false;
         if(!row){if(templateError){templateError="";status();}return true;}
         const next={...target,...normalizeSnapshot(snapshot(target))};
-        if(!followTemplate(next,row)){if(templateError){templateError="";status();}return true;}
+        if(!followTemplate(next,editorTemplate(row))){if(templateError){templateError="";status();}return true;}
         await readyBackground(next);
         if(stale())return false;
         const positions=[".bulletin-canvas",".bulletin-inspector"].map(s=>[s,q(s).scrollTop,q(s).scrollLeft]);
-        Object.assign(target,next);templateRow=normalizeTemplate(row);templateError="";
+        Object.assign(target,next);templateRow=editorTemplate(row);templateError="";
         properties();preview();status();
         for(const [s,top,left] of positions){q(s).scrollTop=top;q(s).scrollLeft=left;}
         return true;
@@ -2573,7 +2591,7 @@
         await writeLocal(target,target.key+":handoff-recovery:"+crypto.randomUUID(),{schema:1,current:snapshot(target),incoming:structuredClone(draft),savedAt:Date.now()});
         await retainRecovery(target,snapshot(target));
         if(remoteBlocked()||doc!==target||serial!==request||edit!==interactionRevision||snapshotSignature(target)!==before)return false;
-        remember();Object.assign(target,normalizeSnapshot(draft.value));persist();properties();preview();status();return true;
+        remember();Object.assign(target,normalizeSnapshot(draft.value));useCurrentLayout(target);persist();properties();preview();status();return true;
       }catch(e){saveError=e.message;status();return false;}
     }
     return {canApplyUpdate:()=>!remoteBusy&&!remoteBlocked()&&![...documents.values()].some(d=>d.newsDraft||d.newsSaving||d.scheduleSaving||d.scheduleDrafts?.size)&&![...templateDrafts.values()].some(d=>d.dirty||d.saving||d.saveError),matchesDraft:draft=>!!doc&&draft?.schema===1&&draftSignature(draft.value)===draftSignature(doc),destroy, refreshRemote, refreshSourceRemote, remoteIdentity,handoffIdentity,restoreHandoff, reload(){return load(q("[data-bulletin-service]").value);}};

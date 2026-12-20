@@ -49,7 +49,14 @@ const server=http.createServer((req,res)=>{
  await page.locator('[data-bulletin-common] summary').click();
  await news.fill('');await news.fill('편집 중인 소식');
  for(const width of [1200,760,380]){
- await page.setViewportSize({width,height:900});
+ await page.setViewportSize({width,height:2200});
+ await page.waitForFunction(()=>{
+   const canvas=document.querySelector('.bulletin-canvas');
+   return !!document.querySelector('.bulletin-preview-head').offsetHeight===(canvas.scrollHeight>canvas.clientHeight+1);
+ });
+ assert.equal(await page.locator('.bulletin-preview-head').isVisible(),false);
+ await page.setViewportSize({width,height:550});
+ await page.locator('[data-bulletin-page="1"]').waitFor({state:'visible',timeout:4000});
  const bounds=await page.evaluate(()=>{const w=document.querySelector('.bulletin-workbench'),c=document.querySelector('.bulletin-canvas');return {overflow:w.scrollWidth-w.clientWidth,canvas:c.clientWidth,head:document.querySelector('.bulletin-preview-head').getBoundingClientRect().height};});
  assert(bounds.overflow<=1,JSON.stringify({width,...bounds}));assert(bounds.canvas>150);
  for(const selector of ['[data-bulletin-save]','[data-bulletin-print]','[data-bulletin-page="1"]']){const b=await page.locator(selector).boundingBox();assert(b.x>=0&&b.x+b.width<=width,selector+' outside viewport');}

@@ -91,9 +91,14 @@ async () => {
  window.linkDocuments=new Map();window.linkSource=doc.source;window.editNavigation=[];
  window.linkDocuments.set('same-month',{source:{department:'children',eventsMonth:'2026-11',monthlySchedule:structuredClone(monthlySchedule)}});
  window.linkDocuments.set('other-month',{source:{department:'young-adult',eventsMonth:'2026-12',monthlySchedule:{month:'2026-12',revision:1,events:'12월 원본'}}});
- window.linkEditor=B.mount(host,{serviceId:id,scope:'linked-fixture',documents:linkDocuments,services:[{id,label:'청소년부'}],
+ window.linkEditor=B.mount(host,{currentLayouts:true,serviceId:id,scope:'linked-fixture',documents:linkDocuments,services:[{id,label:'청소년부'}],
    loadSource:async()=>({...structuredClone(window.linkSource),monthlySchedule:structuredClone(window.monthlySchedule)}),
-   loadDraft:async()=>({revision:1,...B.storedValue(doc)}),saveDraft:async()=>{throw Error('Unexpected weekly write')},
+   loadDraft:async()=>{
+     const saved=B.storedValue(doc);
+     saved.layout.design='youth-tov';
+     saved.layout.frames=B.defaultFrames('youth-tov');
+     return {revision:1,...saved};
+   },saveDraft:async()=>{throw Error('Unexpected weekly write')},
    saveAnnouncement:async(sid,item,before,value)=>{
      if(sid!==id||item!==linkSource.editTargets.announcements||before!==linkSource.news)throw Error('wrong announcement target');
      if(!window.allowNews)throw Error('광고 충돌');
