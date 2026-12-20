@@ -10993,6 +10993,9 @@ def prepare_server_state_fixture(page):
                 page._snapshot_batches = getattr(page, '_snapshot_batches', 0) + 1
                 if json.loads(args['p_latest_value']).get('reason') == 'before-full-save':
                     page._full_snapshot_batches = getattr(page, '_full_snapshot_batches', 0) + 1
+                if args['p_history_value'] is None:
+                    assert args['p_history_id'] is None and args['p_history_revision'] is None
+                    entries.pop()
                 entries.insert(0, ('latest', args['p_latest_key']))
             for field, key in entries:
                 prefix = 'p_' + field + '_'

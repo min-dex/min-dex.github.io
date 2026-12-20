@@ -8,7 +8,7 @@ import {createWorshipAtomicClient} from '../../mindex.worship-atomic-client.mjs'
 export async function checkRecoveryPair({db,load,scalar}){
  await db.exec('create schema extensions; create extension pgcrypto with schema extensions;');
  for(const file of ['2026-10-19-server-client-state','2026-10-21-state-journal-project-key',
-   '2026-12-15-state-owner-usage','2026-12-21-worship-recovery-pair','2026-12-21-worship-snapshot-prepare']){
+   '2026-12-15-state-owner-usage','2026-12-21-worship-recovery-pair','2026-12-21-worship-snapshot-prepare','2026-12-22-worship-background-history']){
   await db.exec(await load('../migrations/'+file+'.sql'));
  }
  const songs=[randomUUID(),randomUUID()];
@@ -39,6 +39,10 @@ export async function checkRecoveryPair({db,load,scalar}){
  assert.equal(saved.prepare.value,payload[2]);
  assert.equal(saved.history.revision,'2');
  await assert.rejects(scalar(triple,[...payload.slice(0,8),'mindex.theme',...payload.slice(9)]),/INVALID_WORSHIP_SNAPSHOT/);
+ const conflict=[...payload.slice(0,4),randomUUID(),null,null,null,latestKey,
+  JSON.stringify({serviceId:testId,edit:true}),'1',randomUUID()];
+ await assert.rejects(scalar(triple,conflict),/STATE_REVISION_CONFLICT/);
+ assert.equal((await read(token)).find(r=>r.key===latestKey).value,payload[9]);
  const transport=await load('../mindex.server-storage.js');
  const lag=Number(process.env.MINDEX_TEST_RTT_MS||0);
  const times=[[],[],[]],fullTimes=[[],[]];
@@ -47,7 +51,13 @@ export async function checkRecoveryPair({db,load,scalar}){
   const id=randomUUID(),section=randomUUID(),element=randomUUID();
   const calls=[];
   let dropPrepare=false,legacy=false;
+  let hold,release,started=false,dropHistory=false;
+  async function drain(){
+   for(let i=0;i<500&&bridge.pending;i++)await delay(5);
+   assert.equal(bridge.pending,false);
+  }
   const rpc=async(name,a)=>{
+   if(hold&&name==='mindex_state_write_v1'&&a.p_key===history){started=true;await hold}
    calls.push(name);
    if(legacy&&name==='mindex_worship_snapshot_prepare_v1')return {error:{code:'PGRST202'}};
    if(lag)await delay(lag/2);
@@ -65,6 +75,10 @@ export async function checkRecoveryPair({db,load,scalar}){
     data=await scalar('select public.'+name+'($1)',[a.req]);
    }
    if(lag)await delay(lag/2);
+   if(dropHistory&&name==='mindex_state_write_v1'&&a.p_key===history){
+    dropHistory=false;
+    throw Error('LOST_HISTORY_RECEIPT');
+   }
    if(dropPrepare&&name==='mindex_worship_snapshot_prepare_v1'){
     dropPrepare=false;
     throw Error('LOST_RECEIPT');
@@ -95,13 +109,27 @@ export async function checkRecoveryPair({db,load,scalar}){
     savingHistory=bridge.updateItem('local',history,v=>bridge.appendRecoveryHistory(v,snapshot),{appendHistory:true});
    };
    if(mode!==2)await save();
+   if(mode===2&&i===1)dropHistory=true;
+   if(mode===2&&!i)hold=new Promise(resolve=>{release=resolve;setTimeout(resolve,2000).unref()});
    baseline=await client.commit({serviceId:id,rows:{sections:[],elements:[row]},document:{sourceText:'fixture '+i}},
     mode===2?{key,value:snapshot,save}:undefined);
    const elapsed=performance.now()-start;
+   if(hold){
+    assert.equal(bridge.pending,true);
+    assert.equal(client.pending(id),null);
+    release();hold=null;
+   }
    await savingHistory;
+   if(mode===2&&i===1){
+    assert.equal(client.pending(id),null);
+    await bridge.retry();
+    assert.equal(dropHistory,false);
+    assert.equal(JSON.parse(bridge.getItem('local',history)).filter(r=>r.serviceId===id&&r.capturedAt==='1').length,1);
+   }
+   if(mode===2){await drain();assert.ok(started)}
    assert.equal(bridge.getItem('local',key),snapshot);
-   assert.equal(calls.length,5-mode,calls.join(','));
-   if(mode===2)assert.deepEqual(calls,['mindex_worship_snapshot_prepare_v1','save_worship_service_v1','mindex_state_write_v1']);
+   assert.equal(calls.length,mode===0||(mode===2&&i===1)?5:4,calls.join(','));
+   if(mode===2)assert.equal(calls[0],'mindex_worship_snapshot_prepare_v1');
    assert.equal(calls.filter(name=>name==='save_worship_service_v1').length,1);
    assert.equal(baseline.elements[0].song_id,row.song_id);
    assert.equal(Number(baseline.revision),i+2);
@@ -137,7 +165,8 @@ export async function checkRecoveryPair({db,load,scalar}){
      mode===2?{key,value,save,assertCurrent(){confirmed=true}}:undefined);
     const elapsed=performance.now()-start;
     await historySave;
-    assert.equal(calls.length,5-mode,calls.join(','));
+    if(mode===2)await drain();
+    assert.equal(calls.length,mode===0?5:4,calls.join(','));
     assert.equal(confirmed,mode===2);
     assert.equal(full.service.title,title);
     assert.equal(full.sections.length,6);
@@ -157,9 +186,11 @@ export async function checkRecoveryPair({db,load,scalar}){
    calls.length=0;
    dropPrepare=true;
    await assert.rejects(client.commit(input,{key,value,save:()=>assert.fail('unsafe fallback')}),/JOURNAL_NOT_CONFIRMED/);
-   assert.deepEqual(calls,['mindex_worship_snapshot_prepare_v1']);
+   assert.equal(calls[0],'mindex_worship_snapshot_prepare_v1');
+   assert.ok(!calls.includes('save_worship_service_v1'));
    assert.equal(bridge.pending,true);
    await bridge.retry();
+   assert.equal(JSON.parse(bridge.getItem('local',history)).at(-1).capturedAt,'lost');
    assert.equal(bridge.getItem('local',key),value);
    assert.equal(bridge.pending,false);
    assert.equal(client.pending(id).request.document.sourceText,'lost');
@@ -188,7 +219,7 @@ export async function checkRecoveryPair({db,load,scalar}){
   }
   assert.equal((await scalar('select public.get_worship_service_v1($1)',[id])).revision,baseline.revision);
  }
- console.log('PASS full service 6 sections 24 elements',JSON.stringify({lag,requests:[4,3],medianMs:fullTimes.map(v=>{v.sort((a,b)=>a-b);return (v[5]+v[6])/2})}));
- console.log('PASS recovery pair, ACL, replay, rollback and real song swaps',JSON.stringify({lag,requests:[5,4,3],medianMs:times.map(v=>{v.sort((a,b)=>a-b);return (v[5]+v[6])/2})}));
+ console.log('PASS full service 6 sections 24 elements',JSON.stringify({lag,requests:[4,4],medianMs:fullTimes.map(v=>{v.sort((a,b)=>a-b);return (v[5]+v[6])/2})}));
+ console.log('PASS recovery pair, ACL, replay, rollback and real song swaps',JSON.stringify({lag,requests:[5,4,4],medianMs:times.map(v=>{v.sort((a,b)=>a-b);return (v[5]+v[6])/2})}));
  await db.exec('reset role');
 }

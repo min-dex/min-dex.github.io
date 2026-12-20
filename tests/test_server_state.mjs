@@ -184,7 +184,8 @@ for(const reason of ['lost','malformed','P0001','PGRST202','timeout']){
    if(name==='mindex_state_read_v1')return {data:[]};
    calls.push(q);
    if(name==='mindex_worship_snapshot_prepare_v1'){
-    if(reason==='lost')throw Error('network lost');
+    assert.deepEqual([q.p_history_value,q.p_history_revision,q.p_history_id],[null,null,null]);
+   if(reason==='lost')throw Error('network lost');
     if(reason==='malformed')return {data:{latest:{key:latest.key,value:latest.value,requestId:q.p_latest_id,revision:'1'}}};
     if(reason==='timeout')return {error:{code:'57014',message:'canceling statement due to statement timeout'}};
     return {error:{code:reason}};
@@ -193,18 +194,18 @@ for(const reason of ['lost','malformed','P0001','PGRST202','timeout']){
    return {data:{key:q.p_key,value:q.p_value,requestId:q.p_request_id,revision:'1'}};
   }});
  await store.load();
- const prepare=()=>store.prepareSnapshot(latest,journal,'request','history');
+ const prepare=()=>store.prepareSnapshot(latest,journal,'request');
  const task=prepare();
  assert.equal(prepare(),null);
- await assert.rejects(store.setItem(history,'new edit'),/STATE_WRITE_IN_PROGRESS/);
+ await assert.rejects(store.setItem(latest.key,'new edit'),/STATE_WRITE_IN_PROGRESS/);
  if(reason==='lost'||reason==='malformed'){
   await assert.rejects(task,/network lost|INVALID_STATE_RECEIPT/);
-  assert.deepEqual(store.pendingKeys(),[latest.key,history,journal]);
+  assert.deepEqual(store.pendingKeys(),[latest.key,journal]);
   assert.equal(store.getItem(latest.key),null);
   await assert.rejects(store.retry(journal),/STATE_RETRY_REQUIRED/);
   assert.equal(calls.length,1);
   const [batch]=calls;
-  for(const [key,name] of [[latest.key,'latest'],[history,'history'],[journal,'pending']]){
+  for(const [key,name] of [[latest.key,'latest'],[journal,'pending']]){
    await store.retry(key);
    const q=calls.at(-1);
    assert.equal(q.p_request_id,batch['p_'+name+'_id']);

@@ -700,24 +700,28 @@ and reload the PostgREST schema cache. No stored row migration is required.
 After the paired migration, install
 `2026-12-21-worship-snapshot-prepare.sql` to enable the optional
 `mindex_worship_snapshot_prepare_v1` path. For a changed, non-bulletin
-element the editor freezes the pre-save draft. The device writer reserves
-latest, history and journal together when all three are idle and changed.
-The invoker transaction writes the latest snapshot and calls the pair function.
-Validate all three keys, values, request IDs and next revisions before updating
-the mirror. Only then issue the existing atomic save. Await receipt validation
-before separate journal cleanup. Bulletin guards and deletes keep
-their existing order.
+element the editor freezes the pre-save draft. With
+`2026-12-22-worship-background-history.sql`, send all three history
+parameters as null. The invoker transaction commits latest and retry journal
+together. Validate both keys, values, request IDs and next revisions before
+updating the mirror or sending the existing atomic save. Await the save
+receipt before separate journal cleanup. The full-service path uses the same
+sequence. Bulletin guards and deletes keep their existing order.
+
+Queue the frozen history copy separately after preparation, including on
+an uncertain response. Use the serialized history writer, pending/unload
+protection, failure warning and retry. A slow history append must not delay
+the mutation or journal cleanup. The normal path has four calls, three
+sequential. Callers supplying history retain the three-write contract.
 
 Busy or equivalent snapshots use the previous path. A missing endpoint disables
 the optimization for the store. Explicit application rollback or SQL statement
-timeout returns to ordered writes. Unknown outcomes keep the three original
+timeout returns to ordered writes. Unknown outcomes retain both original
 requests for replay, with latest confirmed before journal recovery. Never
-replace a recovered pending journal with a new edit. The isolated PostgreSQL
-test compares independent, paired and three-write preparation with the same
-song swaps and also drops a committed preparation response before retry.
-Rollback only the optional function with argument types
-`(text,text,text,text,uuid,text,text,uuid,text,text,text,uuid)` and reload
-the schema cache. Existing stored rows are unchanged by installation.
+replace a recovered pending journal with a new edit. Isolated PostgreSQL tests
+hold the history response open and drop a committed preparation response.
+To roll back, restore the preceding snapshot function body and reload the
+schema cache. Keep the signature, grants and stored rows unchanged.
 
 ## Full-service recovery and prepare · local candidate
 

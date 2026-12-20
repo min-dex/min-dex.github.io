@@ -208,16 +208,17 @@
  // Only adjacent appends to the same history tail may share a receipt.
  // A writer already building its payload (or replaying it) is immutable.
  let historyTail=null;
- function updateItem(scope,key,update,{appendHistory=false}={}){
+ function updateItem(scope,key,update,{appendHistory=false,detached=false}={}){
   if(!appendHistory||scope!=='local'||key!=='mindex.worshipRecoverySnapshots.v1')return setItem(scope,key,update);
   const id=entryId(scope,key);
   if(historyTail && writers.get(id)===historyTail.task && historyTail.updates.length<12){
+   if(detached)historyTail.detached=true;
    historyTail.updates.push(update);
    return historyTail.task;
   }
   // Register the writer immediately for unload protection, but give the
   // critical journal prepare a turn before serializing up to 4 MiB of history.
-  const tail={updates:[update]};
+  const tail={updates:[update],detached};
   tail.task=setItem(scope,key,current=>{
    if(historyTail===tail)historyTail=null;
    return tail.updates.reduce((value,append)=>append(value),current);
@@ -400,7 +401,7 @@
     session=crypto.randomUUID();sessionStorage.setItem(sessionKey,session);
    }
    const rpc=(name,args)=>client.rpc(name,args);
-   const next=Object.fromEntries(['shared','device','session'].map(name=>[name,createServerState({rpc,token,wakeHistory:()=>historyTail?.wake,scope:name==='session'?'session:'+session:name})]));
+   const next=Object.fromEntries(['shared','device','session'].map(name=>[name,createServerState({rpc,token,wakeHistory:()=>historyTail?.detached?null:historyTail?.wake,scope:name==='session'?'session:'+session:name})]));
    await Promise.all(Object.values(next).map(s=>s.load()));
    if(connection!==captured)throw Error('SERVER_STORAGE_PROJECT_CHANGED');
    let migrationSummary={confirmed:[],retained:[],archived:[]},removed=[];
@@ -449,21 +450,23 @@
  async function prepareJournal(key,value,snapshot){
   if(!ready)throw Error('SERVER_STORAGE_NOT_READY');
   const captured=connection,store=stores.device,history='mindex.worshipRecoverySnapshots.v1';
-  const ids=[snapshot.key,history,key].map(k=>entryId('local',k));
+  const ids=[snapshot.key,key].map(k=>entryId('local',k));
   if(!refreshing.has('device')&&!ids.some(id=>writers.has(id)||queued.has(id)||failures.has(id))
       &&!sameSaveSnapshot(store.getItem(snapshot.key),snapshot.value)){
-   let next;
-   try{next=appendRecoveryHistory(store.getItem(history),snapshot.value)}catch{/* Preserve the independent history error path. */}
-   const batch=next&&store.prepareSnapshot?.(snapshot,key,value,next);
+   const batch=store.prepareSnapshot?.(snapshot,key,value);
    if(batch){
+    // Queue independently of the two critical receipts. Even a lost response
+    // must leave the frozen copy recoverable. The writer serializes appends.
+    const archive=()=>void updateItem('local',history,current=>appendRecoveryHistory(current,snapshot.value),
+     {appendHistory:true,detached:true}).catch(()=>{});
     const start=performance.now();
     for(const id of ids)writers.set(id,batch);
     try{
      const saved=await batch;
      if(connection!==captured)throw Error('SERVER_STORAGE_PROJECT_CHANGED');
-     if(saved){announce('device');return true}
+     if(saved){archive();announce('device');return true}
     }catch(error){
-     if(connection===captured)for(const id of ids)failures.set(id,error);
+     if(connection===captured){archive();for(const id of ids)failures.set(id,error)}
      throw error;
     }finally{
      for(const id of ids)if(writers.get(id)===batch)writers.delete(id);

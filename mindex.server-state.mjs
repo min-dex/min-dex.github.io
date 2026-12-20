@@ -102,19 +102,19 @@ export function createServerState({rpc,token,scope,wakeHistory,makeId=()=>crypto
   });
   return pair?.prepare??single(request);
  }
- // Reserve the three keys synchronously. No generic writer can reuse a
- // revision until all three receipts have been validated.
+ // Reserve only the draft and pending request until both are confirmed.
  let snapshotSupported=true;
  const requiresLatest=new WeakMap();
  function matches(row,q){
   return validate(row)&&row.key===q.p_key&&row.value===q.p_value
    &&row.requestId===q.p_request_id&&BigInt(row.revision)===BigInt(q.p_revision)+1n;
  }
- function prepareSnapshot(latest,key,value,history){
-  const entries=[['latest',latest.key,latest.value],['history','mindex.worshipRecoverySnapshots.v1',history],['pending',key,value]];
+ function prepareSnapshot(latest,key,value){
+  const entries=[['latest',latest.key,latest.value],['pending',key,value]];
   if(!snapshotSupported||scope!=='device'||!loaded||loading||
      entries.some(([,k,v])=>running.has(k)||uncertain.has(k)||v===rows.get(k)?.value))return null;
-  const args={p_token:token,p_pending_key:key,p_latest_key:latest.key};
+  const args={p_token:token,p_pending_key:key,p_latest_key:latest.key,
+   p_history_value:null,p_history_revision:null,p_history_id:null};
   const requests=entries.map(([name,k,v])=>{
    const q={...readArgs,p_key:k,p_value:v,p_revision:rows.get(k)?.revision||'0',p_request_id:makeId()};
    args['p_'+name+'_id']=q.p_request_id;
@@ -124,7 +124,7 @@ export function createServerState({rpc,token,scope,wakeHistory,makeId=()=>crypto
   });
   const task=Promise.resolve().then(async()=>{
    for(const q of requests)uncertain.set(q.p_key,q);
-   requiresLatest.set(requests[2],requests[0]);
+   requiresLatest.set(requests[1],requests[0]);
    const {data,error}=await rpc('mindex_worship_snapshot_prepare_v1',args);
    if(error?.code==='PGRST202')snapshotSupported=false;
    // Only a definite rollback allows a return to ordered legacy writes.
@@ -133,7 +133,7 @@ export function createServerState({rpc,token,scope,wakeHistory,makeId=()=>crypto
     return false;
    }
    if(error)throw error;
-   const receipts=[data?.latest,data?.history,data?.prepare];
+   const receipts=[data?.latest,data?.prepare];
    if(!requests.every((q,i)=>matches(receipts[i],q)))throw Error('INVALID_STATE_RECEIPT');
    for(const row of receipts){rows.set(row.key,{...row});uncertain.delete(row.key)}
    return true;
