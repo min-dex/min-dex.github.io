@@ -340,6 +340,7 @@ SMOKES = (
     "smoke_presenter_thumb_scale.py",
     "smoke_preview_background.py",
     "smoke_presenter_emergency_mode.py",
+    "smoke_presenter_export.py",
     "smoke_presenter_navigation_polish.py",
     "smoke_presenter_left_input.py",
     "smoke_presenter_left_input_save.py",

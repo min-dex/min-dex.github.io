@@ -1,4 +1,8 @@
 function runPresenterAction(action, serviceId = state.selectedServiceId, options = {}) {
+  if (action === "export-pptx" || action === "export-pdf") {
+    void exportPresenterScreens(serviceId, action.slice(7));
+    return;
+  }
   if (globalThis.MindexPresenterRefresh?.action(action, serviceId, options)) return;
   const p = state.presenter;
   if (action === "blackout" || action === "transparent") {
