@@ -285,3 +285,11 @@ assert.equal(cellRoster.prayers.find(r=>r.date==='2026-11-08').person,'(자율 �
 assert.equal(cellRoster.prayers.find(r=>r.date==='2026-11-15').person,'(연합 셀 모임)');
 assert.equal(monthlyView(cellCalendar,'2026-11-22',{},[],'children').prayers.find(r=>r.date==='2026-11-08').person,'미정');
 console.log('PASS calendar-linked cell gathering labels and department isolation');
+{
+ const resolve=c.window.MindexBulletin.memoryPassage;
+ const resolved=[{normalized:'A',verses:[{text:'첫  문장'}]},{normalized:'B',verses:[{text:'둘째'}]}];
+ const result=resolve({references:['B','A'],resolved});
+ assert.equal(result.reference,'B, A');
+ assert.equal(result.text,'둘째 첫 문장');
+ assert.throws(()=>resolve({references:['A','C'],resolved}),/찾지 못했습니다/);
+}

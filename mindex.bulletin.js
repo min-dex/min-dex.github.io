@@ -475,6 +475,14 @@
       return source;
     };
   }
+  function memoryPassage({references = [], resolved = []}) {
+    const passages = new Map(resolved.map(entry => [entry.normalized, entry.verses]));
+    if (references.some(key => !passages.get(key)?.length)) throw new Error("성경 본문을 찾지 못했습니다.");
+    const text = references.flatMap(key => passages.get(key)).map(row => row.text).join(" ").replace(/\s+/g, " ").trim();
+    if (!text) throw new Error("성경 본문을 찾지 못했습니다.");
+    return {reference: references.join(", "), text};
+  }
+
   function resolveSource({service, sections=[], elements=[], songs=[], scriptures=[], calendar=[], settings={}, services=[], allGenerationsDates=[], history=[], linkedWorship=false}) {
     const compactOrder=settings.compactOrder!==false;
     const songById = new Map(songs.map(s=>[s.id,s]));
@@ -2649,5 +2657,5 @@
     }
     return {state: savedState, remember, load, select, renderStatus};
   }
-  window.MindexBulletin=Object.freeze({automaticIssue,departmentName,supportsDepartment,createSavedList,mount,createSourceLoader,readLinkedSongs,readMonthlySchedule,writeMonthlySchedule,resolveSource,orderRowsForDisplay,reusableContent,fieldValue,defaultFrames,renderPages,readyAssets,TOKENS,wrap,profileForDate,monthlyView,storedValue,applyStored,normalizeSnapshot,applySourceSnapshot,templateValue,normalizeTemplate,applyTemplate,followTemplate,TEMPLATE_KEY,TEMPLATE_KEYS,templateKeyFor});
+  window.MindexBulletin=Object.freeze({memoryPassage,automaticIssue,departmentName,supportsDepartment,createSavedList,mount,createSourceLoader,readLinkedSongs,readMonthlySchedule,writeMonthlySchedule,resolveSource,orderRowsForDisplay,reusableContent,fieldValue,defaultFrames,renderPages,readyAssets,TOKENS,wrap,profileForDate,monthlyView,storedValue,applyStored,normalizeSnapshot,applySourceSnapshot,templateValue,normalizeTemplate,applyTemplate,followTemplate,TEMPLATE_KEY,TEMPLATE_KEYS,templateKeyFor});
 })();
