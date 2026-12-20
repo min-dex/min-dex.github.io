@@ -694,3 +694,27 @@ history and prepare. Both still require four sequential stages.
 To retire the optional endpoint drop only
 `public.mindex_worship_prepare_v1(text,text,text,text,uuid,text,text,uuid)`
 and reload the PostgREST schema cache. No stored row migration is required.
+
+## Single-element recovery and prepare · local candidate
+
+After the paired migration, install
+`2026-12-21-worship-snapshot-prepare.sql` to enable the optional
+`mindex_worship_snapshot_prepare_v1` path. For a changed, non-bulletin
+element the editor freezes the pre-save draft. The device writer reserves
+latest, history and journal together when all three are idle and changed.
+The invoker transaction writes the latest snapshot and calls the pair function.
+Validate all three keys, values, request IDs and next revisions before updating
+the mirror. Only then issue the existing atomic save. Await receipt validation
+before separate journal cleanup. Full saves, bulletin guards and deletes keep
+their existing order.
+
+Busy or equivalent snapshots use the previous path. A missing endpoint disables
+the optimization for the store. Explicit application rollback or SQL statement
+timeout returns to ordered writes. Unknown outcomes keep the three original
+requests for replay, with latest confirmed before journal recovery. Never
+replace a recovered pending journal with a new edit. The isolated PostgreSQL
+test compares independent, paired and three-write preparation with the same
+song swaps and also drops a committed preparation response before retry.
+Rollback only the optional function with argument types
+`(text,text,text,text,uuid,text,text,uuid,text,text,text,uuid)` and reload
+the schema cache. Existing stored rows are unchanged by installation.

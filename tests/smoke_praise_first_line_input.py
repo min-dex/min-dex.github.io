@@ -194,9 +194,16 @@ try:
                       check(JSON.stringify(records)===recordBefore&&creates===0,'search changed original records');
 
 
+                      // Re-selecting the same record above can legitimately be a no-op.
+                      const updated=state.serviceItems[sid][0];
+                      updated.memo=serializeServiceItemMemo({...parseServiceItemMemo(updated.memo),formHint:'V1 V1'});
+                      const count=writes.length;
+                      await saveWorshipServiceElementPatch(service,updated.id);
+                      check(writes.length===count+1,'changed element did not commit once');
                       return 'PASS real first-line input / apply / native atomic failure retry / rehydrate; no praise writes';
     }''',part_type),flush=True)
     assert getattr(page, '_mindex_prepare_pairs', 0) > 0, 'song save did not use recovery pair'
+    assert getattr(page, '_snapshot_batches', 0) > 0, 'song save missed snapshot batch'
     page.unroute_all(behavior='wait')
    finally:browser.close()
 finally:server.shutdown()

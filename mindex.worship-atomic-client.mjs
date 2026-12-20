@@ -1,4 +1,4 @@
-import { createWorshipStore } from './mindex.worship-store.mjs?v=timeout-retry-20261215';
+import { createWorshipStore } from './mindex.worship-store.mjs?v=snapshot-prepare-20261221';
 
 const clone = value => JSON.parse(JSON.stringify(value));
 const ignored = new Set(['id', 'service_id', 'section_id', 'created_at', 'updated_at']);
@@ -284,8 +284,9 @@ export function createWorshipAtomicClient({rpc, journal, namespace = '', makeId 
         return true;
       } catch (error) { await reject(id, error); }
     },
-    async commit(input) {
+    async commit(input, snapshot) {
       const id = input.serviceId;
+      if (snapshot && (reloadRequired.has(id) || store.pending(id))) await snapshot.save();
       if (reloadRequired.has(id)) throw new Error('ATOMIC_RELOAD_REQUIRED');
       const pending = store.pending(id);
       if (pending) {
@@ -296,13 +297,21 @@ export function createWorshipAtomicClient({rpc, journal, namespace = '', makeId 
         throw new Error('ATOMIC_RETRY_COMMITTED_RELOAD_REQUIRED');
       }
       const baseline = store.baseline(id)?.aggregate;
-      const payload = prepareProtocol(prepareWorshipRowsCommit({...input, baseline}));
+      let payload;
+      try { payload = prepareProtocol(prepareWorshipRowsCommit({...input, baseline})); }
+      catch (error) {
+        if (snapshot) await snapshot.save();
+        throw error;
+      }
       // Pending retry and known-conflict guards above always run first. An
       // unchanged editor does not write or refresh remote state; a later edit
       // still uses the committed revision and normal server conflict checking.
-      if (unchangedCommit(payload, baseline)) return clone(baseline);
+      if (unchangedCommit(payload, baseline)) {
+        if (snapshot) await snapshot.save();
+        return clone(baseline);
+      }
       try {
-        const receipt = await store.save('save', payload);
+        const receipt = await store.save('save', payload, snapshot);
         if (receipt.deleted || receipt.aggregate?.revision !== receipt.committedRevision) {
           reloadRequired.add(id);
           throw new Error('ATOMIC_RELOAD_REQUIRED');

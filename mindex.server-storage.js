@@ -247,6 +247,12 @@
    }
    try{
     const current=store.getItem(key);
+    // Replaying a lost prepare may just have restored an earlier journal.
+    // Only the worship receipt path may retire it before the next edit.
+    if(replaying&&key.startsWith('mindex.atomic.pending.')&&current&&value!==null&&value!==current){
+     failures.delete(id);
+     throw Error('PENDING_REQUEST_REQUIRES_RESOLUTION');
+    }
     const next=typeof value==='function'?value(current):value;
     if(!latestRecovery||!sameSaveSnapshot(current,next))await store.setItem(key,next);
    }
@@ -254,7 +260,10 @@
    failures.delete(id);
    if(replaying||before!==store.revisionOf(key))announce(namespace(scope,key));
    return true;
-  }).catch(error=>{failures.set(id,error);throw error}).finally(()=>{
+  }).catch(error=>{
+   if(error.message!=='PENDING_REQUEST_REQUIRES_RESOLUTION')failures.set(id,error);
+   throw error;
+  }).finally(()=>{
    if(recoveryStart!==undefined)try{
     performance.clearMeasures('mindex.save.recovery');
     performance.measure('mindex.save.recovery',{start:recoveryStart});
@@ -437,7 +446,39 @@
   return initializing;
  }
  // Journal reads must fail closed: an unloaded mirror cannot mean "no retry".
- const journal={getItem:key=>{if(!ready)throw Error('SERVER_STORAGE_NOT_READY');return getItem('local',key)},
+ async function prepareJournal(key,value,snapshot){
+  if(!ready)throw Error('SERVER_STORAGE_NOT_READY');
+  const captured=connection,store=stores.device,history='mindex.worshipRecoverySnapshots.v1';
+  const ids=[snapshot.key,history,key].map(k=>entryId('local',k));
+  if(!refreshing.has('device')&&!ids.some(id=>writers.has(id)||queued.has(id)||failures.has(id))
+      &&!sameSaveSnapshot(store.getItem(snapshot.key),snapshot.value)){
+   let next;
+   try{next=appendRecoveryHistory(store.getItem(history),snapshot.value)}catch{/* Preserve the independent history error path. */}
+   const batch=next&&store.prepareSnapshot?.(snapshot,key,value,next);
+   if(batch){
+    const start=performance.now();
+    for(const id of ids)writers.set(id,batch);
+    try{
+     const saved=await batch;
+     if(connection!==captured)throw Error('SERVER_STORAGE_PROJECT_CHANGED');
+     if(saved){announce('device');return true}
+    }catch(error){
+     if(connection===captured)for(const id of ids)failures.set(id,error);
+     throw error;
+    }finally{
+     for(const id of ids)if(writers.get(id)===batch)writers.delete(id);
+     try{performance.clearMeasures('mindex.save.recovery');performance.measure('mindex.save.recovery',{start})}catch{}
+     status();scheduleRecovery();
+     if(ready&&refreshWanted.has('device')&&!store.pending)void refreshScope('device');
+     window.dispatchEvent?.(new Event('mindex-server-state-settled'));
+    }
+   }
+  }
+  await snapshot.save();
+  if(connection!==captured)throw Error('SERVER_STORAGE_PROJECT_CHANGED');
+  return setItem('local',key,value);
+ }
+ const journal={prepareJournal,getItem:key=>{if(!ready)throw Error('SERVER_STORAGE_NOT_READY');return getItem('local',key)},
   setItem:(key,value)=>setItem('local',key,value),removeItem:key=>setItem('local',key,null)};
  window.addEventListener('beforeunload',event=>{if(pending()){event.preventDefault();event.returnValue=''}});
  window.addEventListener('offline',()=>{if(timer!==null)clearTimeout(timer);timer=null});

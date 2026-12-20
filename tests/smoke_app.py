@@ -587,11 +587,12 @@ def main() -> int:
     element_patch_end = app_source.find("async function syncSharedSundayContentAfterSave", element_patch_start)
     element_patch_body = app_source[element_patch_start:element_patch_end]
     element_commit_index = element_patch_body.find('await atomic.commit(')
-    element_snapshot_index = element_patch_body.find('captureWorshipRecoverySnapshot(service, "before-element-patch")')
+    element_snapshot_index = element_patch_body.find('captureWorshipRecoverySnapshot(service, "before-element-patch", !options.bulletinNews)')
     if (
         element_snapshot_index >= 0
         and element_commit_index >= 0
         and element_snapshot_index < element_commit_index
+        and "recovery?.save ? recovery : undefined" in element_patch_body[element_commit_index:]
     ):
         pass_("worship-element-patch-captures-recovery-snapshot")
     else:
@@ -10982,11 +10983,15 @@ def prepare_server_state_fixture(page):
     rows = context._mindex_state_rows
 
     def rpc(name, args):
-        if name == 'mindex_worship_prepare_v1':
+        if name in ('mindex_worship_prepare_v1', 'mindex_worship_snapshot_prepare_v1'):
             page._mindex_prepare_pairs = getattr(page, '_mindex_prepare_pairs', 0) + 1
             before = rows.copy()
             data = {}
-            for field, key in [('pending', args['p_pending_key']), ('history', 'mindex.worshipRecoverySnapshots.v1')]:
+            entries = [('pending', args['p_pending_key']), ('history', 'mindex.worshipRecoverySnapshots.v1')]
+            if name == 'mindex_worship_snapshot_prepare_v1':
+                page._snapshot_batches = getattr(page, '_snapshot_batches', 0) + 1
+                entries.insert(0, ('latest', args['p_latest_key']))
+            for field, key in entries:
                 prefix = 'p_' + field + '_'
                 result = rpc('mindex_state_write_v1', {
                     'p_scope': 'device', 'p_token': args['p_token'], 'p_key': key,

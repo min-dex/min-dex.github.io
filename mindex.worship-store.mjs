@@ -90,7 +90,7 @@ export function createWorshipStore({ rpc, journal, methods, namespace = '', make
       if (!aggregate) throw new Error('SERVICE_NOT_FOUND');
       remember(id, {aggregate, committedRevision:aggregate.revision, deleted:false});
     },
-    async save(operation, payload) {
+    async save(operation, payload, snapshot) {
       if (!Object.hasOwn(methods, operation) || typeof methods[operation] !== 'string') throw new Error('INVALID_OPERATION');
       const id = payload.serviceId;
       if (!id || getPending(id) || preparing.has(id)) throw new Error('PENDING_REQUEST_REQUIRES_RESOLUTION');
@@ -102,7 +102,14 @@ export function createWorshipStore({ rpc, journal, methods, namespace = '', make
       }
       // Journal failure must stop the save before contacting the server.
       preparing.add(id);
-      try { await persist(() => journal.setItem(key(id), JSON.stringify({operation,request}))); }
+      try {
+        await persist(async () => {
+          const value = JSON.stringify({operation,request});
+          if (snapshot && journal.prepareJournal) return journal.prepareJournal(key(id), value, snapshot);
+          if (snapshot) await snapshot.save();
+          return journal.setItem(key(id), value);
+        });
+      }
       finally { preparing.delete(id); }
       return retry(id);
     },

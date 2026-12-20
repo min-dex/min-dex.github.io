@@ -2123,7 +2123,7 @@ function buildWorshipRecoveryServiceDocument(service = null) {
   }
 }
 
-async function captureWorshipRecoverySnapshot(service = null, reason = "before-save") {
+async function captureWorshipRecoverySnapshot(service = null, reason = "before-save", defer = false) {
   const snapshot = buildWorshipRecoverySnapshot(service, reason);
   if (!snapshot) return false;
   let snapshotJson = "";
@@ -2132,10 +2132,13 @@ async function captureWorshipRecoverySnapshot(service = null, reason = "before-s
   } catch {
     return false;
   }
-  const saved = await persistServerValue("local", worshipRecoveryLatestSnapshotKey(snapshot.serviceId), snapshotJson);
-  if (saved) scheduleWorshipRecoverySnapshotHistoryWrite(snapshotJson);
-  else console.warn("Could not write latest worship recovery snapshot.");
-  return saved;
+  const key = worshipRecoveryLatestSnapshotKey(snapshot.serviceId);
+  const save = async () => {
+    await persistServerValue("local", key, snapshotJson);
+    scheduleWorshipRecoverySnapshotHistoryWrite(snapshotJson);
+    return true;
+  };
+  return defer ? {key, value:snapshotJson, save} : save();
 }
 
 function uiText(key, params = {}) {
@@ -7816,7 +7819,7 @@ async function saveWorshipServiceElementPatch(service, itemId, options = {}) {
   assertServicePraiseModeReference(elementRow, options.expectedPraiseReference);
   let sectionRow = existingSectionById[elementRow.section_id]
     || rows.sections.find((section) => section.id === elementRow.section_id);
-  await captureWorshipRecoverySnapshot(service, "before-element-patch");
+  const recovery = await captureWorshipRecoverySnapshot(service, "before-element-patch", !options.bulletinNews);
   const committedSections = sectionRow
     ? [...existingSections.filter(section => section.id !== sectionRow.id), sectionRow] : existingSections;
   const committedElements = [...existingElements.filter(element => element.id !== elementRow.id), elementRow];
@@ -7838,7 +7841,7 @@ async function saveWorshipServiceElementPatch(service, itemId, options = {}) {
   const committed = await atomic.commit({ serviceId,
     rows: { sections: sectionRow ? [sectionRow] : [], elements: [elementRow] },
     document: sourceRef[MINDEX_SERVICE_DOCUMENT_SOURCE_REF_KEY],
-  });
+  }, recovery?.save ? recovery : undefined);
   elementRow = committed.elements.find(row => row.id === targetItemId);
   sectionRow = committed.sections.find(row => row.id === elementRow.section_id);
   sourceRef = committed.service.source_ref;

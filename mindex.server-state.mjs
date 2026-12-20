@@ -102,11 +102,52 @@ export function createServerState({rpc,token,scope,wakeHistory,makeId=()=>crypto
   });
   return pair?.prepare??single(request);
  }
+ // Reserve the three keys synchronously. No generic writer can reuse a
+ // revision until all three receipts have been validated.
+ let snapshotSupported=true;
+ const requiresLatest=new WeakMap();
+ function matches(row,q){
+  return validate(row)&&row.key===q.p_key&&row.value===q.p_value
+   &&row.requestId===q.p_request_id&&BigInt(row.revision)===BigInt(q.p_revision)+1n;
+ }
+ function prepareSnapshot(latest,key,value,history){
+  const entries=[['latest',latest.key,latest.value],['history','mindex.worshipRecoverySnapshots.v1',history],['pending',key,value]];
+  if(!snapshotSupported||scope!=='device'||!loaded||loading||
+     entries.some(([,k,v])=>running.has(k)||uncertain.has(k)||v===rows.get(k)?.value))return null;
+  const args={p_token:token,p_pending_key:key,p_latest_key:latest.key};
+  const requests=entries.map(([name,k,v])=>{
+   const q={...readArgs,p_key:k,p_value:v,p_revision:rows.get(k)?.revision||'0',p_request_id:makeId()};
+   args['p_'+name+'_id']=q.p_request_id;
+   args['p_'+name+'_revision']=q.p_revision;
+   args['p_'+name+'_value']=v;
+   return q;
+  });
+  const task=Promise.resolve().then(async()=>{
+   for(const q of requests)uncertain.set(q.p_key,q);
+   requiresLatest.set(requests[2],requests[0]);
+   const {data,error}=await rpc('mindex_worship_snapshot_prepare_v1',args);
+   if(error?.code==='PGRST202')snapshotSupported=false;
+   // Only a definite rollback allows a return to ordered legacy writes.
+   if(error?.code==='PGRST202'||error?.code==='P0001'||statementTimeout(error)){
+    for(const q of requests)uncertain.delete(q.p_key);
+    return false;
+   }
+   if(error)throw error;
+   const receipts=[data?.latest,data?.history,data?.prepare];
+   if(!requests.every((q,i)=>matches(receipts[i],q)))throw Error('INVALID_STATE_RECEIPT');
+   for(const row of receipts){rows.set(row.key,{...row});uncertain.delete(row.key)}
+   return true;
+  }).finally(()=>{for(const q of requests)running.delete(q.p_key)});
+  for(const q of requests)running.set(q.p_key,task);
+  return task;
+ }
  async function transmit(key, reconcile=true, fresh=false){
   const request=uncertain.get(key);if(!request)throw Error('NO_STATE_REQUEST');
   const stage=key.startsWith('mindex.atomic.pending.')?(request.p_value===null?'cleanup':'prepare')
    :key.startsWith('mindex.worshipRecoverySnapshot.latest.v1.')?'recovery':key==='mindex.worshipRecoverySnapshots.v1'?'history':'';
   const send=async()=>{
+   const dependency=requiresLatest.get(request);
+   if(dependency&&uncertain.has(dependency.p_key))throw Error('STATE_RETRY_REQUIRED');
    const start=globalThis.performance?.now();
    const result=await (fresh?freshWrite(stage,request):single(request));
    if(stage&&statementTimeout(result.error)){
@@ -142,8 +183,7 @@ export function createServerState({rpc,token,scope,wakeHistory,makeId=()=>crypto
    }
    throw error;
   }
-  if(!validate(data)||data.key!==key||data.value!==request.p_value||data.requestId!==request.p_request_id
-   ||BigInt(data.revision)!==BigInt(request.p_revision)+1n)throw Error('INVALID_STATE_RECEIPT');
+  if(!matches(data,request))throw Error('INVALID_STATE_RECEIPT');
   rows.set(key,{...data});uncertain.delete(key);conflicts.delete(key);return true;
  }
  function exclusive(key,task){
@@ -179,7 +219,7 @@ export function createServerState({rpc,token,scope,wakeHistory,makeId=()=>crypto
   conflicts.delete(review.key);
   return transmit(review.key);
  });}
- return {load,getItem,revisionOf:key=>rows.get(key)?.revision,setItem,reviewConflict,resolveConflict,conflictKeys:()=>[...conflicts.keys()],removeItem:key=>setItem(key,null),retry:key=>exclusive(key,()=>transmit(key)),
+ return {load,getItem,prepareSnapshot,revisionOf:key=>rows.get(key)?.revision,setItem,reviewConflict,resolveConflict,conflictKeys:()=>[...conflicts.keys()],removeItem:key=>setItem(key,null),retry:key=>exclusive(key,()=>transmit(key)),
   get ready(){return loaded},get pending(){return running.size>0||uncertain.size>0},
   keys:()=>[...rows.keys()],pendingKeys:()=>[...uncertain.keys()]};
 }

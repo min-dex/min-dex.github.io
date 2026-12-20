@@ -174,3 +174,47 @@ for(const code of ['PGRST202','P0001','lost','invalid']){
  }
 }
 console.log('PASS recovery pair fallback, uncertain writes and exact retries');
+
+for(const reason of ['lost','malformed','P0001','PGRST202','timeout']){
+ const latest={key:'mindex.worshipRecoverySnapshot.latest.v1.s1',value:'snapshot'};
+ const history='mindex.worshipRecoverySnapshots.v1',journal='mindex.atomic.pending.v1:s1';
+ const calls=[];
+ const store=createServerState({scope:'device',token:'device1',makeId:()=>crypto.randomUUID(),
+  rpc:async(name,q)=>{
+   if(name==='mindex_state_read_v1')return {data:[]};
+   calls.push(q);
+   if(name==='mindex_worship_snapshot_prepare_v1'){
+    if(reason==='lost')throw Error('network lost');
+    if(reason==='malformed')return {data:{latest:{key:latest.key,value:latest.value,requestId:q.p_latest_id,revision:'1'}}};
+    if(reason==='timeout')return {error:{code:'57014',message:'canceling statement due to statement timeout'}};
+    return {error:{code:reason}};
+   }
+   assert.equal(name,'mindex_state_write_v1');
+   return {data:{key:q.p_key,value:q.p_value,requestId:q.p_request_id,revision:'1'}};
+  }});
+ await store.load();
+ const prepare=()=>store.prepareSnapshot(latest,journal,'request','history');
+ const task=prepare();
+ assert.equal(prepare(),null);
+ await assert.rejects(store.setItem(history,'new edit'),/STATE_WRITE_IN_PROGRESS/);
+ if(reason==='lost'||reason==='malformed'){
+  await assert.rejects(task,/network lost|INVALID_STATE_RECEIPT/);
+  assert.deepEqual(store.pendingKeys(),[latest.key,history,journal]);
+  assert.equal(store.getItem(latest.key),null);
+  await assert.rejects(store.retry(journal),/STATE_RETRY_REQUIRED/);
+  assert.equal(calls.length,1);
+  const [batch]=calls;
+  for(const [key,name] of [[latest.key,'latest'],[history,'history'],[journal,'pending']]){
+   await store.retry(key);
+   const q=calls.at(-1);
+   assert.equal(q.p_request_id,batch['p_'+name+'_id']);
+   assert.equal(q.p_revision,batch['p_'+name+'_revision']);
+   assert.equal(q.p_value,batch['p_'+name+'_value']);
+  }
+ }else{
+  assert.equal(await task,false);
+  if(reason==='PGRST202')assert.equal(prepare(),null);
+ }
+ assert.equal(store.pending,false);
+}
+console.log('PASS snapshot prepare, legacy fallback, partial receipt rejection and ordered exact recovery');
