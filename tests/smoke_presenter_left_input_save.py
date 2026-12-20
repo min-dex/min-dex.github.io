@@ -197,7 +197,15 @@ try:
                       const board=()=>[...refs.detailPane.querySelectorAll('.svc-board-subgroup-control-item[data-service-item-id]')].map(el=>el.dataset.serviceItemId);
                       const [one,two]=order();
                       const down=refs.songList.querySelector('[data-service-section-action=down]');
+                      const originalConfirm=window.confirm;
+                      let prompt='';
+                      window.confirm=message=>{prompt=message;return false};
+                      const priorOrder=order().join();
                       down.focus();down.click();
+                      check(prompt.includes('뒤로')&&order().join()===priorOrder,'cancelled move changed order');
+                      window.confirm=()=>true;
+                      down.focus();down.click();
+                      window.confirm=originalConfirm;
                       check(one&&two&&order()[0]===two&&board().indexOf(two)>=0&&board().indexOf(two)<board().indexOf(one),JSON.stringify({one,two,left:order(),board:board()}));
                       const pendingField=refs.songList.querySelector('[data-inline-element-id="'+one+'"] [data-presenter-preparation-field]');
                       check(pendingField?.value==='아직 반영하지 않은 입력','section move detached pending input');

@@ -1382,6 +1382,7 @@ move/delete actions live in the controller beside their target. Empty order rows
 scroll to their inline control instead of opening a dialog, and legacy entry
 points remain inert. These controls keep the existing atomic save, confirmation,
 template suppression and undo behavior.
+- 예배 좌측 섹션 화살표는 이동할 섹션과 이웃 섹션 이름 및 방향을 확인한 뒤 적용한다. 다른 예배이거나 항목 ID가 맞지 않으면 이동하지 않는다. 화면 배열 위치 대신 최신 섹션 ID로 숨은 항목까지 함께 옮긴다.
 - 예배 좌측 순서에서 사용자가 섹션 단위로 이동한 순서는 해당 예배의 명시적 override다. 템플릿 예배를 다시 열거나 새로고침해도 기본 템플릿 순서로 되돌리지 않으며, 다른 날짜의 예배·기본 템플릿에는 전파하지 않는다.
 - 열린 Mindex 탭은 서로 독립된 작업 화면이다. 다른 탭으로 이동할 때 현재 탭의 미저장 편집값, 선택, 목록·본문·우측 패널 스크롤과 입력 포커스·caret을 메모리에 보존하고, 돌아오면 저장이나 실제 송출 상태를 바꾸지 않은 채 복원한다. 탭 전환 자체는 저장·폐기를 강요하지 않는다.
 - 가사 풀스크린 하단의 송폼 표시는 전체 순서를 반복하지 않고 현재 구간 토큰 하나만 표시한다. 이 표시는 presentation-only이며 저장 송폼, 슬라이드 순서, 음원 cue·자동 넘김에는 관여하지 않는다.

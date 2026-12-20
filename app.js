@@ -24053,9 +24053,9 @@ function getServiceOutputItems(serviceId, options = {}) {
   return adaptServiceItemsForPresenterView(service, merged);
 }
 
-function getServiceOutlineItems(service) {
+function getServiceOutlineItems(service, sourceItems = null) {
   if (!service?.id) return [];
-  return adaptServiceItemsForPresenterView(service, normalizeServiceItemsForTemplateHierarchy(service, normalizeServiceItems(getServiceItems(service.id))), {
+  return adaptServiceItemsForPresenterView(service, normalizeServiceItemsForTemplateHierarchy(service, normalizeServiceItems(sourceItems ?? getServiceItems(service.id))), {
     preserveSourceIndex: true,
   });
 }

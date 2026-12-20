@@ -1,6 +1,6 @@
 {
   "generator": "terser@5.44.0",
-  "version": "20261220-upgrades-137",
+  "version": "20261220-order-guard",
   "options": {
     "compress": false,
     "mangle": {
@@ -14,10 +14,10 @@
       "comments": "@license|@preserve|^!"
     }
   },
-  "source_sha256": "94674baf85391902c3094b5749c19d66a6a376cc44228890fd4e9732ff47c598",
-  "runtime_sha256": "5284267d5a03c3fb57e222d2933dad906348073df6e15dd32bad9ec507a88e02",
-  "source_bytes": 1368002,
-  "runtime_bytes": 975668,
-  "source_gzip": 315777,
-  "runtime_gzip": 247396
+  "source_sha256": "7240547bcad46773b26b1a9c81ffdf48f8233c0fa5d882fb5d4653051fb667eb",
+  "runtime_sha256": "ab16d36e29001d065303c4c9b374d85e64ab461918d64d361d550b324eb1464a",
+  "source_bytes": 1368037,
+  "runtime_bytes": 975678,
+  "source_gzip": 315783,
+  "runtime_gzip": 247408
 }

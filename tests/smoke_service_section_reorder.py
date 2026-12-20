@@ -30,7 +30,10 @@ try:
                   state.dirty.service=false;state.dirtyServiceStructureIds.clear();
                   refreshPresenterForService=()=>{};renderCurrentServiceModuleDetail=()=>{};renderServiceList=()=>{};updateSaveState=()=>{};
                   const before=state.serviceItems[sid].map(item=>({id:item.id,title:item.raw_title,memo:item.memo}));
+                  const outlineReader=getServiceOutlineItems;
+                  getServiceOutlineItems=(...args)=>outlineReader(...args).map((item,i)=>({...item,_serviceItemIndex:(i+2)%keys.length}));
                   moveServiceOutlineSection(sid,ids[1],'up');
+                  getServiceOutlineItems=outlineReader;
                   const afterUp=state.serviceItems[sid].map(item=>item._worshipSectionKey);
                   moveServiceOutlineSection(sid,ids[1],'down');
                   moveServiceOutlineSection(sid,ids[1],'down');
