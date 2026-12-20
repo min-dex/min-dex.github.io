@@ -53,6 +53,10 @@ const server=http.createServer((req,res)=>{
  document.body.style.cssText='margin:0;background:#ddd';rendered.pages.forEach(svg=>{svg.style.cssText='width:1200px;height:auto;display:block';document.body.append(svg);});
  const restored={};B.applyStored(restored,{...B.storedValue(doc),revision:1});
  const two=B.resolveSource({...data,service:{...data.service,service_date:'2026-09-13'},services:[{date:'2026-09-20',noGathering:true}]});
+ const plan=extra=>B.resolveSource({...data,service:{...data.service,service_date:'2026-10-25'},...extra}).readingPlan;
+ const calendarPlan=plan({calendar:[{date:'2026-11-01',church_schedule:'오전 온세대 찬양 예배'}]});
+ if(calendarPlan.split('\n').length!==14||calendarPlan!==plan({allGenerationsDates:['2026-11-01']}))throw Error('All generations Sunday across months');
+ if(plan({calendar:[{date:'2026-11-01',church_schedule:'온세대 월삭예배'}],allGenerationsDates:['2026-11-08']}).split('\n').length!==7)throw Error('Only next Sunday praise worship extends reading');
  const future=B.resolveSource({...data,service:{...data.service,service_date:'2026-11-01'},history:[{date:'2026-10-04',content:{fields:{monthlyTheme:'10월 수정',memoryVerse:'지난주 말씀'}}}]});
  const twoDoc={...doc,source:two};const twoIssues=[...B.renderPages(twoDoc,'print').issues];
  return {twoIssues,issues:[...rendered.issues],text:rendered.pages.map(p=>p.textContent).join(' '),prayers:source.prayers,reading:source.readingPlan,restored:restored.settings.design,two:two.readingPlan,future:{theme:future.monthlyTheme,verse:future.memoryVerse}};

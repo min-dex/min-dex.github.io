@@ -15158,8 +15158,10 @@ async function loadServiceBulletinSource(serviceId, settings = {}, delta = null)
     {singleSongCatalog:state.singleSongCatalog, singleSongStorage:"native"});
   const elements = linkedWorship ? rows.elements : aggregate.elements.map(row => ({ ...row }));
   applyOfferingVideoBulletinTitles(elements, outputItems);
+  const scheduledServices = (bulletinServices || []).map(normalizeWorshipService);
   const source = window.MindexBulletin.resolveSource({...aggregate, ...(linkedWorship ? rows : {}), elements, linkedWorship, songs: songs || [], scriptures: scriptures || [], calendar: calendar || [], settings, history,
-    services: (bulletinServices || []).map(normalizeWorshipService).filter(s => worshipAppServiceTypeId(s.type_id) === worshipAppServiceTypeId(normalized.type_id))
+    allGenerationsDates: scheduledServices.filter(isAllGenerationsWorshipService).map(s => s.date),
+    services: scheduledServices.filter(s => worshipAppServiceTypeId(s.type_id) === worshipAppServiceTypeId(normalized.type_id))
       .map(s => ({date: s.date, noGathering: serviceIsNoGathering(s), label: s.alias || (serviceIsNoGathering(s) ? (/연합|헌신예배/.test(s._worshipSourceRef?.no_gathering_reason||"")?"연합예배":"집회 없음") : s.title) || "집회 없음"}))});
   source.automaticIssue = window.MindexBulletin.automaticIssue(normalized.date, worshipAppServiceTypeId(normalized.type_id),
     state.services.filter(s=>worshipAppServiceTypeId(s.type_id)===worshipAppServiceTypeId(normalized.type_id))

@@ -475,7 +475,7 @@
       return source;
     };
   }
-  function resolveSource({service, sections=[], elements=[], songs=[], scriptures=[], calendar=[], settings={}, services=[], history=[], linkedWorship=false}) {
+  function resolveSource({service, sections=[], elements=[], songs=[], scriptures=[], calendar=[], settings={}, services=[], allGenerationsDates=[], history=[], linkedWorship=false}) {
     const compactOrder=settings.compactOrder!==false;
     const songById = new Map(songs.map(s=>[s.id,s]));
     const scriptureById = new Map(scriptures.map(s=>[s.id,s]));
@@ -603,6 +603,8 @@
       source.readingPlan="";
       if(date>="2026-08-30"){
         let days=7;
+        const nextSunday=new Date(Date.parse(date+"T00:00:00Z")+7*86400000).toISOString().slice(0,10);
+        if(allGenerationsDates.includes(nextSunday)||calendar.some(row=>row.date===nextSunday&&/온세대\s*찬양\s*예배/.test(row.church_schedule)))days=14;
         while(days<28&&services.some(r=>r.noGathering&&r.date===new Date(Date.parse(date+"T00:00:00Z")+days*86400000).toISOString().slice(0,10)))days+=7;
         source.readingPlan=Array.from({length:days},(_,i)=>{
           const day=new Date(Date.parse(date+"T00:00:00Z")+i*86400000),elapsed=Math.round((day-Date.parse("2026-10-04T00:00:00Z"))/86400000);
