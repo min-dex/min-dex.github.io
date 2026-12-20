@@ -217,6 +217,8 @@ try {
   assert.deepEqual(restoreCatalog.effective_execute, {anon:false, authenticated:false, mindex_atomic_writer:false});
   assert.ok(Object.values(catalog.history.role_privileges).every(privileges => Object.values(privileges).every(value => value === false)));
   console.log('PASS read-only postflight reports installed functions, enabled triggers and effective ACLs');
+  const {checkRecoveryPair}=await import("./helpers/worship-recovery-pair.mjs");
+  await checkRecoveryPair({db,load,scalar});
 } finally {
   await db.close();
 }

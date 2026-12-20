@@ -671,3 +671,26 @@ Compare metadata to the confirmed revision before cloning the outbound patch. Ex
 각 단계에서 기존 중복 판정과 12건·4 MiB 제한을 지킨다. A → B → A는 모두 보존한다.
 전송할 값을 만들기 시작했거나 다른 쓰기가 끼면 다음 묶음을 연다.
 한 건만 저장할 때는 별도 이력 요청이 남는다. 운영 SQL이나 권한 변경은 없다.
+
+## Optional paired device writes · local candidate
+
+After confirming the latest snapshot, a fresh device journal prepare may
+wake an adjacent queued recovery history append. Only those two writes share
+`mindex_worship_prepare_v1` in one transaction. This invoker calls the existing
+state writer twice, retaining device ownership, quotas, CAS and per-key IDs.
+The history key is fixed. Never wait beyond one event-loop turn for a
+blocked history queue. A missing function disables pairing for this store.
+Explicit application rollback permits independent writes with the original
+IDs. An ambiguous result keeps each unconfirmed request pending for exact
+single-key replay. Never submit a worship mutation without a valid prepare
+receipt. Cleanup stays separate after the worship receipt.
+
+Use `tests/test_worship_atomic_migration.mjs` on disposable PostgreSQL 17.6.
+Set `MINDEX_TEST_RTT_MS=40` to simulate transport delay. Each arm changes
+songs 14 times, excluding two warmups. Measure from latest snapshot through
+journal cleanup. A paired save has four calls versus five with parallel
+history and prepare. Both still require four sequential stages.
+
+To retire the optional endpoint drop only
+`public.mindex_worship_prepare_v1(text,text,text,text,uuid,text,text,uuid)`
+and reload the PostgREST schema cache. No stored row migration is required.

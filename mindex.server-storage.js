@@ -221,7 +221,7 @@
   tail.task=setItem(scope,key,current=>{
    if(historyTail===tail)historyTail=null;
    return tail.updates.reduce((value,append)=>append(value),current);
-  },true);
+  },tail);
   historyTail=tail;
   const release=()=>{if(historyTail===tail)historyTail=null};
   tail.task.then(release,release);
@@ -236,7 +236,10 @@
   // Serialize one key while allowing independent preferences/drafts to proceed.
   const previous=writers.get(id)||Promise.resolve();
   const task=previous.catch(()=>{}).then(async()=>{
-   if(backgroundHistory)await new Promise(resolve=>setTimeout(resolve,0));
+   if(backgroundHistory)await new Promise(resolve=>{
+    const timer=setTimeout(resolve,0);
+    backgroundHistory.wake=()=>{clearTimeout(timer);resolve()};
+   });
    if(connection!==captured)throw Error('SERVER_STORAGE_PROJECT_CHANGED');
    const before=store.revisionOf(key),replaying=store.pendingKeys().includes(key);
    if(replaying){
@@ -388,7 +391,7 @@
     session=crypto.randomUUID();sessionStorage.setItem(sessionKey,session);
    }
    const rpc=(name,args)=>client.rpc(name,args);
-   const next=Object.fromEntries(['shared','device','session'].map(name=>[name,createServerState({rpc,token,scope:name==='session'?'session:'+session:name})]));
+   const next=Object.fromEntries(['shared','device','session'].map(name=>[name,createServerState({rpc,token,wakeHistory:()=>historyTail?.wake,scope:name==='session'?'session:'+session:name})]));
    await Promise.all(Object.values(next).map(s=>s.load()));
    if(connection!==captured)throw Error('SERVER_STORAGE_PROJECT_CHANGED');
    let migrationSummary={confirmed:[],retained:[],archived:[]},removed=[];

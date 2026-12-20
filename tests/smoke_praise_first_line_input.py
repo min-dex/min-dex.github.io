@@ -196,6 +196,7 @@ try:
 
                       return 'PASS real first-line input / apply / native atomic failure retry / rehydrate; no praise writes';
     }''',part_type),flush=True)
+    assert getattr(page, '_mindex_prepare_pairs', 0) > 0, 'song save did not use recovery pair'
     page.unroute_all(behavior='wait')
    finally:browser.close()
 finally:server.shutdown()

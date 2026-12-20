@@ -1,5 +1,5 @@
 // Server-confirmed persistence. Memory is a read mirror, never durable fallback.
-export function createServerState({rpc,token,scope,makeId=()=>crypto.randomUUID()}) {
+export function createServerState({rpc,token,scope,wakeHistory,makeId=()=>crypto.randomUUID()}) {
  const rows=new Map(),uncertain=new Map(),running=new Map(),conflicts=new Map();let loaded=false,loading=false,loadBarrier=null;
  const validate=row=>row&&typeof row.key==='string'&&(row.value===null||typeof row.value==='string')
   &&/^[1-9][0-9]*$/.test(row.revision)&&typeof row.requestId==='string';
@@ -64,13 +64,51 @@ export function createServerState({rpc,token,scope,makeId=()=>crypto.randomUUID(
   }finally{loading=false;release();loadBarrier=null}
  }
  function getItem(key){if(!loaded)throw Error('STATE_NOT_READY');return rows.get(key)?.value??null;}
+ // Only fresh requests may rendezvous. Retries retain their individual IDs,
+ // CAS revisions and payloads even if the pair committed but its response was lost.
+ let waiting=null,pairSupported=true;
+ const single=req=>rpc('mindex_state_write_v1',req);
+ async function writePair(p,h){
+  const {data,error}=await rpc('mindex_worship_prepare_v1',{
+   p_token:token,p_pending_key:p.p_key,p_pending_value:p.p_value,
+   p_pending_revision:p.p_revision,p_pending_id:p.p_request_id,
+   p_history_value:h.p_value,p_history_revision:h.p_revision,p_history_id:h.p_request_id
+  });
+  // A missing RPC or explicit application exception proves neither write
+  // committed. Isolate their outcomes, particularly background history CAS.
+  if(error?.code==='PGRST202')pairSupported=false;
+  if(error?.code==='PGRST202'||error?.code==='P0001')return null;
+  if(error)return {prepare:{error},history:{error}};
+  return {prepare:{data:data?.prepare},history:{data:data?.history}};
+ }
+ async function freshWrite(stage,request){
+  if(scope!=='device'||!pairSupported)return single(request);
+  if(stage==='history'&&waiting&&request.p_value!==null){
+   const slot=waiting;waiting=null;
+   clearTimeout(slot.timer);
+   const pair=writePair(slot.request,request);
+   slot.resolve(pair);
+   return (await pair)?.history??single(request);
+  }
+  if(stage!=='prepare'||waiting)return single(request);
+  const wake=wakeHistory?.();
+  if(!wake)return single(request);
+  // Never wait on a blocked history writer. Its already queued turn gets
+  // one opportunity to join before the regular journal write proceeds.
+  const pair=await new Promise(resolve=>{
+   const slot={request,resolve};
+   waiting=slot;wake();
+   slot.timer=setTimeout(()=>{if(waiting===slot)waiting=null;resolve(null)},0);
+  });
+  return pair?.prepare??single(request);
+ }
  async function transmit(key, reconcile=true, fresh=false){
   const request=uncertain.get(key);if(!request)throw Error('NO_STATE_REQUEST');
   const stage=key.startsWith('mindex.atomic.pending.')?(request.p_value===null?'cleanup':'prepare')
    :key.startsWith('mindex.worshipRecoverySnapshot.latest.v1.')?'recovery':key==='mindex.worshipRecoverySnapshots.v1'?'history':'';
   const send=async()=>{
    const start=globalThis.performance?.now();
-   const result=await rpc('mindex_state_write_v1',request);
+   const result=await (fresh?freshWrite(stage,request):single(request));
    if(stage&&statementTimeout(result.error)){
     try{
      const name='mindex.save.timeout.'+stage;
@@ -84,6 +122,7 @@ export function createServerState({rpc,token,scope,makeId=()=>crypto.randomUUID(
   if(stage&&statementTimeout(result.error)&&fresh&&stage!=='history'){
    await new Promise(resolve=>setTimeout(resolve,250+Math.floor(Math.random()*250)));
    if(uncertain.get(key)!==request)throw Error('STATE_RETRY_REQUIRED');
+   fresh=false;
    result=await send();
   }
   const {data,error}=result;

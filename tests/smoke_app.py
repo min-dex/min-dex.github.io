@@ -10982,6 +10982,22 @@ def prepare_server_state_fixture(page):
     rows = context._mindex_state_rows
 
     def rpc(name, args):
+        if name == 'mindex_worship_prepare_v1':
+            page._mindex_prepare_pairs = getattr(page, '_mindex_prepare_pairs', 0) + 1
+            before = rows.copy()
+            data = {}
+            for field, key in [('pending', args['p_pending_key']), ('history', 'mindex.worshipRecoverySnapshots.v1')]:
+                prefix = 'p_' + field + '_'
+                result = rpc('mindex_state_write_v1', {
+                    'p_scope': 'device', 'p_token': args['p_token'], 'p_key': key,
+                    'p_revision': args[prefix + 'revision'], 'p_value': args[prefix + 'value'],
+                    'p_request_id': args[prefix + 'id']})
+                if 'error' in result:
+                    rows.clear()
+                    rows.update(before)
+                    return {'error': dict(result['error'], code='P0001')}
+                data['prepare' if field == 'pending' else field] = result['data']
+            return {'data': data}
         owner = 'shared' if args['p_scope'] == 'shared' else args['p_token']
         scope = (owner, args['p_scope'])
         if name == 'mindex_handoff_read_v1':

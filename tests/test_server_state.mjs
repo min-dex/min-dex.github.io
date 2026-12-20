@@ -130,3 +130,47 @@ console.log('PASS explicit conflict choices, stale review guard, atomic request 
  await assert.rejects(bridge.retry(seen[2].p_key),e=>e.code==='57014');assert.equal(seen.length,5);
  console.log('PASS paged timeout recovery, consistent snapshot, bounded critical write retry');
 }
+
+// A lost pair receipt must not trigger fresh writes or discard either draft.
+for(const code of ['PGRST202','P0001','lost','invalid']){
+ const journal='mindex.atomic.pending.v1:test',history='mindex.worshipRecoverySnapshots.v1';
+ const sent=[];
+ let seq=0;
+ const client=createServerState({scope:'device',token:'test',wakeHistory:()=>()=>{},makeId:()=>String(++seq),
+  rpc:async(name,q)=>{
+   if(name==='mindex_state_read_v1')return {data:[]};
+   sent.push(q);
+   if(name==='mindex_worship_prepare_v1'){
+    if(code==='lost')throw Error('lost');
+    if(code==='invalid')return {data:{}};
+    return {error:{code}};
+   }
+   assert.equal(name,'mindex_state_write_v1');
+   return {data:{key:q.p_key,value:q.p_value,revision:String(Number(q.p_revision)+1),requestId:q.p_request_id}};
+  }});
+ await client.load();
+ const save=v=>Promise.allSettled([client.setItem(journal,v),client.setItem(history,'['+v+']')]);
+ const result=await save('1');
+ const first=sent[0];
+ assert.equal(first.p_pending_key,journal);
+ if(code==='lost'||code==='invalid'){
+  assert.ok(result.every(r=>r.status==='rejected'));
+  assert.equal(sent.length,1);
+  assert.deepEqual(client.pendingKeys(),[journal,history]);
+  await Promise.all([client.retry(journal),client.retry(history)]);
+ }else assert.ok(result.every(r=>r.status==='fulfilled'));
+ assert.equal(sent.length,3);
+ for(const [key,field] of [[journal,'pending'],[history,'history']]){
+  const q=sent.find(s=>s.p_key===key);
+  assert.equal(q.p_request_id,first['p_'+field+'_id']);
+  assert.equal(q.p_revision,first['p_'+field+'_revision']);
+  assert.equal(q.p_value,first['p_'+field+'_value']);
+  assert.equal(client.getItem(key),q.p_value);
+ }
+ assert.equal(client.pending,false);
+ if(code==='PGRST202'){
+  await save('2');
+  assert.equal(sent.length,5);
+ }
+}
+console.log('PASS recovery pair fallback, uncertain writes and exact retries');
