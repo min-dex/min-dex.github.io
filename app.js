@@ -4702,6 +4702,9 @@ function deriveWorshipSlotKey(context = {}) {
   const hasAsset = hasServiceAsset(normalizeServiceAsset(context.asset || context.parsed?.asset || context.config?.asset || context.element?.asset));
   const elementOrder = Number(context.element?.sort_order || context.item?._worshipElementOrder || context.item?.elementOrder || 0) || 0;
 
+  const explicit = explicitWorshipSlotKey(context.element, context.sourceRef, context.config, context.item, context.parsed);
+  if (explicit.startsWith("custom.")) return explicit;
+
   // Reference material is an ordinary media element, never a song/template slot.
   if (["자료화면", "참고화면"].includes(label) && inputMode === "asset") {
     return ({ sermon: "sermon.media", announcements: "announcements.media", offering: "offering.media" })[sectionKey] || "";
@@ -4714,7 +4717,7 @@ function deriveWorshipSlotKey(context = {}) {
     if (numberedPraise) return `praise.song.${Number(numberedPraise[1])}`;
   }
 
-  const explicit = explicitWorshipSlotKey(context.element, context.sourceRef, context.config, context.item, context.parsed);
+
   if (explicit) return explicit;
 
   if (sectionKey === "ready") return "ready.waiting";
@@ -12978,42 +12981,40 @@ function runPresenterSectionItemAction(action, index, options = {}) {
     items.splice(index, 1);
   }
   if (action === "add") {
-    const root = refs.detailPane?.querySelector("[data-presenter-section-editor]");
-    const type = serviceElementTypeValue(root?.querySelector("[data-presenter-section-new-type]")?.value || "");
-    const name = String(root?.querySelector("[data-presenter-section-new-name]")?.value || "").trim();
-    if (!name || !type) {
-      showToast("새 엘리멘트는 이름과 타입이 필요합니다.", "error");
-      return;
-    }
-    const insertAt = sectionIndexes.length ? Math.max(...sectionIndexes) + 1 : items.length;
-    const first = context.sectionItems[0] || {};
-    const memo = serializeServiceItemMemo({
-      elementType: type,
-      componentType: type,
-    });
-    items.splice(insertAt, 0, normalizeServiceItem({
-      service_id: serviceId,
-      sort_order: insertAt + 1,
-      label: name,
-      raw_title: "",
-      memo,
-      _worshipSectionId: first._worshipSectionId || "",
-      _worshipSectionKey: first._worshipSectionKey || "",
+    const { type, label, slot } = options.element || {};
+    if (!label || !SERVICE_ELEMENT_TYPES.has(type) || !type || position < 0) return;
+    const first = items[index];
+    const indexes = sectionIndexes.filter(i => first._worshipSectionId
+      ? items[i]._worshipSectionId === first._worshipSectionId : i === index);
+    const prayer = slot === "response.song" ? indexes.find(i => serviceItemSlotKey(items[i]) === "response.prayer") : undefined;
+    const entrance = first._worshipSectionKey === "praise" ? indexes.find(i => serviceItemSlotKey(items[i]) === "praise.entrance") : undefined;
+    const insertAt = prayer ?? entrance ?? Math.max(...indexes) + 1;
+    const id = createUuid();
+    const mainPraise = first._worshipSectionKey === "praise" && type === "praise" && /^찬양\s*\d*$/.test(label);
+    const ordinal = items.filter(isMainPraiseSlotItem).length + 1;
+    const added = normalizeServiceItem({
+      id, service_id: serviceId, sort_order: insertAt + 1,
+      label: mainPraise ? `찬양 ${ordinal}` : label, raw_title: "",
+      memo: serializeServiceItemMemo({elementType:type, componentType:type, inputMode:serviceInputModeForElementType(type)}),
+      _worshipSectionId: first._worshipSectionId,
+      _worshipSectionKey: first._worshipSectionKey,
       _worshipSectionTitle: first._worshipSectionTitle || context.sectionTitle,
       _worshipSectionTemplateModified: Boolean(first._worshipSectionTemplateModified),
-      _worshipSectionOrder: first._worshipSectionOrder || 0,
-      _worshipElementOrder: sectionIndexes.length + 1,
+      _worshipSectionOrder: first._worshipSectionOrder,
+      _worshipSlotKey: slot || `custom.${id}`,
       _worshipElementTemplateModified: true,
-    }, insertAt));
+    }, insertAt);
+    const members = indexes.map(i => items[i]);
+    members.splice(indexes.includes(insertAt) ? indexes.indexOf(insertAt) : members.length, 0, added);
+    members.forEach((member, i) => {
+      member._worshipElementOrder = i + 1;
+      member._worshipElementTemplateModified = true;
+    });
+    items.splice(insertAt, 0, added);
     state.selectedServiceItemIndex = insertAt;
-    state.presenterSectionEditor = {
-      ...state.presenterSectionEditor,
-      itemId: "",
-      sectionKey: context.groupKey,
-    };
   }
   state.serviceItems[serviceId] = normalizeServiceItemsInCurrentOrder(
-    normalizeMainPraiseSlots(service, items),
+    action === "add" ? items : normalizeMainPraiseSlots(service, items),
   );
   state.dirty.service = true;
   rememberServiceMove(serviceId, beforeMove);
@@ -27960,6 +27961,7 @@ function markServiceItemSharedContentDirty(item = {}, service = null) {
 
 function sundaySharedContentKey(item = {}, service = null) {
   const slotKey = serviceItemSlotKey(item);
+  if (slotKey.startsWith("custom.")) return "";
   const typeId = worshipAppServiceTypeId(service?.type_id);
   const sectionKey = String(item?._worshipSectionKey || item?.sectionKey || item?.section_key || "").trim();
   const label = compactSearchValue(item?.label || item?.raw_title || "");

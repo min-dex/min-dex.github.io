@@ -1233,7 +1233,7 @@ function normalizeMainPraiseSlots(service, items = []) {
     item._worshipSectionTitle = canonicalSlot?._worshipSectionTitle || "찬양";
     item._worshipSectionOrder = Number(canonicalSlot?._worshipSectionOrder) || Number(item._worshipSectionOrder) || 0;
     item._worshipElementOrder = ordinal * 10;
-    item._worshipSlotKey = `praise.song.${ordinal}`;
+    if (!String(item._worshipSlotKey || "").startsWith("custom.")) item._worshipSlotKey = `praise.song.${ordinal}`;
     item._worshipElementTemplateModified = true;
     item._worshipTemplatePlaceholder = false;
   });

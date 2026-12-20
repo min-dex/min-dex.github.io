@@ -13,9 +13,11 @@ try:
     install_worship_patch_fixture(page)
     page.goto(url+'?output=presenter&mindexSmokeRaw=1')
     page.wait_for_function("typeof saveWorshipServiceInstance==='function'")
-    for service_type in ['sunday-first','sunday-second','sunday-main','sunday-afternoon','wednesday','friday','youth','young-adult','children','children-legacy','special']:
+    for service_type in ['add-sunday-second','add-sunday-main','sunday-first','sunday-second','sunday-main','sunday-afternoon','wednesday','friday','youth','young-adult','children','children-legacy','special']:
      print(engine,service_type,page.evaluate("""async(serviceType)=>{
                       const check=(ok,msg)=>{if(!ok)throw Error(msg)};
+                      const adding=serviceType.startsWith('add-');
+                      if(adding)serviceType=serviceType.slice(4);
                       const legacyChildren=serviceType==='children-legacy';
                       if(legacyChildren)serviceType='children';
                       const sid=crypto.randomUUID();
@@ -41,6 +43,10 @@ try:
                         items[0].raw_title='직접 입력한 소식';items[0]._worshipElementTemplateModified=true;
                         items.splice(2,0,normalizeServiceItem({id:crypto.randomUUID(),service_id:sid,label:'직접 추가한 순서',raw_title:'직접 입력한 본문',assignee:'직접 담당',_worshipSectionKey:'custom',_worshipSectionTitle:'직접 추가',_worshipElementTemplateModified:true,memo:serializeServiceItemMemo({elementType:'body',slides:['직접 가사 첫 줄','직접 가사 둘째 줄']})},2));
                         items=normalizeServiceItemsInCurrentOrder(items);
+                      }
+                      if(adding){
+                        const scaffold=buildWorshipServiceScaffold(sid,serviceType,{service});
+                        items=groupWorshipElements(scaffold.sections,scaffold.elements)[sid];
                       }
                       const timing={version:1,audioUrl:'https://example.invalid/song.mp3',audioFingerprint:'audio-hash',duration:23.5,lyricsFingerprint:'lyrics-hash',starts:[0,3.125,null,17.875],enabled:true,photos:[{at:3.125,slideIndex:1,url:'https://example.invalid/photo.png',name:'사진'}]};
                       for(const item of items){
@@ -98,6 +104,48 @@ try:
 
                       state.serviceItems[sid]=normalizeServiceItems(state.serviceItems[sid]);
                       renderCurrentServiceModuleDetail=()=>{};renderServiceList=()=>{};
+                      if(adding){
+                        const sidebar=document.createElement('div');
+                        document.body.append(sidebar);
+                        sidebar.addEventListener('click',handleServiceOutlineSectionAction);
+                        const render=()=>sidebar.innerHTML=renderServiceCurrentSidebar(service,[]);
+                        render();
+                        const add=()=>sidebar.querySelector('[aria-label="결단 항목 추가"]').click();
+                        const picker=()=>document.querySelector('.svc-element-picker[open]');
+                        add();
+                        check(picker().querySelector('select').value==='response.song','preset');
+                        picker().querySelector('[type=button]').click();
+                        check(!state.dirty.service,'cancel changed order');
+                        add();picker().querySelector('[type=submit]').click();
+                        const response=()=>getServiceOutlineItems(service).filter(i=>i._worshipSectionKey==='response_song');
+                        const verify=()=>check(response().map(i=>i.label).join('/')==='결단찬양/결단기도','response '+JSON.stringify(response().map(i=>[i.label,serviceItemSlotKey(i)])));
+                        verify();render();
+                        check(sidebar.textContent.includes('결단찬양'),'sidebar');
+                        const slides=buildServicePresenterSlides(sid);
+                        check(renderPresenterSlideBoard(slides,0,sid).includes('결단찬양'),'board');
+                        add();check(!picker().querySelector('option[value="response.song"]'),'duplicate');
+                        picker().querySelector('[type=button]').click();
+                        const song=response()[0];
+                        check(serviceItemSlotKey(song)==='response.song'&&!sundaySharedContentKey(song,service),'wrong scope');
+                        check(state.dirtyServiceStructureIds.has(sid),'missing dirty');
+                        await saveWorshipServiceInstance(service);
+                        state.serviceItems[sid]=projectWorshipServiceItemsFromTemplate(service,groupWorshipElements(db.sections,db.elements)[sid]);
+                        verify();
+                        check(writes.length===1&&writes[0].newElements.length===1,'unexpected new rows');
+                        render();
+                        const extra=sidebar.querySelector('[aria-label="설교 항목 추가"]');
+                        extra.click();
+                        picker().querySelector('select').value='title';
+                        picker().querySelector('input').value='설교 안내';
+                        picker().querySelector('[type=submit]').click();
+                        await saveWorshipServiceInstance(service);
+                        state.serviceItems[sid]=projectWorshipServiceItemsFromTemplate(service,groupWorshipElements(db.sections,db.elements)[sid]);
+                        verify();
+                        const custom=getServiceOutlineItems(service).filter(i=>i.label==='설교 안내');
+                        check(custom.length===1&&serviceItemSlotKey(custom[0]).startsWith('custom.')&&!sundaySharedContentKey(custom[0],service),'custom item scope');
+                        sidebar.remove();
+                        return 'section add + atomic reopen';
+                      }
                       const originalIds=new Set(state.serviceItems[sid].map(i=>i.id));
                       const songs=()=>getServiceItems(sid).filter(i=>originalIds.has(i.id));
                       for(const action of ['up','down','add','delete']){
