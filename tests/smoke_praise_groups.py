@@ -21,6 +21,36 @@ try:
     v.content.audio_set={enabled:true,audioUrl:'https://example.test/a.mp3',audioFingerprint:'abc',duration:20,starts:[1,9],forms:structuredClone(v.content.forms),sourceSignature:MindexSongTiming.sourceSignature(v.content),lyricsFingerprint:MindexSongTiming.fingerprint(slides)};
     installSingleSongSession([a,v,m,n],MindexSingleSong.createRepository({read:async()=>[],commit:async()=>{throw Error('unexpected write')}}));
     persistUiState=()=>{};state.client={};state.connectionError='';state.auth.session={user:{id:'fixture'}};state.module='praise';state.search='';state.praiseFilter='all';state.selectedSongId=v.id;state.selectedVersionId=v.id;state.forms=structuredClone(v.content.forms);state.dirty.song=false;state.dirty.forms=false;
+    {
+      const saved=state.songs;
+      const songs=Array.from({length:32},(_,i)=>({id:'test-'+String(i).padStart(2,'0'),_singleSongRecord:true,
+        title:i===27?'은혜':'은혜 '+(i%11),same_song_ids:[],metadata:{artist:'테스트'},versions:[]}));
+      songs[27].same_song_ids.push(songs[0].id);
+      state.songs=songs;clearSearchCaches();
+      const expected=tokens=>{
+        const matches=songs.map(song=>({song,match:getSongSearchMatch(song,tokens,{includeLyrics:true,crossFields:true})}))
+          .filter(row=>row.match).sort((a,b)=>b.match.score-a.match.score||sortSongsForCurrentList(a.song,b.song));
+        return groupPraiseSongs(matches.map(row=>row.song)).slice(0,8).map(song=>song.id);
+      };
+      for(const text of ['은혜','은혜 1','ㅇㅎ','은혜 테스트','없는곡']){
+        const tokens=getSearchTokens(text);
+        check(JSON.stringify(getGlobalPraiseResults(tokens).map(x=>x.song.id))===JSON.stringify(expected(tokens)),'stable top groups '+text);
+      }
+      const first=getFilteredSongs(), index=praiseDisplayIndex(), plan=index.plan;
+      check(first.length===31 && getFilteredSongs().length===31 && praiseDisplayIndex().plan===plan,'reuse list order');
+      songs[0].subtitle='바뀐 부제';
+      check(getFilteredSongs().find(s=>s.id===songs[0].id).subtitle==='바뀐 부제','no stale display clone');
+      songs[27].same_song_ids.pop();
+      check(getFilteredSongs().length===32 && praiseDisplayGroup(songs[27]).members.length===1,'unlink in place');
+      songs[27].same_song_ids.push(songs[0].id);
+      songs[27].metadata.retiredInto=songs[0].id;
+      check(praiseDisplayGroup(songs[0]).members.length===1,'retirement');
+      delete songs[27].metadata.retiredInto;
+      check(praiseDisplayGroup(songs[0]).members.length===2,'reactivate');
+      songs[0].title='가나다';
+      check(getFilteredSongs()[0].title==='가나다','title re-sort');
+      state.songs=saved;clearSearchCaches();
+    }
     const original=JSON.stringify(state.songs),items=[{id:uid(),song_id:v.id,memo:serializeServiceItemMemo({elementType:'praise',inputMode:'children_audio'})}],itemBefore=JSON.stringify(items);
     const group=groupPraiseSongs(state.songs);check(group.length===3,'one row per confirmed song');check(group.filter(s=>s.title==='마라나타').length===2,'different Maranatha separate');
     check(getFilteredSongs().find(s=>s._praiseGroupCount===2).id===a.id,'catalog starts at representative when no search');

@@ -19946,7 +19946,7 @@ function isSelectablePraiseSong(song) {
 function getFilteredSongs() {
   const tokens = getSearchTokens(state.search);
   const filterSongs = getSongsForPraiseFilter();
-  if (!tokens.length) return groupPraiseSongs([...filterSongs].sort(sortSongsForCurrentList), true).sort(sortSongsForCurrentList);
+  if (!tokens.length) return sortedPraiseRows(filterSongs);
 
   const filterSet = new Set(filterSongs.map((s) => s.id));
   const allMatched = state.songs
@@ -20403,21 +20403,13 @@ function searchField(kind, text, weight, label = "") {
 function matchSearchField(field, token) {
   const candidate = field.candidate;
   if (!candidate) return null;
-  const exact = Boolean(token.normalized && candidate.normalized === token.normalized) || Boolean(token.compact && candidate.compact === token.compact);
-  const prefix =
-    Boolean(token.normalized && candidate.normalized.startsWith(token.normalized)) ||
-    Boolean(token.compact && candidate.compact.startsWith(token.compact));
-  const normalHit = token.normalized && candidate.normalized.includes(token.normalized);
-  const compactHit = token.compact && candidate.compact.includes(token.compact);
-  const initialHit = token.initials.length > 1 && candidate.initials.includes(token.initials);
-
-  if (!exact && !prefix && !normalHit && !compactHit && !initialHit) return null;
-
+  const { normalized, compact, initials } = token;
   let score = field.weight;
-  if (exact) score += 70;
-  else if (prefix) score += 44;
-  else if (normalHit || compactHit) score += 22;
-  else if (initialHit) score += 12;
+  if ((normalized && candidate.normalized === normalized) || (compact && candidate.compact === compact)) score += 70;
+  else if ((normalized && candidate.normalized.startsWith(normalized)) || (compact && candidate.compact.startsWith(compact))) score += 44;
+  else if ((normalized && candidate.normalized.includes(normalized)) || (compact && candidate.compact.includes(compact))) score += 22;
+  else if (initials.length > 1 && candidate.initials.includes(initials)) score += 12;
+  else return null;
   if (field.kind === "lyrics") score -= 6;
 
   return { field, score };

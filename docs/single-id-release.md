@@ -1,3 +1,13 @@
+## Praise catalog display and search
+
+Repeated list reads reuse one display index and the last filter's sort order per
+catalog array. Check record identity, order, ID, native status, eligibility,
+same-song links, title and hymn number before reuse. Reproject current fields
+from the original records, never persist display groups. Filter membership is
+checked on every read. Global search keeps the best eight distinct groups,
+preserving score, title order, stable ties and the actual matching variant.
+Explicit hymnal editions remain separate. Covered by `smoke_praise_groups.py`.
+
 ## Indexed catalog transport candidate ·2026-11-06
 
 A server that advertises `catalogIndex: 1` may supply a manifest-bound, ordered

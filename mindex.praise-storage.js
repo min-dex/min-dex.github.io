@@ -479,25 +479,64 @@ async function readSingleSongs(ids) {
 
 
 // Display projection only: never put a group object into state.songs or persistence.
+// A draft can change links or titles without replacing the catalog array.
+// Keep one topology and one sort plan per live array, never a saved row clone.
+const praiseDisplayIndexes = new WeakMap();
+function praiseDisplayIndex() {
+  const songs = state.songs, prior = praiseDisplayIndexes.get(songs);
+  if (prior && prior.keys.length === songs.length && prior.keys.every((key, i) => {
+    const song = songs[i], links = song.same_song_ids;
+    return key.song === song && key.id === song.id && key.native === song._singleSongRecord
+      && key.title === song.title && key.number === song.hymn_no
+      && key.visible === isSelectablePraiseSong(song)
+      && key.links.length === (links?.length || 0) && key.links.every((id, j) => links[j] === id);
+  })) return prior;
+
+  const keys = songs.map(song => ({song, id:song.id, native:song._singleSongRecord,
+    title:song.title, number:song.hymn_no, visible:isSelectablePraiseSong(song),
+    links:[...(song.same_song_ids || [])]}));
+  const groups = globalThis.MindexSingleSong.groupSongs(keys.filter(key => key.visible).map(key => key.song));
+  const byId = new Map();
+  for (const group of groups) for (const member of group.members) byId.set(member.id, group);
+  const index = {keys, groups, byId};
+  praiseDisplayIndexes.set(songs, index);
+  return index;
+}
 function praiseDisplayGroups() {
-  return globalThis.MindexSingleSong.groupSongs(state.songs.filter(isSelectablePraiseSong));
+  return praiseDisplayIndex().groups;
 }
 function praiseDisplayGroup(song) {
-  return praiseDisplayGroups().find(group => group.members.some(row => row.id === song?.id))
+  return praiseDisplayIndex().byId.get(song?.id)
     || {id:song?.id, representative:song, members:song ? [song] : []};
 }
-function groupPraiseSongs(matches, preferRepresentative = false) {
-  const groups = praiseDisplayGroups(), byId = new Map();
-  for (const group of groups) for (const member of group.members) byId.set(member.id, group);
-  const seen = new Set(), matching = new Map(matches.map(song=>[song.id,song]));
-  return matches.flatMap(song => {
-    const group = byId.get(song.id); if (!group || group.members.length < 2) return [song];
-    if (seen.has(group.id)) return []; seen.add(group.id);
-    const selected = preferRepresentative ? matching.get(group.id) || song : song;
-    return [{...selected, _praiseGroupIds:group.members.map(row=>row.id),
-      hymn_no:group.representative.hymn_no, _praiseGroupTitle:group.representative.title, _praiseGroupRepresentative:group.representative,
-      _praiseGroupCount:group.members.length}];
-  });
+function praiseDisplayRow(song, group) {
+  if (!group || group.members.length < 2) return song;
+  return {...song, _praiseGroupIds:group.members.map(row=>row.id),
+    hymn_no:group.representative.hymn_no, _praiseGroupTitle:group.representative.title,
+    _praiseGroupRepresentative:group.representative, _praiseGroupCount:group.members.length};
+}
+function groupPraiseSongs(matches, preferRepresentative = false, index = praiseDisplayIndex()) {
+  const seen = new Set(), matching = preferRepresentative && new Map(matches.map(song=>[song.id,song]));
+  const rows = [];
+  for (const song of matches) {
+    const group = index.byId.get(song.id);
+    if (!group || group.members.length < 2) { rows.push(song); continue; }
+    if (seen.has(group.id)) continue;
+    seen.add(group.id);
+    rows.push(praiseDisplayRow(preferRepresentative && matching.get(group.id) || song, group));
+  }
+  return rows;
+}
+function sortedPraiseRows(filtered) {
+  const index = praiseDisplayIndex(), plan = index.plan;
+  if (plan && plan.filter === state.praiseFilter && plan.input.length === filtered.length
+      && filtered.every((song, i) => plan.input[i] === song)) {
+    return plan.order.map(song => praiseDisplayRow(song, index.byId.get(song.id)));
+  }
+  const rows = groupPraiseSongs([...filtered].sort(sortSongsForCurrentList), true, index).sort(sortSongsForCurrentList);
+  const originals = new Map(filtered.map(song => [song.id, song]));
+  index.plan = {filter:state.praiseFilter, input:filtered, order:rows.map(row => originals.get(row.id))};
+  return rows;
 }
 function praiseGroupIsSelected(song) {
   return song.id === state.selectedSongId || song._praiseGroupIds?.includes(state.selectedSongId);
@@ -565,14 +604,35 @@ function renderServicePraiseGroupChoice(song,index) {
 
 function getGlobalPraiseResults(tokens) {
   if (!tokens.length) return [];
-  const matches = state.songs.filter(isSelectablePraiseSong)
-    .map(song => ({song, match:getSongSearchMatch(song,tokens,{includeLyrics:true,crossFields:true})}))
-    .filter(entry=>entry.match)
-    .sort((a,b)=>b.match.score-a.match.score || sortSongsForCurrentList(a.song,b.song));
-  const byId = new Map(matches.map(entry=>[entry.song.id,entry.match]));
-  const songs = matches.map(entry => entry.song);
-  const results = matches.some(entry => entry.match.exactEdition) ? songs.map(songForHymnNumberResult) : groupPraiseSongs(songs);
-  return results.slice(0,8).map(song=>({song,match:byId.get(song.id)}));
+  // Keep the best eight distinct rows. A later variant can displace its
+  // own group. Insert after ties to preserve catalog order.
+  const top = [], options = {includeLyrics:true, crossFields:true};
+  let index;
+  for (const song of state.songs) {
+    if (!isSelectablePraiseSong(song)) continue;
+    const match = getSongSearchMatch(song, tokens, options);
+    if (!match) continue;
+    const group = match.exactEdition ? null : (index ||= praiseDisplayIndex()).byId.get(song.id);
+    const id = group?.id ?? song.id;
+    let at = top.length;
+    while (at > 0) {
+      const prev = top[at-1];
+      if (match.score < prev.match.score || (match.score === prev.match.score
+          && sortSongsForCurrentList(song, prev.song) >= 0)) break;
+      at--;
+    }
+    if (at === 8) continue;
+    if (group?.members.length > 1) {
+      const existing = top.findIndex(row => row.id === id);
+      if (existing >= 0 && existing < at) continue;
+      if (existing >= 0) top.splice(existing, 1);
+    }
+    top.splice(at, 0, {id, song, match, group});
+    if (top.length > 8) top.pop();
+  }
+  return top.map(({song, match, group}) => ({
+    song:match.exactEdition ? songForHymnNumberResult(song) : praiseDisplayRow(song, group), match,
+  }));
 }
 
 function praiseGroupSearchMatches(tokens, options) {
