@@ -720,8 +720,12 @@ sequence. Bulletin guards and deletes keep their existing order.
 Queue the frozen history copy separately after preparation, including on
 an uncertain response. Use the serialized history writer, pending/unload
 protection, failure warning and retry. A slow history append must not delay
-the mutation or journal cleanup. The normal path has four calls, three
-sequential. Callers supplying history retain the three-write contract.
+the mutation or journal cleanup. The tracked path has four calls, with
+only prepare and mutation blocking a fresh save. Register the writer
+immediately and give the mutation priority over the history upload. Release
+on success or failure, with a one-second upper bound on the scheduling
+delay if the mutation stalls. Callers supplying history retain the
+three-write contract.
 
 Busy or equivalent snapshots use the previous path. A missing endpoint disables
 the optimization for the store. Explicit application rollback or SQL statement
@@ -745,7 +749,7 @@ dirty. Uncertain sent requests keep their original replay behavior.
 
 The isolated PostgreSQL test benchmarks six sections, 24 elements and a
 metadata/document change per full save, with two warmups and 12 measured
-saves per arm. Timing includes snapshot serialization through cleanup and
+saves per arm. Timing includes snapshot serialization through save confirmation and
 excludes browser rendering, initial loading and linked service follow-ups.
 No additional SQL migration is needed beyond the optional snapshot endpoint.
 
@@ -759,4 +763,22 @@ compare the selected item against the validated input before writing.
 Build the pre-save recovery document from that same projection, including
 sibling drafts. Build the canonical patch from persisted siblings only.
 Re-read the current editor after the receipt to protect in-flight edits.
-Keep the three sequential confirmations and independent history append.
+Keep the independent history append and order cleanup after confirmation.
+
+## Confirmed save cleanup
+
+Only for a new snapshot-backed save with a tracked server journal and a
+validated aggregate at the committed revision, start journal removal after
+confirmation and return without waiting for removal. The recovery snapshot
+and retry request must already be durable. The bridge marks the cleanup
+pending synchronously for unload protection. Until it settles, suppress
+only the confirmed request ID in the local retry view. Check identity again
+in the queued writer and preserve server revision checks.
+
+Join cleanup before the next commit or deletion for that service. A failed
+cleanup remains visible in the bridge and the original journal is retained.
+A subsequent commit retries only that cleanup before its own prepare.
+Preserve the incoming snapshot on a failed wait. On reload the ordinary
+durable replay protocol still applies. Uncertain mutations, cancellations,
+explicit replay, create, delete and untracked journals keep synchronous
+confirmation. Measure time to save and time through cleanup separately.

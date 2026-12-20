@@ -10,6 +10,7 @@ export function createWorshipStore({ rpc, journal, methods, namespace = '', make
   const baselines = new Map();
   const running = new Set();
   const preparing = new Set();
+  const cleaning = new Map();
   // A changed full editor may invalidate a prepared journal before the first
   // canonical RPC. If cleanup fails, a retry may only finish that cleanup.
   const cancelled = new Map();
@@ -61,7 +62,25 @@ export function createWorshipStore({ rpc, journal, methods, namespace = '', make
       baselines.set(id, { revision:rev.toString(), aggregate:clone(next), deleted:receipt.deleted === true });
     }
   };
-  const retry = async id => {
+  function cleanConfirmed(id, requestId) {
+    const task = persist(() => journal.removeConfirmed(key(id), requestId), 'cleanup');
+    const slot = {requestId, task};
+    cleaning.set(id, slot);
+    task.then(() => {
+      if (cleaning.get(id) === slot) cleaning.delete(id);
+    }, () => { slot.task = null; });
+    return task;
+  }
+  function cleanup(id) {
+    const slot = cleaning.get(id);
+    if (!slot || slot.task) return slot?.task;
+    // A failed cleanup can also be retried by the bridge. Never replay
+    // a confirmed worship mutation or retire a different tab's journal.
+    if (getPending(id)?.request.requestId === slot.requestId) return cleanConfirmed(id, slot.requestId);
+    cleaning.delete(id);
+  }
+  const retry = async (id, freshSnapshot = false) => {
+    if (cleaning.has(id)) throw new Error('SAVE_IN_PROGRESS');
     if (running.has(id) || preparing.has(id)) throw new Error('SAVE_IN_PROGRESS');
     const entry = getPending(id);
     if (!entry) throw new Error('NO_PENDING_REQUEST');
@@ -91,12 +110,23 @@ export function createWorshipStore({ rpc, journal, methods, namespace = '', make
       remember(id, receipt);
       // Do not clear another tab's newer request, even when this response arrives late.
       const current = getPending(id);
-      if (current?.request.requestId === entry.request.requestId) await persist(() => journal.removeItem(key(id)), 'cleanup');
+      if (current?.request.requestId === entry.request.requestId) {
+        if (freshSnapshot && journal.removeConfirmed && entry.operation === 'save'
+            && !receipt.deleted && receipt.aggregate?.revision === receipt.committedRevision) {
+          // Only the tracked bridge protects an outstanding cleanup on unload.
+          cleanConfirmed(id, entry.request.requestId);
+        } else await persist(() => journal.removeItem(key(id)), 'cleanup');
+      }
       return clone(receipt);
     } finally { running.delete(id); }
   };
   return {
-    pending:id => clone(getPending(id)),
+    cleanup,
+    pending(id) {
+      const entry = getPending(id);
+      const slot = cleaning.get(id);
+      return entry && slot?.task && slot.requestId === entry.request.requestId ? null : clone(entry);
+    },
     baseline:id => baselines.has(id) ? clone(baselines.get(id)) : null,
     baselineRevision:id => baselines.get(id)?.revision ?? null,
     acceptRead(id, aggregate) {
@@ -114,11 +144,16 @@ export function createWorshipStore({ rpc, journal, methods, namespace = '', make
         if (!base || base.deleted || base.revision !== request.expectedRevision) throw new Error('BASELINE_REQUIRED');
       }
       // Journal failure must stop the save before contacting the server.
+      // Give the mutation first use of the connection. The bridge registers
+      // history immediately and bounds its wait even if the RPC hangs.
+      let releaseHistory;
+      const afterSave = snapshot && journal.removeConfirmed
+        ? new Promise(resolve => { releaseHistory = resolve; }) : null;
       preparing.add(id);
       try {
         await persist(async () => {
           const value = JSON.stringify({operation,request});
-          if (snapshot && journal.prepareJournal) return journal.prepareJournal(key(id), value, snapshot);
+          if (snapshot && journal.prepareJournal) return journal.prepareJournal(key(id), value, snapshot, afterSave);
           if (snapshot) await snapshot.save();
           return journal.setItem(key(id), value);
         });
@@ -130,10 +165,11 @@ export function createWorshipStore({ rpc, journal, methods, namespace = '', make
           }
         }
       }
+      catch (error) { releaseHistory?.(); throw error; }
       finally { preparing.delete(id); }
-      return retry(id);
+      return retry(id, Boolean(snapshot)).finally(releaseHistory);
     },
-    retry,
+    retry:id => retry(id),
     async resolvePending(id, requestId) {
       // UI must first resolve conflict/uncertain outcome and preserve the draft.
       if (running.has(id) || preparing.has(id)) throw new Error('SAVE_IN_PROGRESS');

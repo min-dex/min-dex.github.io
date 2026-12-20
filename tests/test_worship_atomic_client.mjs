@@ -311,3 +311,30 @@ console.log('PASS native empty-service create/save/delete and immutable protocol
   }
   console.log('PASS bounded statement timeout retry, exact payload, cancellation, CAS, journal replacement and lost response');
 }
+
+{
+  const writes=new Map();
+  let failCleanup, sent=0, preserved=0;
+  const journal={
+    getItem:key=>writes.get(key),
+    setItem:(key,value)=>writes.set(key,value),
+    removeItem:key=>writes.delete(key),
+    removeConfirmed:()=>new Promise((resolve,reject)=>{failCleanup=reject}),
+  };
+  const client=createWorshipAtomicClient({journal,makeId:()=> 'prepared',rpc:async()=>{
+    sent++;
+    return {data:{replayed:false,committedRevision:'2',aggregate:{...baseline,revision:'2'}}};
+  }});
+  client.adoptRemote('service',baseline);
+  const saved=await client.commit(input,{save:async()=>{}});
+  assert.equal(saved.revision,'2');
+  assert.equal(client.pending('service'),null);
+  assert.equal(writes.size,1);
+  const next=client.commit({...input,document:{sourceText:'New draft'}},{save:async()=>{preserved++}});
+  failCleanup(Error('lost cleanup'));
+  await assert.rejects(next,e=>e.journalPhase==='cleanup');
+  assert.equal(preserved,1);
+  assert.equal(sent,1);
+  assert.equal(client.pending('service').request.requestId,'prepared');
+  console.log('PASS failed cleanup during next commit preserves incoming draft and original journal');
+}

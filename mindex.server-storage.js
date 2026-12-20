@@ -208,7 +208,7 @@
  // Only adjacent appends to the same history tail may share a receipt.
  // A writer already building its payload (or replaying it) is immutable.
  let historyTail=null;
- function updateItem(scope,key,update,{appendHistory=false,detached=false}={}){
+ function updateItem(scope,key,update,{appendHistory=false,detached=false,afterSave=null}={}){
   if(!appendHistory||scope!=='local'||key!=='mindex.worshipRecoverySnapshots.v1')return setItem(scope,key,update);
   const id=entryId(scope,key);
   if(historyTail && writers.get(id)===historyTail.task && historyTail.updates.length<12){
@@ -218,7 +218,7 @@
   }
   // Register the writer immediately for unload protection, but give the
   // critical journal prepare a turn before serializing up to 4 MiB of history.
-  const tail={updates:[update],detached};
+  const tail={updates:[update],detached,afterSave};
   tail.task=setItem(scope,key,current=>{
    if(historyTail===tail)historyTail=null;
    return tail.updates.reduce((value,append)=>append(value),current);
@@ -238,8 +238,9 @@
   const previous=writers.get(id)||Promise.resolve();
   const task=previous.catch(()=>{}).then(async()=>{
    if(backgroundHistory)await new Promise(resolve=>{
-    const timer=setTimeout(resolve,0);
+    const timer=setTimeout(resolve,backgroundHistory.afterSave?1000:0);
     backgroundHistory.wake=()=>{clearTimeout(timer);resolve()};
+    backgroundHistory.afterSave?.then(backgroundHistory.wake);
    });
    if(connection!==captured)throw Error('SERVER_STORAGE_PROJECT_CHANGED');
    const before=store.revisionOf(key),replaying=store.pendingKeys().includes(key);
@@ -447,7 +448,7 @@
   return initializing;
  }
  // Journal reads must fail closed: an unloaded mirror cannot mean "no retry".
- async function prepareJournal(key,value,snapshot){
+ async function prepareJournal(key,value,snapshot,afterSave){
   if(!ready)throw Error('SERVER_STORAGE_NOT_READY');
   const captured=connection,store=stores.device,history='mindex.worshipRecoverySnapshots.v1';
   const ids=[snapshot.key,key].map(k=>entryId('local',k));
@@ -458,7 +459,7 @@
     // Queue independently of the two critical receipts. Even a lost response
     // must leave the frozen copy recoverable. The writer serializes appends.
     const archive=()=>void updateItem('local',history,current=>appendRecoveryHistory(current,snapshot.value),
-     {appendHistory:true,detached:true}).catch(()=>{});
+     {appendHistory:true,detached:true,afterSave}).catch(()=>{});
     const start=performance.now();
     for(const id of ids)writers.set(id,batch);
     try{
@@ -481,7 +482,14 @@
   if(connection!==captured)throw Error('SERVER_STORAGE_PROJECT_CHANGED');
   return setItem('local',key,value);
  }
- const journal={prepareJournal,getItem:key=>{if(!ready)throw Error('SERVER_STORAGE_NOT_READY');return getItem('local',key)},
+ // setItem tracks cleanup in writers, exposes failures and protects unload.
+ function removeConfirmed(key,requestId){
+  return setItem('local',key,current=>{
+   if(current && JSON.parse(current).request?.requestId!==requestId)throw Error('REQUEST_ID_MISMATCH');
+   return null;
+  });
+ }
+ const journal={removeConfirmed,prepareJournal,getItem:key=>{if(!ready)throw Error('SERVER_STORAGE_NOT_READY');return getItem('local',key)},
   setItem:(key,value)=>setItem('local',key,value),removeItem:key=>setItem('local',key,null)};
  window.addEventListener('beforeunload',event=>{if(pending()){event.preventDefault();event.returnValue=''}});
  window.addEventListener('offline',()=>{if(timer!==null)clearTimeout(timer);timer=null});

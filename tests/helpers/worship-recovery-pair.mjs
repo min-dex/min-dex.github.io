@@ -52,6 +52,8 @@ export async function checkRecoveryPair({db,load,scalar}){
   const id=randomUUID(),section=randomUUID(),element=randomUUID();
   const calls=[];
   let dropPrepare=false,legacy=false;
+  let holdCleanup,unlockCleanup,loseCleanup=false;
+  const cleanupIds=[];
   let hold,release,started=false,dropHistory=false;
   async function drain(){
    for(let i=0;i<500&&bridge.pending;i++)await delay(5);
@@ -73,6 +75,10 @@ export async function checkRecoveryPair({db,load,scalar}){
    else if(name==='mindex_worship_prepare_v1')data=await scalar(sql,[a.p_token,a.p_pending_key,a.p_pending_value,a.p_pending_revision,a.p_pending_id,a.p_history_value,a.p_history_revision,a.p_history_id]);
    else {
     assert.ok(['create_worship_service_v1','save_worship_service_v1'].includes(name));
+    if(hold&&name==='save_worship_service_v1'){
+     await delay(15);
+     assert.equal(started,false,'history upload raced the mutation');
+    }
     data=await scalar('select public.'+name+'($1)',[a.req]);
    }
    if(name==='mindex_worship_snapshot_prepare_v1'){
@@ -83,6 +89,11 @@ export async function checkRecoveryPair({db,load,scalar}){
     }
    }
    if(lag)await delay(lag/2);
+   if(name==='mindex_state_write_v1'&&a.p_value===null&&a.p_key.startsWith('mindex.atomic.pending.')){
+    cleanupIds.push(a.p_request_id);
+    if(holdCleanup)await holdCleanup;
+    else if(loseCleanup){loseCleanup=false;throw Error('LOST_CLEANUP_RECEIPT')}
+   }
    if(dropHistory&&name==='mindex_state_write_v1'&&a.p_key===history){
     dropHistory=false;
     throw Error('LOST_HISTORY_RECEIPT');
@@ -123,6 +134,7 @@ export async function checkRecoveryPair({db,load,scalar}){
     mode===2?{key,value:snapshot,save}:undefined);
    const elapsed=performance.now()-start;
    if(hold){
+    for(let n=0;n<100&&!started;n++)await delay(5);
     assert.equal(bridge.pending,true);
     assert.equal(client.pending(id),null);
     release();hold=null;
@@ -209,6 +221,35 @@ export async function checkRecoveryPair({db,load,scalar}){
    assert.equal(Number(after.revision),Number(baseline.revision)+1);
    assert.equal(after.elements[0].song_id,songs[1]);
    baseline=await client.read(id);
+   const edit=n=>client.commit({...input,document:{sourceText:'new '+n}},
+    {key,value:JSON.stringify({schema:1,serviceId:id,capturedAt:String(n),draft:n}),
+     save:()=>assert.fail('unexpected fallback')});
+   calls.length=0;
+   cleanupIds.length=0;
+   holdCleanup=new Promise(resolve=>{unlockCleanup=resolve;setTimeout(resolve,2000).unref()});
+   const first=await edit(1);
+   assert.equal(bridge.pending,true);
+   assert.equal(client.pending(id),null);
+   for(let n=0;n<200&&!cleanupIds.length;n++)await delay(5);
+   const second=edit(2);
+   await delay(10);
+   assert.equal(calls.filter(n=>n==='mindex_worship_snapshot_prepare_v1').length,1);
+   assert.equal(calls.filter(n=>n==='save_worship_service_v1').length,1);
+   unlockCleanup();holdCleanup=null;
+   loseCleanup=true;
+   baseline=await second;
+   assert.equal(Number(baseline.revision),Number(first.revision)+1);
+   for(let i=0;i<500&&!client.pending(id);i++)await delay(5);
+   assert.equal(client.pending(id).request.document.sourceText,'new 2');
+   assert.equal(JSON.parse(bridge.getItem('local',key)).draft,2);
+   const lostId=cleanupIds.at(-1);
+   baseline=await edit(3);
+   await drain();
+   assert.equal(cleanupIds.at(-2),lostId);
+   assert.equal(client.pending(id),null);
+   assert.equal(calls.filter(n=>n==='save_worship_service_v1').length,3);
+   assert.equal(Number(baseline.revision),Number(first.revision)+2);
+   console.log('PASS delayed cleanup, immediate next save and lost cleanup receipt retry without resending worship');
    legacy=true;
    for(let n=0;n<2;n++){
     const value=JSON.stringify({schema:1,serviceId:id,capturedAt:'legacy'+n,reason:'before-element-patch',draft:n});
@@ -219,6 +260,7 @@ export async function checkRecoveryPair({db,load,scalar}){
     calls.length=0;
     baseline=await client.commit({serviceId:id,rows:{sections:[],elements:[{...baseline.elements[0],song_id:songs[n]}]},
      document:{sourceText:'legacy '+n}},{key,value,save});
+    await drain();
     assert.equal(calls.filter(name=>name==='mindex_worship_snapshot_prepare_v1').length,n===0?1:0);
     assert.equal(calls.filter(name=>name==='save_worship_service_v1').length,1);
     assert.equal(bridge.getItem('local',key),value);

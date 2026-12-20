@@ -269,6 +269,8 @@ export function createWorshipAtomicClient({rpc, journal, namespace = '', makeId 
       } catch (error) { await reject(id, error); }
     },
     async remove(id) {
+      const cleanup = store.cleanup(id);
+      if (cleanup) await cleanup;
       const pending = store.pending(id);
       if (pending && pending.operation !== 'delete') throw new Error('PENDING_REQUEST_REQUIRES_RESOLUTION');
       if (reloadRequired.has(id)) throw new Error('ATOMIC_RELOAD_REQUIRED');
@@ -286,6 +288,14 @@ export function createWorshipAtomicClient({rpc, journal, namespace = '', makeId 
     },
     async commit(input, snapshot) {
       const id = input.serviceId;
+      const cleanup = store.cleanup(id);
+      if (cleanup) {
+        try { await cleanup; }
+        catch (error) {
+          if (snapshot) await snapshot.save();
+          throw error;
+        }
+      }
       if (snapshot && (reloadRequired.has(id) || store.pending(id))) {
         await snapshot.save();
         snapshot.assertCurrent?.();
