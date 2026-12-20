@@ -167,8 +167,21 @@ try:
                       await new Promise(resolve=>setTimeout(resolve,350));
                       check(document.querySelectorAll('.svc-prep-editor [data-service-song-select]').length>=2,'ambiguous choices missing');
                       const choice=document.querySelector('.svc-prep-editor [data-service-song-select="'+hymn.id+'"]');
-                      check(choice,'explicit candidate missing');choice.click();
-                      await new Promise(resolve=>setTimeout(resolve,100));
+                      check(choice,'explicit candidate missing');
+                      const resolveTitle=resolveServiceSongSelectionBeforeSave, resolveText=resolveServiceScriptureBeforeSave;
+                      let extraResolutions=0;
+                      resolveServiceSongSelectionBeforeSave=(...args)=>{extraResolutions++;return resolveTitle(...args)};
+                      resolveServiceScriptureBeforeSave=(...args)=>{extraResolutions++;return resolveText(...args)};
+                      const priorWrites=writes.length;
+                      try {
+                        choice.click();
+                        const pick=recentSongSelectionSave.get(state.services.find(s=>s.id===sid));
+                        check(pick && await pick.done,'picker save failed');
+                        check(extraResolutions===0 && writes.length-priorWrites<=1,'picker repeated resolution or commit');
+                      } finally {
+                        resolveServiceSongSelectionBeforeSave=resolveTitle;
+                        resolveServiceScriptureBeforeSave=resolveText;
+                      }
                       check(state.serviceItems[sid][0].song_id===hymn.id,'explicit candidate identity wrong');
                       check(JSON.stringify(records)===recordBefore&&creates===0,'candidate selection mutated praise');
                       state.module='praise';state.servicePrepEditorOpenId=null;state.search='';render();

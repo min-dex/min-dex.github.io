@@ -190,7 +190,10 @@ function handleServiceItemDetailClick(event) {
   }
   const serviceSongSelect = event.target.closest("[data-service-song-select]");
   if (serviceSongSelect) {
-    selectServiceSongForItem(Number(serviceSongSelect.dataset.serviceSongIndex), serviceSongSelect.dataset.serviceSongSelect);
+    // Share one projection per unchanged array only for this synchronous click.
+    withOutlinePraiseLookup(() => withServiceItemsScope(() =>
+      selectServiceSongForItem(Number(serviceSongSelect.dataset.serviceSongIndex), serviceSongSelect.dataset.serviceSongSelect)
+    ), servicePickerCache().pickerLookup ||= {});
     return true;
   }
 
@@ -2383,9 +2386,9 @@ function handleServiceEditUndo(event) {
   return true;
 }
 
-function saveUndoableServiceItemPick(service, item, index, before, fields) {
+function saveUndoableServiceItemPick(service, item, index, before, fields, options) {
   const entry = rememberServiceEdit(service, before, [item], fields);
-  const done = saveCommittedServiceItem(index, service.id);
+  const done = saveCommittedServiceItem(index, service.id, options);
   if (entry) {
     entry.pending = true;
     Promise.resolve(done).then(() => { entry.pending = false; }, () => { entry.pending = false; });
@@ -2394,7 +2397,9 @@ function saveUndoableServiceItemPick(service, item, index, before, fields) {
 }
 
 function saveUndoableServiceSongPick(service, item, index, before) {
-  const done = saveUndoableServiceItemPick(service, item, index, before, servicePickFields);
+  const mode = servicePraiseInputMode(item, parseServiceItemMemo(item.memo), service);
+  const pickedSongId = servicePraiseUsesDirectLyrics(mode) ? null : item.song_id;
+  const done = saveUndoableServiceItemPick(service, item, index, before, servicePickFields, { pickedSongId });
   recentSongSelectionSave.set(service, { itemId:item.id, songId:item.song_id, done });
 }
 

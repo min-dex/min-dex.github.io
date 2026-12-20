@@ -7778,7 +7778,8 @@ async function saveWorshipServiceElementPatch(service, itemId, options = {}) {
   await ensureWorshipServiceRowsLoadedForPersistence(serviceId);
   await requireFullServiceSourceRef(serviceId);
 
-  const inputItem = getServiceItems(serviceId).find((item) => item.id === targetItemId);
+  const projected = getServiceItems(serviceId);
+  const inputItem = projected.find((item) => item.id === targetItemId);
   const inputSignature = JSON.stringify(inputItem);
   const existingSections = state.worshipSections.filter((section) => section.service_id === serviceId);
   const existingElements = state.worshipElements.filter((element) =>
@@ -7787,7 +7788,7 @@ async function saveWorshipServiceElementPatch(service, itemId, options = {}) {
   const existingElementById = Object.fromEntries(existingElements.map((element) => [element.id, element]));
   const items = ensureUniqueServiceItemPersistenceIds(normalizeServiceItemsForTemplateHierarchy(
     service,
-    normalizeServiceItemsInCurrentOrder(structuredClone(getServiceItems(serviceId))),
+    normalizeServiceItemsInCurrentOrder(structuredClone(projected)),
   )).filter((item) => !isUnmodifiedTemplatePlaceholder(item));
   if (!items.some((item) => item.id === targetItemId)) return false;
   if (options.bulletinNews) {
@@ -7878,7 +7879,7 @@ async function saveWorshipServiceElementPatch(service, itemId, options = {}) {
     items.filter((item) => item.id === targetItemId),
     {
       elementTypedStateColumns,
-      previousItems: groupWorshipElements(existingSections, existingElements)[serviceId] || [],
+      previousItems,
     },
   );
   refreshPresenterForService(serviceId, { renderControls: !serviceHasPendingTextEdits(serviceId) });
@@ -10661,14 +10662,17 @@ function serviceItemSelectSaveOptions(field) {
   return {};
 }
 
-async function resolveAndSaveCommittedServiceItem(serviceId, index, options = {}) {
-  const itemId = getServiceItems(serviceId)[index]?.id;
-  const feedback = itemId ? beginServiceInputFeedback(serviceId, itemId) : [];
+async function resolveAndSaveCommittedServiceItem(serviceId, index, { pickedSongId, ...options } = {}) {
+  const initial = getServiceItems(serviceId)[index];
+  const feedback = initial?.id ? beginServiceInputFeedback(serviceId, initial.id) : [];
   let saved = false;
   try {
-    await resolveServiceSongSelectionBeforeSave(serviceId, index);
-    if (options.resolveScriptureBeforeSave !== false) {
-      await resolveServiceScriptureBeforeSave(serviceId, index);
+    // A picker click already resolved the exact song. Keep validation and the
+    // normal save queue below, including feedback for structural saves.
+    if (!pickedSongId || initial?.song_id !== pickedSongId || initial.raw_title
+        || serviceItemSupportsScriptureResolution(initial)) {
+      await resolveServiceSongSelectionBeforeSave(serviceId, index);
+      if (options.resolveScriptureBeforeSave !== false) await resolveServiceScriptureBeforeSave(serviceId, index);
     }
     const item = getServiceItems(serviceId)[index];
     const service = state.services.find((candidate) => candidate.id === serviceId);
@@ -12836,7 +12840,7 @@ function selectServiceSongForItem(index, songId) {
   state.dirty.service = true;
   markServiceElementDirty(serviceId, item);
   refreshPresenterForService(serviceId, { renderControls: false });
-  withOutlinePraiseLookup(renderCurrentServiceModuleDetail, servicePickerCache().pickerLookup ||= {});
+  renderCurrentServiceModuleDetail();
   updateSaveState();
   if (serviceSongHasMultipleSelectableVersions(song, item, service)) {
     showServiceSongVersionChoiceNotice([songServiceOptionLabel(song) || song.title || item.label || "찬양"]);
