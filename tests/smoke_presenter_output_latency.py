@@ -5,7 +5,8 @@ def run(browser, url):
     page = browser.new_page(viewport={"width": 1440, "height": 900})
     page.route("**/*supabase*/**", lambda route: route.abort())
     page.goto(url + "?output=presenter", wait_until="domcontentloaded")
-    page.wait_for_function("typeof state !== \"undefined\" && typeof compactSearchValue === \"function\" && !document.body.classList.contains('ui-booting') && (typeof preparePresenterNavigation === 'function')")
+    # The output page can drop ui-booting before the later refresh module installs the measurement hook.
+    page.wait_for_function("typeof window.MindexPresenterRefresh?.measureCommit === 'function' && typeof state !== \"undefined\" && typeof compactSearchValue === \"function\" && !document.body.classList.contains('ui-booting') && (typeof preparePresenterNavigation === 'function')")
     print(page.evaluate('''async () => {
       const assert=(v,m)=>{if(!v)throw Error(m)};
       let nativeFrames=0;window.mindexElectron={presenterFrameReady:async()=>{nativeFrames++;return {ok:true}}};

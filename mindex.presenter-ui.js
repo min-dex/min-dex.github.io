@@ -339,6 +339,9 @@ function renderPresenterScreenManagement(serviceId, slides = []) {
       ${toggle('black', '암전', 'eye-off')}
       ${toggle('transparent', '투명', 'layers')}
     </div>
+    <div class="svc-presenter-export" role="group" aria-label="송출 화면 내보내기">
+      ${["pptx","pdf"].map(format=>`<button type="button" class="icon-btn" data-presenter-action="export-${format}" title="${format==="pptx"?"송출 화면과 MP4·M4V 동영상 포함":"동영상은 정지 화면으로 저장"}" data-service-id="${escapeAttr(serviceId)}" ${slides.some(presenterSlideIsNavigable) ? "" : "disabled"}><i data-lucide="download"></i>${format.toUpperCase()} 내보내기</button>`).join("")}
+    </div>
     ${globalThis.MindexPresenterRefresh?.controls(serviceId, slides) || ''}
     ${window.MindexOfflineWorship?.controls(serviceId) || ''}
   </section>`;
@@ -1598,4 +1601,206 @@ function handlePresenterInlineItemAction(event) {
   }
 
   return false;
+}
+
+// Export from a private stage. Do not call the live compositor: it owns the
+// output document, decoded background nodes, playback timers and transport.
+let presenterExportBusy = false;
+async function presenterExportWriter(format) {
+  const pdf = format === "pdf";
+  const key = pdf ? "PDFLib" : "PptxGenJS";
+  if (!window[key]) await new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = "./vendor/presenter-export/" + (pdf ? "pdf-lib.js" : "pptxgenjs.js");
+    script.onload = resolve;
+    script.onerror = () => reject(new Error("내보내기 도구를 불러오지 못했습니다."));
+    document.head.append(script);
+  });
+  if (pdf) {
+    const file = await window.PDFLib.PDFDocument.create();
+    return {
+      async add(image) {
+        const jpg = await file.embedJpg(image);
+        file.addPage([960,540]).drawImage(jpg,{x:0,y:0,width:960,height:540});
+      },
+      async finish() { return new Blob([await file.save()],{type:"application/pdf"}); }
+    };
+  }
+  const file = new window.PptxGenJS();
+  file.layout = "LAYOUT_WIDE";
+  return {
+    add(data,video) {
+      const page = file.addSlide();
+      page.addImage({data,x:0,y:0,w:"100%",h:"100%"});
+      if (video) page.addMedia(video);
+    },
+    finish() { return file.write({outputType:"blob"}); }
+  };
+}
+
+async function presenterExportMovie(source, canvas) {
+  const response = await fetch(source,{signal:AbortSignal.timeout(120000)});
+  if (!response.ok) throw new Error("동영상을 내려받지 못했습니다.");
+  const blob = await response.blob();
+  if (!blob.size || blob.type.startsWith("text/")) throw new Error("동영상 파일을 확인해 주세요.");
+  const data = await new Promise((resolve,reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+  // Match the output player's object-fit:contain, including portrait video.
+  const scale = Math.min(13.333333 / canvas.width, 7.5 / canvas.height);
+  const w = canvas.width * scale, h = canvas.height * scale;
+  return {type:"video",extn:"mp4",data,cover:canvas.toDataURL("image/png"),
+    x:(13.333333-w)/2,y:(7.5-h)/2,w,h};
+}
+
+async function presenterExportStill(video, movie) {
+  const source = video.currentSrc || video.src;
+  video.muted = true;
+  video.autoplay = false;
+  video.preload = "auto";
+  video.pause();
+  if (video.readyState < 2) await new Promise((resolve,reject) => {
+    const fail = () => { clearTimeout(timer); reject(new Error("영상 첫 화면을 읽을 수 없습니다.")); };
+    const timer = setTimeout(fail,30000);
+    video.onloadeddata = () => { clearTimeout(timer); resolve(); };
+    video.onerror = fail;
+    video.load();
+  });
+  const canvas = document.createElement("canvas");
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  canvas.getContext("2d").drawImage(video,0,0);
+  const image = new Image();
+  image.className = video.className;
+  image.style.cssText = video.style.cssText;
+  image.src = canvas.toDataURL("image/jpeg",.96);
+  video.replaceWith(image);
+  await image.decode();
+  if (movie && video.classList.contains("presenter-video")) {
+    if (/\.(mp4|m4v)(?:[?#]|$)/i.test(source) || source.startsWith("blob:")) {
+      movie.media = await presenterExportMovie(source,canvas);
+    } else movie.stillOnly = true;
+  }
+}
+
+async function presenterExportFrame(stage, payload, slide, capture, movie) {
+  const frame = presenterOutputFrameStateForSlide(slide,payload);
+  const root = document.createElement("main");
+  root.className = "presenter-output-root";
+  root.style.cssText = "position:relative;top:0;left:0;transform:none;--presenter-stage-width:1920px;--presenter-stage-height:1080px;--presenter-stage-unit:1px";
+  for (const [name,active] of Object.entries({
+    "no-chromakey":frame.noChromakey, "is-media-output":frame.mediaOutput,
+    "has-background":frame.showBackground, "has-form-background":frame.formBackground,
+    "is-blank":frame.blankOutput, "is-blackout":frame.blackoutOutput
+  })) root.classList.toggle(name,Boolean(active));
+  root.dataset.serviceType = frame.serviceType;
+  root.dataset.outputTheme = frame.outputTheme;
+  if (frame.showBackground) {
+    await Promise.all(frame.backgroundImages.map(async src => {
+      const image = new Image();
+      image.src = src;
+      await image.decode();
+    }));
+    root.style.setProperty("--presenter-bg-image",presenterBackgroundCssValue(frame.backgroundImages));
+  }
+  const ink = presenterBackgroundInkSource(frame);
+  if (ink) await preloadPresenterOutputImage(ink);
+  root.dataset.outputInk = presenterBackgroundInk(ink);
+  const layer = document.createElement("div");
+  layer.className = "presenter-output-layer is-active";
+  if (frame.backgroundVideo) {
+    const video = document.createElement("video");
+    video.className = "presenter-output-background-video";
+    video.crossOrigin = "anonymous";
+    video.src = frame.backgroundVideo;
+    root.append(video);
+  }
+  root.append(layer);
+  stage.replaceChildren(root);
+  let session;
+  try {
+    if (slide.pptx?.url) {
+      const host = document.createElement("div");
+      host.className = "presenter-pptx-stage";
+      host.dataset.slideLayout = "media";
+      host.style.cssText = "position:absolute;inset:0;background:#000;pointer-events:none";
+      layer.append(host);
+      session = await createPresenterPptxSession(host,await loadPresenterPptx(slide.pptx.url),slide.pptx.page);
+    } else {
+      const template = document.createElement("template");
+      template.innerHTML = renderPresenterSlideFrame(slide,{...payload,noChromakey:frame.noChromakey,emergencyMode:false});
+      for (const media of template.content.querySelectorAll("video,audio")) {
+        media.removeAttribute("autoplay");
+        media.muted = true;
+        media.crossOrigin = "anonymous";
+      }
+      layer.append(template.content);
+    }
+    await Promise.all([...root.querySelectorAll("video")].map(video=>presenterExportStill(video,movie)));
+    await Promise.all([...root.querySelectorAll("img")].map(image=>image.decode()));
+    root.getBoundingClientRect();
+    await document.fonts.ready;
+    fitPresenterChromakeyScriptureText(layer,frame);
+    fitPresenterSongTitleText(layer);
+    fitPresenterSermonTitleText(layer);
+    return await capture(root,{width:1920,height:1080,scale:1,quality:.96,timeout:30000});
+  } finally {
+    session?.destroy();
+    stage.replaceChildren();
+  }
+}
+
+async function exportPresenterScreens(serviceId,format) {
+  if (presenterExportBusy) return showToast("이미 송출 화면을 내보내고 있습니다.");
+  presenterExportBusy = true;
+  const stage = document.createElement("div");
+  stage.inert = true;
+  stage.style.cssText = "position:fixed;top:0;left:-4000px;width:1920px;height:1080px;pointer-events:none;overflow:hidden";
+  const progress = document.createElement("div");
+  progress.className = "svc-export-progress";
+  progress.innerHTML = '<span role="status"></span><button type="button" class="icon-btn">취소</button>';
+  const status = progress.firstElementChild;
+  let cancelled = false, page = 0;
+  progress.lastElementChild.onclick = () => { cancelled = true; status.textContent = "취소 중…"; };
+  try {
+    const payload = presenterStatePayload(serviceId);
+    const slides = structuredClone(payload.slides.filter(presenterSlideIsNavigable));
+    if (!slides.length) throw new Error("내보낼 송출 화면이 없습니다.");
+    document.body.append(stage,progress);
+    status.textContent = "송출 화면 준비 중…";
+    const [{domToJpeg},writer] = await Promise.all([
+      import("./vendor/presenter-export/modern-screenshot.mjs"),presenterExportWriter(format)
+    ]);
+    let stillOnly = false;
+    for (const slide of slides) {
+      if (cancelled) return;
+      status.textContent = format.toUpperCase()+" 내보내는 중 · "+(++page)+" / "+slides.length;
+      const movie = format === "pptx" ? {} : null;
+      const image = await presenterExportFrame(stage,payload,slide,domToJpeg,movie);
+      if (movie?.stillOnly) stillOnly = true;
+      if (cancelled) return;
+      await writer.add(image,movie?.media);
+      await new Promise(resolve=>setTimeout(resolve,0));
+    }
+    status.textContent = "파일 만드는 중…";
+    const blob = await writer.finish();
+    if (cancelled) return;
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = (payload.serviceTitle||"예배").replace(/[\\/:*?"<>|]/g,"-")+"."+format;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(()=>URL.revokeObjectURL(link.href),60000);
+    if (stillOnly) showToast("MP4·M4V 외의 영상은 첫 화면으로 담았습니다.");
+  } catch (error) {
+    if (!cancelled) showToast((page ? page+"번째 화면 · " : "")+(error.message||"내보내기에 실패했습니다."),"error");
+  } finally {
+    progress.remove();
+    stage.remove();
+    presenterExportBusy = false;
+  }
 }

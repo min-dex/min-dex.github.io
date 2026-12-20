@@ -169,6 +169,23 @@ offeringItem.raw_title='직접 입력한 봉헌곡';
 offeringItem.memo=serializeServiceItemMemo({...parseServiceItemMemo(offeringItem.memo),formPreset:{forms:['V1','C','C'],strength:'manual'}});
 const before=JSON.stringify(items);
 const projected=projectWorshipServiceItemsFromTemplate(service,items);
+assert.ok(!rows.elements.some(row=>row.source_ref.label==='인용 구절'));
+assert.ok(!projected.some(isPresenterPreparationCitationItem));
+assert.ok(youthWorshipTemplate().find(step=>step.sectionKey==='sermon').elements.some(el=>el.label==='인용 구절'));
+const manualCitation=presenterPreparationCitationItems(service,projected,['요 3:16']).items;
+const reopenedCitations=projectWorshipServiceItemsFromTemplate(service,manualCitation).filter(isPresenterPreparationCitationItem);
+assert.equal(reopenedCitations.length,1);
+assert.equal(reopenedCitations[0].raw_title,'요한복음 3:16');
+const priorCitation=reopenedCitations[0];
+const emptyDeleted={...priorCitation,id:'old-empty',raw_title:'',memo:serializeServiceItemMemo({
+  elementType:'scripture_body',inputMode:'scripture',templateSuppressed:true
+})};
+assert.ok(!projectWorshipServiceItemsFromTemplate(service,[...items,emptyDeleted]).some(isPresenterPreparationCitationItem));
+const withReplacement=projectWorshipServiceItemsFromTemplate(service,[...items,emptyDeleted,priorCitation]);
+assert.deepEqual(withReplacement.filter(isPresenterPreparationCitationItem).map(item=>item.id),[priorCitation.id]);
+const storedCitation={...priorCitation,raw_title:'',_worshipElementTemplateModified:false};
+const reopenedStored=projectWorshipServiceItemsFromTemplate(service,[...items,storedCitation]);
+assert.equal(reopenedStored.find(isPresenterPreparationCitationItem).id,priorCitation.id);
 assert.equal(JSON.stringify(items),before,'Projection must not mutate source');
 assert.equal(projected.filter(i=>i.id===offeringItem.id).length,1);
 assert.equal(projected.find(i=>i.id===offeringItem.id).raw_title,offeringItem.raw_title);

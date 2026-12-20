@@ -27,13 +27,22 @@ assert.ok(c.DB_ELEMENT_TYPES.has('plain_text')&&!c.DB_ELEMENT_TYPES.has('title')
    }
  });
  const childRows=await calendarAssigneeRowsForNewService({id:'child-original',type_id:'children',date:'2026-09-13'});
- assert.equal(childRows.elements.length,17,'Independent children services persist the full default order, including sermon Scripture');
+ function checkChildOrder(rows) {
+   assert.equal(rows.elements.length,16,'The default children order includes Scripture reading but no optional sermon citation');
+   assert.ok(!rows.elements.some(e=>e.source_ref.label==='인용 구절'));
+   const sermon=rows.sections.find(s=>s.title==='설교');
+   assert.deepEqual(Array.from(rows.elements.filter(e=>e.section_id===sermon.id),e=>e.source_ref.slotKey),['sermon.title']);
+   const reading=rows.sections.find(s=>s.title==='성경봉독');
+   assert.ok(rows.elements.some(e=>e.section_id===reading.id),'Keep the separate Scripture reading');
+ }
+ checkChildOrder(childRows);
  assert.deepEqual(Array.from(childRows.sections,s=>s.title),['준비','사도신경','찬양','예배의 부름','성경봉독','설교','결단','봉헌','나래파송','주기도문','광고','교제']);
  assert.equal(childRows.elements.find(e=>e.source_ref.label==='봉헌기도').person,'어린이 담당');
  assert.equal(childRows.elements.filter(e=>e.element_type==='praise'&&/^찬양/.test(e.source_ref.label)).length,4);
  assert.match(childRows.elements.find(e=>e.source_ref.label==='예배의 부름').config.slides.join(' '),/꿈꾸는 어린이부 여러분/);
  const decemberChild={id:'child-december',type_id:'children',date:'2026-12-06'};
  const decemberRows=await calendarAssigneeRowsForNewService(decemberChild);
+ checkChildOrder(decemberRows);
  const decemberSermon=decemberRows.elements.find(e=>e.source_ref.slotKey==='sermon.title');
  assert.equal(decemberSermon.person,'박소영 전도사님','New children service uses the sermon default');
  assert.equal(childRows.elements.find(e=>e.source_ref.slotKey==='sermon.title').person,decemberSermon.person,'Creation does not depend on the date');
@@ -48,12 +57,12 @@ assert.ok(c.DB_ELEMENT_TYPES.has('plain_text')&&!c.DB_ELEMENT_TYPES.has('title')
  assert.equal(defaultServiceSermonLeader('youth','2026-12-06'),'','Youth defaults stay independent');
  const originalChildPrayer=state.calendarData[0].children_prayer;state.calendarData[0].children_prayer='';
  const childBlank=await calendarAssigneeRowsForNewService({id:'child-blank',type_id:'children',date:'2026-09-13'});
- assert.equal(childBlank.elements.length,17);assert.ok(childBlank.elements.filter(e=>e.source_ref.slotKey!=='sermon.title').every(e=>!e.person),'Blank child roster must not borrow nursery names');
+ checkChildOrder(childBlank);assert.ok(childBlank.elements.filter(e=>e.source_ref.slotKey!=='sermon.title').every(e=>!e.person),'Blank child roster must not borrow nursery names');
  state.calendarData[0].children_prayer=originalChildPrayer;
  SERVICE_ORDER_TEMPLATE_FALLBACKS.nursery=[...SERVICE_ORDER_TEMPLATE_FALLBACKS.nursery,publicWorshipPrayerStep()];
  SERVICE_ORDER_TEMPLATE_FALLBACKS.children=[...SERVICE_ORDER_TEMPLATE_FALLBACKS.children,publicWorshipPrayerStep()];
  const payloads=['nursery','children','youth','young-adult'].map(type=>autoWorshipServicePayload({typeId:type,date:'2026-09-13'}));
- const created=await insertWorshipServicesWithCalendarAssignees(payloads);assert.equal(created.length,4);assert.equal(writes,4,'Each service must use one atomic aggregate creation');assert.equal(stored.mindex_worship_elements.length,22,'Full children order plus other departments’ assigned rows');
+ const created=await insertWorshipServicesWithCalendarAssignees(payloads);assert.equal(created.length,4);assert.equal(writes,4,'Each service must use one atomic aggregate creation');assert.equal(stored.mindex_worship_elements.length,21,'Children order without automatic sermon citation plus other departments’ assigned rows');
  state.services=created.map(normalizeWorshipService);
  state.calendarData[0].young_adult_prayer='바뀐 교회력';
  for(const service of state.services){const rows=groupWorshipElements(stored.mindex_worship_sections,stored.mindex_worship_elements)[service.id];const prayer=rows.find(x=>x.label==='대표기도');const expected=service.type_id==='nursery'?'유치부 담당':service.type_id==='children'?'어린이 담당':service.type_id==='youth'?'청소년 담당':'청년 담당';assert.equal(prayer.assignee,expected);assert.equal(serviceItemEditableAssigneeValue(prayer,service),expected);assert.equal(serviceItemEditableAssigneeValue({...prayer,assignee:''},service),'','Explicit clear must not refill');}

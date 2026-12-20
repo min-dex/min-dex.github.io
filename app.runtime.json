@@ -1,6 +1,6 @@
 {
   "generator": "terser@5.44.0",
-  "version": "20261220-bulletin-zoom",
+  "version": "20261220-presenter-140",
   "options": {
     "compress": false,
     "mangle": {
@@ -14,10 +14,10 @@
       "comments": "@license|@preserve|^!"
     }
   },
-  "source_sha256": "7240547bcad46773b26b1a9c81ffdf48f8233c0fa5d882fb5d4653051fb667eb",
-  "runtime_sha256": "ab16d36e29001d065303c4c9b374d85e64ab461918d64d361d550b324eb1464a",
-  "source_bytes": 1368037,
-  "runtime_bytes": 975678,
-  "source_gzip": 315783,
-  "runtime_gzip": 247408
+  "source_sha256": "ce21ee3cc44a92e5deb19bc6ac0e9364179abadd5069b558ca1acc0974914cc3",
+  "runtime_sha256": "48ae54c9cd8afd031eea1360dbd733c99d8c2952a3b3d95d05bf332a6718f911",
+  "source_bytes": 1368428,
+  "runtime_bytes": 976000,
+  "source_gzip": 315842,
+  "runtime_gzip": 247473
 }

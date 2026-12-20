@@ -21682,7 +21682,7 @@ function publicWorshipSermonStep(options = {}) {
     sectionKey: "sermon",
     elements: [
       { label: "설교", name: "설교", elementType: "title_person", person: defaultPerson },
-      { label: "인용 구절", name: "인용 구절", elementType: "scripture_body" },
+      ...(options.typeId === "children" ? [] : [{ label: "인용 구절", name: "인용 구절", elementType: "scripture_body" }]),
     ],
   };
 }
@@ -22718,7 +22718,7 @@ function collapseLegacyScriptureReadingItems(items = []) {
 function collapseLegacyPresenterCitationItems(items = []) {
   const groups = new Map();
   items.forEach((item, index) => {
-    if (!isOptionalCitationScriptureServiceItem(item)) return;
+    if (!isOptionalCitationScriptureServiceItem(item) || isTemplateSuppressedServiceItem(item)) return;
     const sectionKey = String(item._worshipSectionId || item._worshipSectionKey || "sermon").trim();
     const group = groups.get(sectionKey) || [];
     group.push({ item, index });
@@ -22783,6 +22783,7 @@ function findTemplateProjectionMatchIndex(templateItem = {}, existingItems = [],
   const sectionOnlyKey = serviceItemTemplateProjectionKey(templateItem, { sectionOnly: true });
   const templateSectionCount = templateSectionCounts.get(sectionOnlyKey) || 0;
   const candidates = [...unmatched].map((index) => ({ index, item: existingItems[index] }))
+    .filter(({ item }) => !isOptionalCitationScriptureServiceItem(item) || isOptionalCitationScriptureServiceItem(templateItem))
     // A populated closing hymn is not the closing image, even in a one-slot section.
     .filter(({ item }) => !serviceClosingHymnHasContent(item)
       || serviceItemTemplateProjectionKey(item, { includeLabel: true }) === exactKey)
@@ -22936,6 +22937,8 @@ function mergeTemplateProjectionMemo(templateMemo = "", existingMemo = "") {
 
 function shouldDropUnmodifiedTemplateProjectionExtra(service = null, item = {}) {
   if (shouldDropFriday3355ProjectionExtra(service, item)) return true;
+  if (worshipAppServiceTypeId(service?.type_id) === "children" && isOptionalCitationScriptureServiceItem(item)
+    && serviceItemScriptureReferences(item).length) return false;
   if (item._worshipSectionTemplateModified || item._worshipElementTemplateModified) return false;
   if (shouldDropAllGenerationsRegularThirdProjectionExtra(service, item)) return true;
   if (serviceClosingHymnHasContent(item)) return false;

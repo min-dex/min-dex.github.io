@@ -324,7 +324,7 @@ Only the four newest published versions persist in the runner cache. Older
 installers use per-version temporary storage with the same integrity checks.
 Keep the 26 GiB free-space guard and run every upgrade including on a cache hit.
 
-The retained published baselines are 1.2.10, 1.2.12, 1.2.16, 1.2.17, 1.2.18, 1.3.0, 1.3.1, 1.3.3, 1.3.4, 1.3.5 and 1.3.6. Update
+The retained published baselines are 1.2.10, 1.2.12, 1.2.16, 1.2.17, 1.2.18, 1.3.0, 1.3.1, 1.3.3, 1.3.4, 1.3.5, 1.3.6 and 1.3.7. Update
 `tests/fixtures/published-desktop-upgrades.json` and the required baseline in
 `tests/verify_published_upgrade.py` before retiring a baseline release. Wait
 for the full desktop gate on main and for earlier runs that use the old
