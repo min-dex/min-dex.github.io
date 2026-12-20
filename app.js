@@ -12835,8 +12835,8 @@ function selectServiceSongForItem(index, songId) {
   state.serviceItems[serviceId] = normalizeServiceItemsInCurrentOrder(items);
   state.dirty.service = true;
   markServiceElementDirty(serviceId, item);
-  refreshPresenterForService(serviceId);
-  renderCurrentServiceModuleDetail();
+  refreshPresenterForService(serviceId, { renderControls: false });
+  withOutlinePraiseLookup(renderCurrentServiceModuleDetail, servicePickerCache().pickerLookup ||= {});
   updateSaveState();
   if (serviceSongHasMultipleSelectableVersions(song, item, service)) {
     showServiceSongVersionChoiceNotice([songServiceOptionLabel(song) || song.title || item.label || "찬양"]);
@@ -27263,13 +27263,7 @@ function serviceSongPickerResults(query, item = {}, service = selectedServiceFor
   const includeLyrics = getSearchPhrase(tokens).compact.length >= 4;
   const cacheKey = JSON.stringify([normalizedQuery, mode, score, unrestricted, includeLyrics,
     service?.id, item.song_id, item.version_id || item.song_version_id, state.hymnScoreManifestLoaded, limit]);
-  const cache = state.searchCache;
-  if (cache.pickerSource !== state.songs || cache.pickerCount !== state.songs.length) {
-    cache.songPicker.clear();
-    cache.pickerSource = state.songs;
-    cache.pickerCount = state.songs.length;
-    cache.pickerLookup = null;
-  }
+  const cache = servicePickerCache();
   if (cache.songPicker.has(cacheKey)) return cache.songPicker.get(cacheKey);
   const rank = unrestricted ? () => 0 : serviceSongMediaRank(item, service);
   const directMatch = withOutlinePraiseLookup(
@@ -27280,7 +27274,8 @@ function serviceSongPickerResults(query, item = {}, service = selectedServiceFor
     return directMatch && isSelectablePraiseSong(directMatch)
       && Number.isFinite(rank(directMatch)) ? [songForHymnNumberResult(directMatch)] : [];
   }
-  const groupMatches = praiseGroupSearchMatches(tokens, {includeLyrics});
+  const index = praiseDisplayIndex();
+  const groupMatches = praiseGroupSearchMatches(tokens, {includeLyrics}, index);
   const candidates = state.songs
     .filter(isSelectablePraiseSong)
     .map((song) => ({ song, match: groupMatches.get(song.id) }))
@@ -27292,7 +27287,7 @@ function serviceSongPickerResults(query, item = {}, service = selectedServiceFor
     ...results
     .sort((a, b) => b.match.score - a.match.score || rank(a.song) - rank(b.song) || sortSongsForCurrentList(a.song, b.song))
     .map((entry) => entry.song),
-  ])).slice(0, limit);
+  ]), false, index).slice(0, limit);
   if (state.searchCache.songPicker.size > 80) state.searchCache.songPicker.clear();
   state.searchCache.songPicker.set(cacheKey, songs);
   return songs;
@@ -27313,7 +27308,7 @@ function renderServiceSongPickerResult(song, index) {
   const meta = joinMetaItems([
     song.subtitle,
     song.original_title,
-    window.MindexSetlistLinks?.artistHint(song, state.songs.filter(peer => window.MindexSetlistLinks.titleKey(peer.title) === window.MindexSetlistLinks.titleKey(song.title))),
+    servicePickerArtistHint(song),
     songPraiseTypes(song).join(" · "),
   ]);
   return `

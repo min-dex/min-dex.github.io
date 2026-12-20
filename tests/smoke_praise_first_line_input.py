@@ -117,6 +117,12 @@ try:
                         {part_type:'Coda',lyrics:'제외할 코다'},
                         {part_type:'Chorus',lyrics:''}]}]};
                       check(JSON.stringify(praiseFirstLineAliases(marked))===JSON.stringify(['첫 소절!','Sing to the Lord','가사형식 첫 줄']),'marker/multilingual/empty handling');
+                      const form=marked.versions[0].forms[0], lineField=praiseFirstLineField(form);
+                      check(praiseFirstLineField(form)===lineField,'reuse unchanged line');
+                      form.lyrics='다른 첫 소절';
+                      check(praiseFirstLineAliases(marked)[0]==='다른 첫 소절','changed lyrics in place');
+                      form.part_type='Bridge';
+                      check(!praiseFirstLineAliases(marked).includes('다른 첫 소절'),'changed part type in place');
                       state.module='presenter';state.serviceTypes=[{id:'fixture',name:'검증 예배'}];state.serviceError='';state.connectionError='';state.search='';
                       document.body.dataset.module='presenter';document.body.classList.remove('ui-booting');
                       renderServiceList();renderPresenterDetail();

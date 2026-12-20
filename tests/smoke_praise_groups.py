@@ -36,6 +36,15 @@ try:
         const tokens=getSearchTokens(text);
         check(JSON.stringify(getGlobalPraiseResults(tokens).map(x=>x.song.id))===JSON.stringify(expected(tokens)),'stable top groups '+text);
       }
+      songs[12].metadata.artist='다른 팀';
+      check(servicePickerArtistHint(songs[1])==='테스트','picker homonym artist');
+      const lookup=servicePickerCache().pickerLookup;
+      check(servicePickerArtistHint(songs[12])==='다른 팀' && servicePickerCache().pickerLookup===lookup,'reuse title peers');
+      state.songs=songs.map((s,i)=>i===12?{...s,title:'다른 곡'}:s);
+      check(!servicePickerArtistHint(songs[1]),'same length replacement evicts title peers');
+      state.songs=songs;clearSearchCaches();
+      check(servicePickerArtistHint(songs[1])==='테스트','rebuild picker peers');
+      songs[12].metadata.artist='테스트';clearSearchCaches();
       const first=getFilteredSongs(), index=praiseDisplayIndex(), plan=index.plan;
       check(first.length===31 && getFilteredSongs().length===31 && praiseDisplayIndex().plan===plan,'reuse list order');
       songs[0].subtitle='바뀐 부제';

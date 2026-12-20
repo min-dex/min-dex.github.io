@@ -635,11 +635,14 @@ function getGlobalPraiseResults(tokens) {
   }));
 }
 
-function praiseGroupSearchMatches(tokens, options) {
+function praiseGroupSearchMatches(tokens, options, index = praiseDisplayIndex()) {
   const matches = new Map();
-  for (const group of praiseDisplayGroups()) {
-    const best = group.members.map(song=>getSongSearchMatch(song,tokens,options)).filter(Boolean)
-      .sort((a,b)=>b.score-a.score)[0];
+  for (const group of index.groups) {
+    let best;
+    for (const song of group.members) {
+      const match = getSongSearchMatch(song, tokens, options);
+      if (match && (!best || match.score > best.score)) best = match;
+    }
     if (best) for (const song of group.members) matches.set(song.id,best);
   }
   return matches;

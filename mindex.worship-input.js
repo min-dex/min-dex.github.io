@@ -2219,20 +2219,35 @@ function applyChildrenOfferingCreationDefault(service, scaffold) {
 
 // Derived search aliases only. Never persist these as titles or subtitles.
 function praiseFirstLineAliases(song, versions = song?.versions || []) {
-  const aliases = [];
+  return [...new Set(praiseFirstLineFields(versions).map(field => field.text))];
+}
+
+// Forms can change in place. Cache only the parsed line, never media eligibility.
+const praiseLineFields = new WeakMap();
+function praiseFirstLineField(form) {
+  const cached = praiseLineFields.get(form);
+  if (cached && cached.type === form.part_type && cached.lyrics === form.lyrics) return cached.field;
+  const type = normalizeFormPartType(form.part_type);
+  if (!["Verse", "Chorus", "Lyrics"].includes(type)) return null;
+  const line = splitFreeShowLines(normalizeLyricsForCopy(form.lyrics))
+    .map(text => text.replace(/<[^>]*>/g, "").trim())
+    .map(text => presenterLyricLineWithoutInlineVerseNumber(text,
+      String(Number((text.match(/^\s*(\d{1,2})(?:\s*[.)])?\s+(?=\S)/) || [])[1]) || "")))
+    .find(text => compactSearchValue(text) && !/^\[?(?:(?:verse|chorus|v|c)\s*\d*|\d{1,2}\s*절?|후렴)\]?[.)]?$/i.test(text));
+  const field = line && searchField("incipit", line, 95, "첫 소절");
+  praiseLineFields.set(form, {type:form.part_type, lyrics:form.lyrics, field});
+  return field;
+}
+
+function praiseFirstLineFields(versions) {
+  const fields = [];
   for (const version of versions) {
     for (const form of version.forms || []) {
-      const type = normalizeFormPartType(form.part_type);
-      if (!["Verse", "Chorus", "Lyrics"].includes(type)) continue;
-      const line = splitFreeShowLines(normalizeLyricsForCopy(form.lyrics))
-        .map(text => text.replace(/<[^>]*>/g, "").trim())
-        .map(text => presenterLyricLineWithoutInlineVerseNumber(text,
-          String(Number((text.match(/^\s*(\d{1,2})(?:\s*[.)])?\s+(?=\S)/) || [])[1]) || "")))
-        .find(text => compactSearchValue(text) && !/^\[?(?:(?:verse|chorus|v|c)\s*\d*|\d{1,2}\s*절?|후렴)\]?[.)]?$/i.test(text));
-      if (line) aliases.push(line);
+      const field = praiseFirstLineField(form);
+      if (field) fields.push(field);
     }
   }
-  return [...new Set(aliases)];
+  return fields;
 }
 
 function praiseFirstLineMatches(value, item = null, service = null) {
@@ -2242,7 +2257,7 @@ function praiseFirstLineMatches(value, item = null, service = null) {
   const rank = restricted ? serviceSongMediaRank(item, service) : () => 0;
   return (state.songs || []).filter(song => isSelectablePraiseSong(song) && Number.isFinite(rank(song))).flatMap(song => {
     const versions = restricted ? serviceSelectableSongVersions(song, item, service) : song.versions || [];
-    const fields = praiseFirstLineAliases(song, versions).map(text => searchField("incipit", text, 95, "첫 소절"));
+    const fields = praiseFirstLineFields(versions);
     const exact = fields.some(field => field.candidate.compact === key);
     return exact || fields.some(field => tokens.every(token => matchSearchField(field, token))) ? [{song, exact}] : [];
   });
@@ -2442,9 +2457,27 @@ function scheduleServiceSongPickerPreview(field, { composing = false } = {}) {
       }
     }
     renderPreview();
-  }, 150));
+  }, songCatalogLoaded ? 40 : 150));
 }
 
+function servicePickerCache() {
+  const cache = state.searchCache;
+  if (cache.pickerSource !== state.songs || cache.pickerCount !== state.songs.length) {
+    cache.songPicker.clear();
+    cache.pickerSource = state.songs;
+    cache.pickerCount = state.songs.length;
+    cache.pickerLookup = null;
+  }
+  return cache;
+}
+
+function servicePickerArtistHint(song) {
+  const links = window.MindexSetlistLinks;
+  if (!links) return "";
+  const lookup = servicePickerCache().pickerLookup ||= {};
+  const peers = lookup.titlePeers ||= links.buildTitlePeers(state.songs);
+  return links.artistHint(song, peers.get(links.titleKey(song.title)));
+}
 
 function serviceSongRegistrationState(query, item, service) {
   const text = String(query || "").trim();
