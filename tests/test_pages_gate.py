@@ -88,6 +88,19 @@ class DesktopGate(unittest.TestCase):
         self.artifacts.append({**asset, 'id': 99})
         self.assertEqual(self.find(), ('', ''))
 
+    def test_every_upgrade_job_and_step_is_required_for_reuse(self):
+        for job in self.jobs.copy():
+            with self.subTest(job=job['name']):
+                self.jobs.remove(job)
+                self.assertEqual(self.find(), ('', ''))
+                self.jobs.insert(list(native.REQUIRED_CHECKS).index(job['name']), job)
+                for row in [job, *job['steps']]:
+                    for result in ('failure', 'cancelled', 'skipped'):
+                        row['conclusion'] = result
+                        self.assertEqual(self.find(), ('', ''))
+                    row['conclusion'] = 'success'
+        self.assertEqual(self.find(), ('11', '20,21'))
+
     def test_workflow_preflight_preserves_checks_and_gates_both_publication_paths(self):
         jobs = yaml.safe_load((ROOT / '.github/workflows/desktop-release.yml').read_text())['jobs']
         plan, build, publish = (jobs[name] for name in ('native-plan', 'build', 'internal-release'))
@@ -102,7 +115,26 @@ class DesktopGate(unittest.TestCase):
         for platform in ('mac', 'win'):
             self.assertEqual(native.REQUIRED_CHECKS['Build ' + platform], native.BUILD_CHECKS)
         self.assertEqual(jobs['draft-release']['needs'], 'build')
-        self.assertEqual(publish['needs'], ['native-plan', 'build'])
+        self.assertEqual(publish['needs'], ['native-plan', 'build', 'upgrades', 'upgrade-coverage'])
+        shards = jobs['upgrades']
+        self.assertEqual(shards['needs'], ['native-plan', 'build'])
+        self.assertFalse(shards['strategy']['fail-fast'])
+        self.assertEqual(jobs['upgrade-coverage']['needs'], ['build', 'upgrades'])
+        self.assertEqual(jobs['upgrade-coverage']['name'], 'Verify complete upgrade matrix')
+        matrix = shards['strategy']['matrix']['include']
+        expected = [(target, i) for target, count in native.UPGRADE_SHARDS.items() for i in range(count)]
+        self.assertCountEqual([(row['target'], row['part']) for row in matrix], expected)
+        for row in matrix:
+            target = row['target']
+            self.assertEqual(row['platform'], target.split('-')[0])
+            self.assertEqual(row['os'], 'macos-15' if target == 'mac-arm64' else 'windows-latest')
+            self.assertEqual(native.REQUIRED_CHECKS[f"Upgrade {target} {row['part']}"], native.UPGRADE_CHECKS)
+        for name in native.UPGRADE_CHECKS:
+            step = next(step for step in shards['steps'] if step.get('name') == name)
+            self.assertNotIn('continue-on-error', step)
+        for result in ('success', 'skipped'):
+            for key in ('upgrades', 'upgrade-coverage'):
+                self.assertIn(f"needs.{key}.result == '{result}'", publish['if'])
         for part in ("github.ref == 'refs/heads/main'", "github.event_name == 'push'", "!cancelled()",
                      "needs.native-plan.result == 'success'", "needs.build.result == 'success'",
                      "needs.build.result == 'skipped'"):

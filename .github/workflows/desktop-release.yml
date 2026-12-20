@@ -23,6 +23,7 @@ on:
       - tests/verify_installer_delta.cjs
       - tests/test_internal_updater.cjs
       - tests/test_internal_publication.py
+      - tests/test_pages_gate.py
       - package.json
       - build/dawn.icns
       - build/dawn.ico
@@ -340,7 +341,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/published-installers
-          key: published-installers-last4-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tests/fixtures/published-desktop-upgrades.json') }}
+          key: published-installers-latest-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tests/fixtures/published-desktop-upgrades.json') }}
       - name: Verify preservation from published versions
         if: ${{ !inputs.publish_release }}
         shell: bash
@@ -357,14 +358,16 @@ jobs:
             target="mac-$(node -p process.arch)"
             installer="dist/internal/Mindex-${version}-${target}.dmg"
           fi
-          python tests/verify_published_upgrade.py "$installer" "$target" "$GITHUB_SHA" "$version"
+          python tests/verify_published_upgrade.py "$installer" "$target" "$GITHUB_SHA" "$version" latest
       - name: Retain published-version upgrade receipts
-        if: always()
+        if: ${{ always() && !inputs.publish_release }}
         uses: actions/upload-artifact@v4
         with:
-          name: published-upgrade-${{ matrix.platform }}
-          path: ${{ runner.temp }}/published-upgrade-*/*proof.json
-          if-no-files-found: warn
+          name: published-upgrade-${{ matrix.platform }}-latest
+          path: |
+            ${{ runner.temp }}/published-upgrade-${{ matrix.platform == 'win' && 'win-x64' || 'mac-arm64' }}/*-proof.json
+            ${{ runner.temp }}/published-upgrade-${{ matrix.platform == 'win' && 'win-x64' || 'mac-arm64' }}/coverage.json
+          if-no-files-found: error
           retention-days: 14
       - name: Record the tested church installer bytes
         if: ${{ !inputs.publish_release }}
@@ -429,6 +432,94 @@ jobs:
             dist/test/*.exe
 
 
+  upgrades:
+    name: Upgrade ${{ matrix.target }} ${{ matrix.part }}
+    needs: [native-plan, build]
+    if: ${{ !inputs.publish_release && needs.native-plan.outputs.verified_run == '' }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, target: win-x64, platform: win, part: 0 }
+          - { os: windows-latest, target: win-x64, platform: win, part: 1 }
+          - { os: windows-latest, target: win-x64, platform: win, part: 2 }
+          - { os: windows-latest, target: win-x64, platform: win, part: 3 }
+          - { os: macos-15, target: mac-arm64, platform: mac, part: 0 }
+          - { os: macos-15, target: mac-arm64, platform: mac, part: 1 }
+          - { os: macos-15, target: mac-arm64, platform: mac, part: 2 }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            scripts
+            tests
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Use the runner volume for disposable Windows test files
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          printf 'TEMP=%s\nTMP=%s\n' "$RUNNER_TEMP" "$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - name: Download this run’s candidate installer
+        uses: actions/download-artifact@v4
+        with:
+          name: mindex-${{ matrix.platform }}-internal
+          path: dist/internal
+      - name: Restore immutable published installers
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/published-installers
+          key: published-installers-part-${{ matrix.part }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tests/fixtures/published-desktop-upgrades.json') }}
+      - name: Install isolated test driver
+        shell: bash
+        run: npm install --prefix "$RUNNER_TEMP/mindex-qa" --ignore-scripts --no-audit --no-fund playwright@1.58.0
+      - name: Verify preservation from published versions
+        shell: bash
+        env:
+          MINDEX_QA_GITHUB_TOKEN: ${{ github.token }}
+          MINDEX_PUBLISHED_CACHE: ${{ runner.temp }}/published-installers
+        run: |
+          version="$(node -p 'require("./package.json").version')"
+          export NODE_PATH="$(node -p 'require("path").join(process.env.RUNNER_TEMP, "mindex-qa", "node_modules")')"
+          target="${{ matrix.target }}"
+          ext=dmg
+          if [[ "$RUNNER_OS" == Windows ]]; then ext=exe; fi
+          python tests/verify_published_upgrade.py "dist/internal/Mindex-${version}-${target}.${ext}" "$target" "$GITHUB_SHA" "$version" "${{ matrix.part }}"
+      - name: Retain published-version upgrade receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: published-upgrade-${{ matrix.platform }}-${{ matrix.part }}
+          path: |
+            ${{ runner.temp }}/published-upgrade-${{ matrix.target }}/*-proof.json
+            ${{ runner.temp }}/published-upgrade-${{ matrix.target }}/coverage.json
+          if-no-files-found: error
+          retention-days: 14
+
+  upgrade-coverage:
+    name: Verify complete upgrade matrix
+    needs: [build, upgrades]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            scripts
+            tests
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: published-upgrade-*
+          path: upgrade-receipts
+      - name: Check all upgrade receipts
+        run: python3 tests/verify_published_upgrade.py --coverage upgrade-receipts
+
   draft-release:
     if: ${{ inputs.publish_release }}
     needs: build
@@ -468,10 +559,12 @@ jobs:
       ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name == 'push'
           && !inputs.publish_release && needs.native-plan.result == 'success'
           && ((needs.native-plan.outputs.verified_run != '' && needs.native-plan.outputs.artifact_ids != ''
-               && needs.build.result == 'skipped')
+               && needs.build.result == 'skipped' && needs.upgrades.result == 'skipped'
+               && needs.upgrade-coverage.result == 'skipped')
               || (needs.native-plan.outputs.verified_run == ''
-                  && needs.build.result == 'success')) }}
-    needs: [native-plan, build]
+                  && needs.build.result == 'success' && needs.upgrades.result == 'success'
+                  && needs.upgrade-coverage.result == 'success')) }}
+    needs: [native-plan, build, upgrades, upgrade-coverage]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:

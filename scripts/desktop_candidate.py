@@ -18,9 +18,22 @@ BUILD_CHECKS = (
     'Install candidate over TEST fixture and verify preservation',
     'Build and verify church internal installers without publication',
     'Verify preservation from published versions',
+    'Retain published-version upgrade receipts',
+    'Record the tested church installer bytes',
     'Retain verified church installers',
 )
+# The build runners own the latest baseline (including the delta test).
+# Remaining versions run on independent machines, never concurrent NSIS installs.
+UPGRADE_SHARDS = {'mac-arm64': 3, 'win-x64': 4}
+UPGRADE_CHECKS = (
+    'Download this run’s candidate installer',
+    'Verify preservation from published versions',
+    'Retain published-version upgrade receipts',
+)
 REQUIRED_CHECKS = {
+    **{f'Upgrade {target} {i}': UPGRADE_CHECKS
+       for target, count in UPGRADE_SHARDS.items() for i in range(count)},
+    'Verify complete upgrade matrix': ('Check all upgrade receipts',),
     'Plan desktop verification': ('Check installer publication policy',),
     'Build win': BUILD_CHECKS,
     'Build mac': BUILD_CHECKS,

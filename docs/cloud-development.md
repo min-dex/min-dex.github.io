@@ -262,6 +262,24 @@ CI policy changes themselves select the full gate. Verify mapping/partitions,
 failure propagation and reuse locally, then every GitHub shard. A subsequent
 CSS-only source-comment change verifies the real scoped path without changing UI.
 
+## Published upgrade matrix
+
+The two build jobs verify the newest retained installer locally, including the
+real delta reconstruction check. After both builds, four Windows and three Mac
+runners each download that platform's candidate from the same run. Each checks
+its bytes against the build receipt before installing. Run older versions in
+numeric order, striding by the runner count. Do not run simultaneous NSIS
+installs in one user session. All versions keep seed, restart, upgrade,
+restart, marker checks and cleanup. A failed job does not cancel its siblings.
+
+The coverage job requires every per-version proof and the exact partition for
+both targets, with matching candidate SHA-256, source commit, version and run.
+Its success and all seven jobs are mandatory for same-commit reuse and direct
+publication. When changing the partition counts, update both UPGRADE_SHARDS
+and the desktop workflow matrix, then run tests/test_pages_gate.py and
+tests/test_internal_publication.py. The standalone verifier still checks all
+versions when called without a partition.
+
 ## Published installer retention
 
 Desktop CI checks that `package.json` and `internal-release.json` agree before
@@ -306,7 +324,7 @@ Only the four newest published versions persist in the runner cache. Older
 installers use per-version temporary storage with the same integrity checks.
 Keep the 26 GiB free-space guard and run every upgrade including on a cache hit.
 
-The retained published baselines are 1.2.10, 1.2.12, 1.2.16, 1.2.17, 1.2.18, 1.3.0, 1.3.1, 1.3.3, 1.3.4 and 1.3.5. Update
+The retained published baselines are 1.2.10, 1.2.12, 1.2.16, 1.2.17, 1.2.18, 1.3.0, 1.3.1, 1.3.3, 1.3.4, 1.3.5 and 1.3.6. Update
 `tests/fixtures/published-desktop-upgrades.json` and the required baseline in
 `tests/verify_published_upgrade.py` before retiring a baseline release. Wait
 for the full desktop gate on main and for earlier runs that use the old

@@ -214,6 +214,39 @@ class PublishedUpgradeIdentity(unittest.TestCase):
      with self.assertRaisesRegex(RuntimeError,'failed'):
       upgrade.obtain_published_installer(root/'failed',row,versions[0],'',cache=False)
 
+ def test_upgrade_matrix_exact_partition_and_proofs(self):
+  import verify_published_upgrade as upgrade
+  sha='a'*40
+  with tempfile.TemporaryDirectory() as folder:
+   root=pathlib.Path(folder)
+   for target,count in candidate.UPGRADE_SHARDS.items():
+    parts=upgrade.partition(target)
+    self.assertEqual(len(parts),count+1)
+    self.assertEqual(parts['latest'],[list(upgrade.PUBLISHED_SOURCES)[-1]])
+    self.assertCountEqual([v for values in parts.values() for v in values],upgrade.PUBLISHED_SOURCES.keys())
+    sizes=[len(v) for k,v in parts.items() if k!='latest']
+    self.assertLessEqual(max(sizes)-min(sizes),1)
+    for part,versions in parts.items():
+     directory=root/f"published-upgrade-{target.split('-')[0]}-{part}"
+     directory.mkdir()
+     receipt=dict(target=target,part=part,sha=sha,version='2.0.0',run='7',sha256='b'*64,completed=versions)
+     path=directory/'coverage.json'
+     path.write_text(json.dumps(receipt))
+     for v in versions:
+      proof=directory/(v+'-proof.json')
+      proof.write_text('{"fixture":true}')
+   check=lambda:upgrade.validate_receipts(root,sha,'7','2.0.0')
+   check()
+   for change in [{'completed':[]},{'completed':versions+versions},{'sha256':'c'*64},
+                  {'sha':'d'*40},{'target':'other'},{'run':'8'},{'version':'1.0.0'}]:
+    path.write_text(json.dumps({**receipt,**change}))
+    with self.assertRaises(ValueError):check()
+   path.write_text(json.dumps(receipt))
+   proof.unlink()
+   with self.assertRaises(ValueError):check()
+   path.unlink()
+   with self.assertRaises(FileNotFoundError):check()
+
  def test_published_installer_cache_is_reused_only_after_integrity_checks(self):
   import verify_published_upgrade as upgrade
   payload=b'published fixture';row={'file':'Mindex-1.0.0-win-x64.exe','id':1,'bytes':len(payload),'sha256':hashlib.sha256(payload).hexdigest()}

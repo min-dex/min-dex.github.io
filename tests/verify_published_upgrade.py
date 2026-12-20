@@ -13,6 +13,12 @@ import urllib.request
 import uuid
 from cleanup_desktop_ci import remove_completed_tree
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+try:
+    from desktop_candidate import UPGRADE_SHARDS, installer_receipt, receipt_path, internal_version
+finally:
+    sys.path.pop(0)
+
 API = 'https://api.github.com/repos/min-dex/min-dex.github.io/releases'
 PUBLIC = 'https://github.com/min-dex/min-dex.github.io/releases/download/'
 PUBLISHED_FIXTURES = Path(__file__).resolve().parent / 'fixtures' / 'published-desktop-upgrades.json'
@@ -40,9 +46,10 @@ SOURCES = {'1.0.0': 'c61f6a84e82d0ec81d102ca4e4947536eae853aa',
            '1.3.1': 'a0da43e786a0726cf6eef851aa329755aa680459',
            '1.3.3': '6d0a33be50c0e6ef2a4c686cb827526d71678205',
            '1.3.4': 'a3d9377f962c558a2f97ab5ea89413c330a17d04',
-           '1.3.5': 'aaa8fe9297025878a0e70d3efe4c9aebc26449a7'}
+           '1.3.5': 'aaa8fe9297025878a0e70d3efe4c9aebc26449a7',
+           '1.3.6': 'e16ac6c4741fe9e137874b080da6004032645e0f'}
 # Retired release identities stay in SOURCES for historical receipts.
-PUBLISHED_SOURCES = {version: SOURCES[version] for version in ('1.2.10', '1.2.12', '1.2.16', '1.2.17', '1.2.18', '1.3.0', '1.3.1', '1.3.3', '1.3.4', '1.3.5')}
+PUBLISHED_SOURCES = {version: SOURCES[version] for version in ('1.2.10', '1.2.12', '1.2.16', '1.2.17', '1.2.18', '1.3.0', '1.3.1', '1.3.3', '1.3.4', '1.3.5', '1.3.6')}
 
 
 def asset_record(receipt, version, target):
@@ -188,11 +195,50 @@ def obtain_published_installer(installer, record, version, token, *, cache=True)
             partial.unlink(missing_ok=True)
 
 
+def partition(target):
+    versions = sorted(PUBLISHED_SOURCES, key=lambda v: tuple(map(int, v.split('.'))))
+    count = UPGRADE_SHARDS[target]
+    if len(versions) <= count:
+        raise ValueError('Not enough baselines for configured upgrade shards')
+    return {'latest': versions[-1:], **{str(i): versions[i:-1:count] for i in range(count)}}
+
+
+def validate_receipts(root, sha, run, version):
+    expected = set()
+    for target in UPGRADE_SHARDS:
+        platform = target.split('-')[0]
+        digest = None
+        for part, versions in partition(target).items():
+            folder = root / f'published-upgrade-{platform}-{part}'
+            expected.add(folder.name)
+            receipt = json.loads((folder / 'coverage.json').read_text(encoding='utf-8'))
+            if part == 'latest':
+                digest = receipt['sha256']
+                if not isinstance(digest, str) or len(digest) != 64 or any(c not in '0123456789abcdef' for c in digest):
+                    raise ValueError('Invalid candidate digest')
+            if receipt != dict(sha=sha, run=run, version=version, target=target, part=part,
+                               sha256=digest, completed=versions):
+                raise ValueError(f'Upgrade coverage or candidate mismatch: {folder.name}')
+            proofs = {p.name for p in folder.glob('*-proof.json') if p.stat().st_size}
+            if proofs != {v + '-proof.json' for v in versions}:
+                raise ValueError(f'Missing or unexpected upgrade proofs: {folder.name}')
+        print(f'Checked {target}: {len(PUBLISHED_SOURCES)} upgrades, candidate {digest}')
+    if {p.name for p in root.iterdir()} != expected:
+        raise ValueError('Unexpected upgrade artifact set')
+
+
 def main():
     if os.environ.get('GITHUB_ACTIONS') != 'true':
         raise RuntimeError('Disposable CI runner required; never install over a real profile')
     token = os.environ.pop('MINDEX_QA_GITHUB_TOKEN', '')
-    candidate, target, sha, version = sys.argv[1:]
+    if sys.argv[1:2] == ['--coverage']:
+        validate_receipts(Path(sys.argv[2]), os.environ['GITHUB_SHA'], os.environ['GITHUB_RUN_ID'],
+                          internal_version(Path('.')))
+        return
+    candidate, target, sha, version, *parts = sys.argv[1:]
+    part = parts[0] if parts else None
+    if len(parts) > 1:
+        raise ValueError('Only one upgrade partition per runner')
     candidate = Path(candidate).resolve()
     if not candidate.is_file():
         raise ValueError('Candidate installer missing')
@@ -203,7 +249,20 @@ def main():
     published = json.loads(PUBLISHED_FIXTURES.read_text(encoding='utf-8'))
     if published.keys() != PUBLISHED_SOURCES.keys():
         raise ValueError('Published upgrade fixture versions differ from the required matrix')
-    for previous in PUBLISHED_SOURCES:
+    versions = partition(target)[part] if part is not None else list(PUBLISHED_SOURCES)
+    if part is not None:
+        run = os.environ['GITHUB_RUN_ID']
+        if sha != os.environ['GITHUB_SHA'] or version != internal_version(Path('.')):
+            raise ValueError('Unexpected workflow identity')
+        identity = installer_receipt(candidate.parent, version, target, sha, run)
+        if candidate.name != identity['asset']['file']:
+            raise ValueError('Wrong installer path')
+        if part != 'latest':
+            saved = json.loads(receipt_path(candidate.parent, target).read_text(encoding='utf-8'))
+            if saved != identity:
+                raise ValueError('Candidate does not match the build receipt')
+    completed = []
+    for previous in versions:
         # CI-only maintenance can reinstall a different build of the same version.
         if tuple(map(int, version.split('.'))) < tuple(map(int, previous.split('.'))):
             raise ValueError('Candidate is older than the published upgrade fixture')
@@ -256,7 +315,13 @@ def main():
             assert not marker.is_symlink()
             assert json.loads(marker.read_text(encoding='utf-8')) == {'token': profile_id, 'appId': 'kr.mindex.app.test'}
             remove_completed_tree(profile)
+            completed.append(previous)
             print(f'PASS published {previous} -> {version} {target}; synthetic data preserved', flush=True)
+
+    if part is not None:
+        coverage = dict(sha=sha, run=run, version=version, target=target, part=part,
+                        sha256=identity['asset']['sha256'], completed=completed)
+        (receipt_dir / 'coverage.json').write_text(json.dumps(coverage), encoding='utf-8')
 
 
 if __name__ == '__main__':
