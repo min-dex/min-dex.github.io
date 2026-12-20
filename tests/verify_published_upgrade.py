@@ -47,9 +47,10 @@ SOURCES = {'1.0.0': 'c61f6a84e82d0ec81d102ca4e4947536eae853aa',
            '1.3.3': '6d0a33be50c0e6ef2a4c686cb827526d71678205',
            '1.3.4': 'a3d9377f962c558a2f97ab5ea89413c330a17d04',
            '1.3.5': 'aaa8fe9297025878a0e70d3efe4c9aebc26449a7',
-           '1.3.6': 'e16ac6c4741fe9e137874b080da6004032645e0f'}
+           '1.3.6': 'e16ac6c4741fe9e137874b080da6004032645e0f',
+           '1.3.7': '1285268e5abc3e7b0b6762faf8a9cc5d021a831e'}
 # Retired release identities stay in SOURCES for historical receipts.
-PUBLISHED_SOURCES = {version: SOURCES[version] for version in ('1.2.10', '1.2.12', '1.2.16', '1.2.17', '1.2.18', '1.3.0', '1.3.1', '1.3.3', '1.3.4', '1.3.5', '1.3.6')}
+PUBLISHED_SOURCES = {version: SOURCES[version] for version in ('1.2.10', '1.2.12', '1.2.16', '1.2.17', '1.2.18', '1.3.0', '1.3.1', '1.3.3', '1.3.4', '1.3.5', '1.3.6', '1.3.7')}
 
 
 def asset_record(receipt, version, target):
