@@ -26,6 +26,11 @@ try:
     const full=normalizeWorshipService({...raw,source_ref:{...raw.source_ref,mindexServiceDocument:{serviceAlias:'오래된 문서 별명'}}});
     const readLabel=service=>{const host=document.createElement('div');host.innerHTML=renderServiceSidebarCard(service,{showDate:false,upcoming:true});return [host.querySelector('.service-sidebar-title').textContent,host.querySelector('button').getAttribute('aria-label')];};
     if(JSON.stringify(readLabel(light))!==JSON.stringify(readLabel(full))||readLabel(full)[0]!=='수요예배 (다니엘기도회)')throw Error('label changed after hydration');
+    const christmas={id:'a9208dff-ed16-408d-836f-c43160fa3cbc',date:'2026-12-25',type_id:'special',alias:'성탄예배'};
+    const marker={id:'friday',date:christmas.date,type_id:'friday',alias:'성탄예배 대체 · 정규 집회 없음',_worshipSourceRef:{no_gathering:true,replacement_service_id:christmas.id}};
+    state.services=[marker,christmas];
+    const cards=getHomeSidebarRecentServiceShortcuts(new Date(2026,11,20)).map(readLabel);
+    if(cards.length!==1||cards[0][0]!=='성탄예배'||state.services.length!==2)throw Error(JSON.stringify(cards));
     const external={id:'school',date:'2026-11-01',type_id:'external',alias:'학교 채플'};
     const ninth={id:'ninth',date:'2026-11-06',type_id:'friday',title:'금요기도회'};
     const later={id:'later',date:'2026-11-08',type_id:'wednesday'};

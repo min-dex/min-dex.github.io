@@ -7613,7 +7613,7 @@ def main() -> int:
                     )
                     if worship_announcement_media_video_guard == {
                         "itemCount": 1,
-                        "label": "참고화면",
+                        "label": "자료 화면",
                         "slotKey": "announcements.media",
                         "memoElementType": "video",
                         "memoInputMode": "asset",

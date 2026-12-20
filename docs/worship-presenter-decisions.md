@@ -1015,8 +1015,8 @@ Small visual polish that does not alter behavior does not need an entry.
   Output launch never awaits detection; saved available targets retain priority.
   Display-change events update future launch targets, never move or reopen live
   output windows, and never request fullscreen.
-- `참고 화면`은 전역 presenter toolbar가 아니라 `설교` 또는 `광고` 섹션에 추가한다.
-  `참고 화면 추가`는 해당 섹션의 마지막에 image element를 만들며, 이름과
+- `자료 화면`(이전 이름 `참고 화면`)은 전역 presenter toolbar가 아니라 `설교` 또는 `광고` 섹션에 추가한다.
+  설교에서는 자료 화면을 인용 구절보다 먼저 배치하고 광고에서는 끝에 추가한다. 이름과
   파일/링크를 채우면 기존 media contract로 clean fullscreen output에 송출한다.
   따라서 크로마키 예배에서도 참고 이미지는 green background나 lower bar를
   물려받지 않는다. 영상은 동일한 asset element contract를 확장해 추가한다.
@@ -1055,7 +1055,7 @@ Small visual polish that does not alter behavior does not need an entry.
 - 구역연합예배 자동 지정은 2026-08-28, 09-25, 10-23에만 적용한다.
   11-27부터 넷째 금요일도 일반 금요기도회이며 별도 지정한 예배는 보존한다.
 - 2026-12-25에는 금요기도회 대신 특별예배 성탄예배(오전 10:30)를 생성한다.
-  기존 금요 초안은 집회 없음으로 표시하고 성탄예배로 연결한다.
+  기존 금요 초안은 집회 없음으로 보존하고 성탄예배로 연결한다. 연결된 특별예배가 있으면 금요 대체 카드는 목록과 콘티에서 숨긴다.
 - 어린이부 예배, 청소년부 예배, 청년부 예배는 주일 자동 생성 대상이다.
 - 단, 해당 주일의 교회력 `church_schedule`에 `온세대 찬양예배`가
   명시된 경우에만 어린이부, 청소년부, 청년부 예배를 별도로 생성하지

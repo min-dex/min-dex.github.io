@@ -1,5 +1,5 @@
 """Instance media insertion: repeated forms, row roundtrip and safe invalidation, offline."""
-import os
+import os, tempfile
 os.environ['MINDEX_SMOKE_OFFLINE']='1'
 from urllib.parse import urlsplit
 from smoke_app import launch_chromium, start_local_app_server, sync_playwright
@@ -73,7 +73,7 @@ SCRIPT=r'''async()=>{
  const subgroups=groupPresenterSlidesBySection(slides,service.id).flatMap(g=>g.subgroups);
  const segments=subgroups.filter(g=>g.id===parent.id);
  check(segments.length===2&&segments[0].label===segments[1].label,'resumed song was renumbered');
- check(subgroups.find(g=>g.id===media.id).label==='참고 화면','media was numbered as a song');
+ check(subgroups.find(g=>g.id===media.id).label==='자료 화면','media was numbered as a song');
  const rows=buildWorshipPersistenceRows(service,items,{}, {},{elementTypedStateColumns:{inputMode:true,contentState:true}});
  sanitizeWorshipPersistenceRows(rows,{elementTypedStateColumns:{inputMode:true,contentState:true}});compactWorshipPersistenceRows(rows);
  const saved=rows.elements.find(e=>e.config.mediaPlacement);
@@ -101,7 +101,7 @@ SCRIPT=r'''async()=>{
 def main():
  server,url=start_local_app_server()
  try:
-  with sync_playwright() as p:
+  with tempfile.TemporaryDirectory() as shots, sync_playwright() as p:
    for engine in ('chromium','webkit'):
     browser=launch_chromium(p) if engine=='chromium' else p.webkit.launch();page=browser.new_page(viewport={'width':1000,'height':900})
     page.route('**/*',lambda r:r.continue_() if urlsplit(r.request.url).hostname in ('127.0.0.1','localhost') and r.request.method=='GET' else r.abort())
@@ -116,7 +116,7 @@ def main():
     assert output.locator('#presenterOutputRoot > .presenter-output-background img').count()==1
     output.wait_for_function("getComputedStyle(document.querySelector('#presenterOutputRoot .is-active')).opacity==='1'")
     assert output.evaluate("()=>{const root=document.getElementById('presenterOutputRoot').getBoundingClientRect();const caption=document.querySelector('#presenterOutputRoot .is-active .presenter-slide-text').getBoundingClientRect();return caption.top>root.top+root.height*.7&&Math.abs(caption.bottom-root.bottom)<2}")
-    output.screenshot(path='/private/tmp/mindex-form-background-lyrics-'+engine+'.png')
+    output.screenshot(path=shots+'/mindex-form-background-lyrics-'+engine+'.png')
     output.evaluate("f=>renderPresenterOutput({chromakey:true,slides:f.slides,index:f.at})",fixture)
     output.wait_for_function("!!document.querySelector('#presenterOutputRoot.has-decoded-background .is-active .presenter-slide--blank')")
     assert not output.evaluate("document.getElementById('presenterOutputRoot').classList.contains('is-blank')")
@@ -131,7 +131,7 @@ def main():
     page.locator('.svc-progression-media summary').click()
     check=page.locator('[data-progression-position] option').count()
     assert check==9,check
-    page.screenshot(path='/private/tmp/mindex-progression-'+engine+'.png')
+    page.screenshot(path=shots+'/mindex-progression-'+engine+'.png')
     page.locator('[data-media-order="1"]').first.click()
     assert page.evaluate("id=>parseServiceItemMemo(getServiceItems(state.selectedServiceId).find(i=>i.id===id).memo).asset.slides[0].url",result['mediaId'])=='/assets/icon-512.png'
     field=page.locator('[data-media-placement]').first
@@ -141,7 +141,7 @@ def main():
     page.locator('[data-progression-position]').first.select_option(label='6. Int')
     page.locator('[data-progression-media-add]').first.click()
     assert page.evaluate("()=>getServiceItems(state.selectedServiceId).some(i=>parseServiceItemMemo(i.memo).mediaPlacement?.formKey==='blank:instrumental:5')")
-    page.screenshot(path='/private/tmp/mindex-progression-board-'+engine+'.png',full_page=True)
+    page.screenshot(path=shots+'/mindex-progression-board-'+engine+'.png',full_page=True)
     print(engine,'PASS real photo-order, detach and add controls',flush=True)
     browser.close()
  finally:server.shutdown()

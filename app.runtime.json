@@ -1,6 +1,6 @@
 {
   "generator": "terser@5.44.0",
-  "version": "20261219-schedule-135",
+  "version": "20261220-section-add",
   "options": {
     "compress": false,
     "mangle": {
@@ -14,10 +14,10 @@
       "comments": "@license|@preserve|^!"
     }
   },
-  "source_sha256": "83fc01507954ef750b3df1059402b7de87667abf0fcbcb2e4cfd8b1417b9575d",
-  "runtime_sha256": "d8ecdc02abc7fcc31b1a6e1459661726373ffd623db906347f4a1fd29bec8902",
-  "source_bytes": 1367403,
-  "runtime_bytes": 975307,
-  "source_gzip": 315529,
-  "runtime_gzip": 247188
+  "source_sha256": "a4d69bfee013cfb3576af7c79cfbb471b110ab060ca033cfa31c3239e3710754",
+  "runtime_sha256": "f46c8e3caa1cbdf4a943616b43b0d904f4de5d0e76c119559b5a45573f6a3e80",
+  "source_bytes": 1367712,
+  "runtime_bytes": 975461,
+  "source_gzip": 315702,
+  "runtime_gzip": 247321
 }

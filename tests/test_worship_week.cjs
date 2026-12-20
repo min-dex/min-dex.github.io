@@ -57,3 +57,8 @@ const crossing=build([entry('2025-12-28','sun_3rd',['온세대']),entry('invalid
 assert.equal(crossing.length,1);
 assert.equal(crossing[0].entries[1].weeklyStatus,'집회 없음');
 console.log('PASS single date scan, invalid date exclusion and cross-year shared week');
+const christmas={id:'holiday',service_type_id:'special',service_date:'2026-12-25',service_alias:'성탄예배'};
+const marker={id:'absent',service_type_id:'fri',service_date:christmas.service_date,no_gathering:true,replacement_service_id:christmas.id};
+const christmasWeek=build([{source:marker,candidates:[]}],[marker,christmas]);
+assert.deepEqual(christmasWeek[0].entries.map(e=>e.source.id),['holiday']);
+assert.equal(build([],[marker])[0].entries[0].weeklyStatus,'집회 없음');

@@ -600,7 +600,7 @@ function presenterElementSlideFromMemoCore(item, section, index, memo, displayTe
   if (elementType === "image") {
     const source = normalizePresenterMediaSource(asset.url || displayText);
     if (!source) return null;
-    const referenceMedia = compactSearchValue(label) === "참고화면"
+    const referenceMedia = ["자료화면", "참고화면"].includes(compactSearchValue(label))
       && String(memo?.inputMode || "").trim() === "asset";
     const assetSlides = normalizeServiceAssetSlides(asset.slides);
     if (assetSlides.length) {

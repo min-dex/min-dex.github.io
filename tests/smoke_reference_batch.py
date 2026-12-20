@@ -22,6 +22,31 @@ def main():
                   renderServiceList=()=>{};updateSaveState=()=>{};
                   markServiceStructureDirty=()=>{};markServiceElementDirty=()=>{};
                   saveServiceItemMutation=async()=>true;
+                  { const sermon={...base,id:'sermon',label:'설교',_worshipSectionKey:'sermon',_worshipSectionId:'section'};
+                  const citation={...sermon,id:'cite',label:'인용 구절',_worshipSlotKey:'sermon.citation'};
+                  state.serviceItems[id]=[sermon,citation];
+                  const add=()=>addPresenterReferenceMedia(id,'sermon',{focus:false,render:false});
+                  const first=add(),second=add();
+                  check(first.label==='자료 화면' && serviceElementSourceRefForSave({},first,parseServiceItemMemo(first.memo)).label==='참고 화면','compatible label');
+                  const expected=['sermon',first.id,second.id,'cite'].join();
+                  check(getServiceItems(id).map(i=>i.id).join()===expected,'media before citations');
+                  state.serviceItems[id]=[sermon,citation,first,second];
+                  const reopened=getServiceItems(id);
+                  check(reopened.map(i=>i.id).join()===expected,'existing media order');
+                  const edited=presenterPreparationCitationItems(service,reopened,['요 1:1']);
+                  check(edited.items.map(i=>i.id).join()===expected,'citation edit order');
+                  const sunday={id:crypto.randomUUID(),type_id:'sunday-main',date:'2026-12-27'};
+                  state.services.push(sunday); state.serviceItems[sunday.id]=[];
+                  getServiceItems(sunday.id);
+                  const ids=[];
+                  for(let n=0;n<3;n++){
+                    ids.push(addPresenterReferenceMedia(sunday.id,'sermon',{focus:false,render:false}).id);
+                    const section=getServiceItems(sunday.id).filter(i=>i._worshipSectionKey==='sermon');
+                    check(section.filter(i=>i.label==='자료 화면').map(i=>i.id).join()===ids.join(),'Sunday media lost or reordered');
+                    check(section.at(-1).label==='인용 구절','Sunday citation before media');
+                  }
+                  state.services=[service]; }
+                  reset();
                   const messages=[];showToast=m=>messages.push(m);
                   let fail='', gate=null;
                   const sent=[], removed=[], stored=new Set();

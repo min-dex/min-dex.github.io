@@ -498,7 +498,7 @@
       let label=clean(ref.label||section.title);
       const labelKey=label.replace(/\s+/g,"");
       const offeringVideoTitle=section.section_key==="offering"&&type==="video"
-        &&labelKey!=="참고화면"
+        &&!["참고화면","자료화면"].includes(labelKey)
         &&(["offering.media","offering.video"].includes(slot)||["봉헌찬양","봉헌찬송","봉헌특송","봉헌영상","어린이부봉헌영상"].includes(labelKey))
         ?clean(config.introSlide?.title):"";
       if(!slot&&section.section_key==="sermon")slot=({"설교 제목":"sermon.title","설교 본문":"sermon.scripture","인용 구절":"sermon.citation"})[label]||"";
