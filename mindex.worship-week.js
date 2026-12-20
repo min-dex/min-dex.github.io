@@ -33,8 +33,9 @@ function isChristmasReplacementMarker(row, services) {
   }
   function layout(entries=[]) {
     const known=new Set(slots.map(([id])=>id));
-    const row=definitions=>definitions.map(([id,name])=>({id,name,entries:entries.filter(e=>type(e.source.service_type_id)===id)}));
-    const special=entries.filter(e=>!known.has(type(e.source.service_type_id))).slice().sort((a,b)=>String(a.source.service_date||'').localeCompare(String(b.source.service_date||'')));
+    const position=e=>e.replacementSlot||type(e.source.service_type_id);
+    const row=definitions=>definitions.map(([id,name])=>({id,name,entries:entries.filter(e=>position(e)===id)}));
+    const special=entries.filter(e=>!known.has(position(e))).slice().sort((a,b)=>String(a.source.service_date||'').localeCompare(String(b.source.service_date||'')));
     return {public:row(publicSlots),departments:row(departmentSlots),special};
   }
   function build(entries = [], services = []) {
@@ -46,7 +47,25 @@ function isChristmasReplacementMarker(row, services) {
       if(!weeks.has(key))weeks.set(key,{actual:[],scheduled:[]});
       weeks.get(key)[kind].push(row);
     }
-    const hidden = new Set(services.filter(row => isChristmasReplacementMarker(row, services)).map(row => row.id));
+    // Project replacement cards into weekly slots without changing their service identity.
+    const hidden=new Set(), placements=new Map();
+    const specials=services.filter(s=>s.id&&s.service_type_id==='special'&&!absent(s));
+    const byId=new Map(specials.map(s=>[s.id,s]));
+    for(const marker of services){
+      const slot=type(marker.service_type_id);
+      if(!marker.id||!slots.some(([id])=>id===slot)||!absent(marker))continue;
+      const ref=marker.source_ref||marker._worshipSourceRef||marker;
+      const id=ref.replacement_service_id||marker.replacement_service_id;
+      let target=byId.get(id);
+      if(!id){
+        const name=String(marker.service_alias||'').match(/^(.+?)\s*대체\s*$/)?.[1].trim();
+        const matches=name?specials.filter(s=>s.service_date===marker.service_date&&[s.service_alias,s.title].includes(name)):[];
+        if(matches.length===1)target=matches[0];
+      }
+      if(!target||target.service_date!==marker.service_date)continue;
+      hidden.add(marker.id);
+      if(!placements.has(target.id))placements.set(target.id,slot);
+    }
     for(const entry of entries)if(!hidden.size || !hidden.has(entry.source.service_id || String(entry.source.id || '').replace(/^worship:/,'')))addRow(entry.source.service_date,'actual',entry);
     for(const service of services)if(!hidden.has(service.id)&&type(service.service_type_id)!=='sunday-first')addRow(service.service_date,'scheduled',service);
     const groups=[];
@@ -66,6 +85,14 @@ function isChristmasReplacementMarker(row, services) {
         if(actual.some(e=>!e.source.service_id&&e.source.service_date===saved.service_date&&type(e.source.service_type_id)===type(saved.service_type_id)))continue;
         const id=type(saved.service_type_id),merged=allGeneration&&['children','youth'].includes(id),noGathering=absent(saved);
         cells.push({source:{...saved,service_id:saved.id,aliases:saved.service_alias||''},candidates:[],missing:true,slotName:saved.service_type_id==='monthly'?'월삭예배':slots.find(row=>row[0]===id)?.[1],weeklyStatus:merged||noGathering?'집회 없음':'콘티 미등록',weeklyReason:merged?'온세대 찬양예배':noGathering?(saved.service_alias||saved.title||''):'찬양 목록이 비어 있습니다.'});
+      }
+      for(const cell of cells){
+        const source=cell.source;
+        const slot=placements.get(source.service_id||String(source.id||'').replace(/^worship:/,''));
+        if(slot&&source.service_type_id==='special'){
+          cell.replacementSlot=slot;
+          cell.slotName=source.service_alias||source.aliases||source.title||'특별예배';
+        }
       }
       if(cells.length)groups.push({...info(key),entries:cells});
     }

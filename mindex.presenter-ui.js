@@ -1476,23 +1476,39 @@ function handleServiceOutlineSectionAction(event) {
   }
   const action = event.target.closest("[data-service-section-action]");
   if (!action) return false;
-  moveServiceOutlineSection(action.dataset.serviceId || state.selectedServiceId,
-    action.dataset.serviceSectionKey || "", action.dataset.serviceSectionAction);
+  if (action.disabled || action.dataset.serviceId !== state.selectedServiceId) return true;
+  moveServiceOutlineSection(action.dataset.serviceId,
+    action.dataset.serviceSectionKey || "", action.dataset.serviceSectionAction, action);
   return true;
 }
 
-function moveServiceOutlineSection(serviceId, groupKey, direction) {
+function moveServiceOutlineSection(serviceId, groupKey, direction, button = null) {
   if (!serviceId || !groupKey || !["up", "down"].includes(direction)) return;
   const service = state.services.find((candidate) => candidate.id === serviceId);
   if (!service) return;
+  // Projection can normalize unrelated fields. Move the original rows by ID.
   const current = normalizeServiceItemsInCurrentOrder(state.serviceItems[serviceId]);
-  const outline = groupServiceSidebarOutlineItems(getServiceOutlineItems(service));
+  const outline = groupServiceSidebarOutlineItems(getServiceOutlineItems(service, projectWorshipServiceItemsFromTemplate(service, current)));
   const groupIndex = outline.findIndex((group) => group.key === groupKey);
   const adjacentIndex = direction === "up" ? groupIndex - 1 : groupIndex + 1;
-  if (groupIndex < 0 || adjacentIndex < 0 || adjacentIndex >= outline.length) return;
-  const selectedIndexes = outline[groupIndex].items.map(({ index }) => index).filter((index) => current[index]);
-  const adjacentIndexes = outline[adjacentIndex].items.map(({ index }) => index).filter((index) => current[index]);
-  if (!selectedIndexes.length || !adjacentIndexes.length) return;
+  const selected = outline[groupIndex], adjacent = outline[adjacentIndex];
+  if (!selected || !adjacent) return;
+  const byId = new Map(current.map((item, index) => [item.id, index]));
+  if (byId.size !== current.length) return;
+  const indexes = group => group.sectionId
+    ? current.flatMap((item, index) => item._worshipSectionId === group.sectionId ? [index] : [])
+    : group.items.map(({ item }) => byId.get(item.id));
+  const selectedIndexes = indexes(selected), adjacentIndexes = indexes(adjacent);
+  const matches = (group, positions) => positions.length && group.items.every(({ item }) =>
+    item.id && byId.has(item.id) && positions.includes(byId.get(item.id)));
+  if (!matches(selected, selectedIndexes) || !matches(adjacent, adjacentIndexes)) return;
+  if (button) {
+    const heading = button.closest(".service-outline-group");
+    const anchor = heading?.querySelector("[data-service-outline-item-id]")?.dataset.serviceOutlineItemId;
+    if (!selected.items.some(({item}) => item.id === anchor)) return;
+    const name = group => serviceSidebarSectionTitle(group, group.items[0].item);
+    if (!window.confirm(`“${name(selected)}” 섹션을 “${name(adjacent)}” ${direction === "up" ? "앞으로" : "뒤로"} 옮길까요?`)) return;
+  }
   const selectedSet = new Set(selectedIndexes), adjacentSet = new Set(adjacentIndexes);
   const first = Math.min(...selectedIndexes, ...adjacentIndexes), last = Math.max(...selectedIndexes, ...adjacentIndexes);
   const selectedItems = current.filter((_, index) => selectedSet.has(index));

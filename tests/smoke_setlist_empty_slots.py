@@ -45,6 +45,15 @@ def main():
                       state.worshipSetlistArchive.live.services=[];
                       check(worshipSetlistArchiveEntries().some(entry=>entry.source.id==='old'),'Import fallback lost when actual worship absent');
                       check(JSON.stringify({sources,candidates})===original,'Stored import mutated');
+                      const special={id:'holiday',service_date:'2026-12-25',service_type_id:'special',service_alias:'성탄예배'};
+                      const marker={id:'skip',service_date:special.service_date,service_type_id:'fri',no_gathering:true,replacement_service_id:special.id};
+                      state.worshipSetlistArchive.live.services=[marker,special];
+                      state.services=[{id:special.id,type_id:'special',date:special.service_date,alias:special.service_alias}];
+                      renderServiceSetlistArchiveDetail();
+                      const friday=refs.detailPane.querySelector('[data-setlist-slot="friday"]');
+                      check(friday.textContent.includes('성탄예배')&&friday.textContent.includes('콘티 미등록'),'Missing replacement');
+                      check(friday.querySelector('[data-setlist-open-service="holiday"]'),'Wrong replacement link');
+                      check(!refs.detailPane.querySelector('[aria-label="기타 예배"]')?.textContent.includes('성탄예배'),'Duplicate special');
                       return {labels,livePriority:true,visibleEdit:true,emptyLive:true,importFallback:true,immutableImports:true};
                     }''')
                     print(engine, 'PASS', result)
