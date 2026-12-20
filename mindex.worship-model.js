@@ -156,6 +156,7 @@ const WORSHIP_SLOT_KEYS = new Set([
 function normalizeWorshipSlotKey(value = "") {
   const text = String(value || "").trim();
   if (!text) return "";
+  if (/^custom\.[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(text)) return text;
   if (/^praise\.song\.[1-9]\d*$/.test(text)) return text;
   if (text === "sermon.citation") return text;
   if (/^prayer\.corporate\.[1-9]\d*$/.test(text)) return text;

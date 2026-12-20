@@ -212,6 +212,17 @@ try:
                       document.activeElement.blur();
                       check(handleServiceEditUndo({target:document.body,key:'z',ctrlKey:true,preventDefault(){}}),'undo ignored');
                       check(board()[0]===two&&board()[1]===extra.id&&order()[0]===two,'undo left stale order');
+                      const plus=refs.songList.querySelector('[aria-label="설교 항목 추가"]');
+                      const count=writes.length;
+                      plus.focus();plus.click();
+                      const popup=document.querySelector('.svc-element-picker[open]');
+                      check(popup&&popup.scrollWidth<=popup.clientWidth,'add dialog missing or clipped');
+                      popup.querySelector('input').value='추가 안내';
+                      popup.querySelector('[type=submit]').click();
+                      const inserted=state.serviceItems[sid].find(i=>i.label==='추가 안내');
+                      check(inserted&&board().includes(inserted.id)&&refs.songList.textContent.includes('추가 안내'),'addition missing on board or outline');
+                      check(writes.length===count&&state.dirtyServiceStructureIds.has(sid),'unexpected write');
+                      check(refs.songList.querySelector('[data-inline-element-id="'+one+'"] [data-presenter-preparation-field]')?.value==='아직 반영하지 않은 입력','addition lost draft');
                       return 'PASS real input/save retry/reopen, service return, inline save confirmation and pending preservation';
     }''',theme),flush=True)
     page.unroute_all(behavior='wait')

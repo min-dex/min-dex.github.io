@@ -85,7 +85,7 @@ function patchPresenterControlTree(current, next) {
   if (current.matches?.('.svc-presenter-input-rail')
     && current.dataset.serviceId === next.dataset?.serviceId
     && current.contains(document.activeElement)
-    && !document.activeElement.closest("[data-service-section-action]")) {
+    && !document.activeElement.closest("[data-service-section-action], [data-add-section-item]")) {
     return false;
   }
   if (current.isEqualNode(next)) return true;
@@ -1374,6 +1374,8 @@ function renderServiceOutlineGroup(service, group, groupIndex, selectedIndex, sl
           ? `<span class="service-outline-start">${escapeHtml(serviceOutlineStartLabel(firstSlideIndex))}</span>` : ""}</span>
       </button>
       <span class="service-outline-section-order" aria-label="${escapeAttr(`${title} 순서 변경`)}">
+        <button type="button" class="icon-btn service-outline-section-move" data-add-section-item="${escapeAttr(firstEntry.item.id)}"
+          data-service-id="${escapeAttr(service.id)}" aria-label="${escapeAttr(title)} 항목 추가" title="항목 추가"><i data-lucide="plus"></i></button>
         ${renderServiceOutlineSectionMoveButton(service.id, group.key, "up", groupIndex === 0, title)}
         ${renderServiceOutlineSectionMoveButton(service.id, group.key, "down", groupIndex >= groupCount - 1, title)}
       </span>
@@ -1391,7 +1393,84 @@ function renderServiceOutlineSectionMoveButton(serviceId, groupKey, direction, d
     title="${escapeAttr(label)}" ${disabled ? "disabled" : ""}><i data-lucide="chevron-${direction}"></i></button>`;
 }
 
+function openServiceElementPicker(button) {
+  const { serviceId, addSectionItem: anchorId } = button.dataset;
+  const resolve = () => {
+    if (state.selectedServiceId !== serviceId) return null;
+    const service = state.services.find(s => s.id === serviceId);
+    if (!service) return null;
+    const items = getServiceItems(serviceId);
+    const index = items.findIndex(item => item.id === anchorId);
+    if (index < 0) return null;
+    const anchor = items[index];
+    const section = items.filter(item => anchor._worshipSectionId
+      ? item._worshipSectionId === anchor._worshipSectionId : item === anchor);
+    return { index, anchor, section };
+  };
+  const current = resolve();
+  if (!current) return;
+  const { anchor, section } = current;
+  const response = anchor._worshipSectionKey === "response_song";
+  const hasSong = section.some(item => serviceItemSlotKey(item) === "response.song");
+  const hasPrayer = section.some(item => serviceItemSlotKey(item) === "response.prayer");
+  const presets = [];
+  if (response && !hasSong) presets.push(["response.song", "결단찬양", "praise"]);
+  if (response && !hasPrayer) presets.push(["response.prayer", "결단기도", "title_person"]);
+  const dialog = document.createElement("dialog");
+  dialog.className = "svc-element-picker";
+  dialog.setAttribute("aria-labelledby", "svc-add-title");
+  const initial = anchor._worshipSectionKey === "praise" ? "praise" : "title_person";
+  dialog.innerHTML = `<form>
+    <strong id="svc-add-title">${escapeHtml(anchor._worshipSectionTitle || anchor.label)} · 항목 추가</strong>
+    <small>이번 예배에만 추가됩니다.</small>
+    <label>유형<select name="kind">${presets.map(([key,label]) => `<option value="${key}">${label}</option>`).join("")}
+      ${renderServiceElementTypeOptions(initial)}</select></label>
+    <label>이름<input name="caption" maxlength="60" autocomplete="off"></label>
+    <footer><button type="button">취소</button><button type="submit" class="primary">추가</button></footer>
+  </form>`;
+  const form = dialog.querySelector("form");
+  const { kind, caption } = form.elements;
+  const preset = () => presets.find(([key]) => key === kind.value);
+  const sync = () => {
+    caption.disabled = Boolean(preset());
+    caption.parentElement.hidden = caption.disabled;
+    caption.placeholder = SERVICE_ELEMENT_LABELS[kind.value] || "";
+    caption.setCustomValidity("");
+  };
+  if (presets.length) kind.selectedIndex = 0;
+  kind.onchange = sync;
+  caption.oninput = () => caption.setCustomValidity("");
+  sync();
+  form.querySelector("button").onclick = () => dialog.close();
+  dialog.onclose = () => dialog.remove();
+  form.onsubmit = event => {
+    event.preventDefault();
+    const latest = resolve();
+    const [slot, label, type] = preset() || ["", caption.value.trim() || caption.placeholder, kind.value];
+    if (!latest || latest.anchor._worshipSectionId !== anchor._worshipSectionId ||
+        (slot && latest.section.some(item => serviceItemSlotKey(item) === slot))) {
+      dialog.close();
+      showToast("예배 순서가 바뀌었습니다. 다시 선택해 주세요.", "error");
+      return;
+    }
+    if (!slot && response && ["결단찬양", "결단기도"].includes(compactSearchValue(label))) {
+      caption.setCustomValidity("결단찬양과 결단기도는 유형에서 선택하거나 기존 항목을 편집해 주세요.");
+      caption.reportValidity();
+      return;
+    }
+    dialog.close();
+    runPresenterSectionItemAction("add", latest.index, {inline:true, serviceId, element:{type,label,slot}});
+  };
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
 function handleServiceOutlineSectionAction(event) {
+  const add = event.target.closest("[data-add-section-item]");
+  if (add) {
+    openServiceElementPicker(add);
+    return true;
+  }
   const action = event.target.closest("[data-service-section-action]");
   if (!action) return false;
   moveServiceOutlineSection(action.dataset.serviceId || state.selectedServiceId,
