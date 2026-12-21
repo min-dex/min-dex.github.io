@@ -46,7 +46,18 @@ try:
                 field.fill('엡 5:19')
                 page.wait_for_function("document.querySelectorAll('.svc-prep-editor [data-service-song-index=\"1\"]').length===2")
                 page.evaluate("window.pickEditor=document.querySelector('.svc-prep-editor');window.otherPick=pickEditor.querySelector('[data-service-item-index=\"2\"]');window.firstForm=pickEditor.querySelector('.svc-group--praise .svc-group-head .svc-form-hint')")
+                page.evaluate("""() => {
+                  const select=selectServiceSongForItem;
+                  selectServiceSongForItem=(...args)=>{
+                    const project=projectWorshipServiceItemsFromTemplate;
+                    window.pickProjections=0;
+                    projectWorshipServiceItemsFromTemplate=(...inputs)=>{pickProjections++;return project(...inputs)};
+                    try{return select(...args)}
+                    finally{projectWorshipServiceItemsFromTemplate=project;selectServiceSongForItem=select}
+                  };
+                }""")
                 page.locator('[data-service-song-select="eph18"]').click()
+                assert page.evaluate("window.pickProjections")==1, "only the changed song should require projection during the click"
                 assert page.evaluate("pickEditor.isConnected && otherPick.isConnected && !firstForm.isConnected && !!pickEditor.querySelector('.svc-group--praise .svc-group-head .svc-form-hint')")
                 assert page.evaluate("getServiceItems('picker-test')[1].song_id==='eph18' && savedSelections.includes('eph18')")
                 # Replacing a linked song must search the new draft, not show its old linkage.

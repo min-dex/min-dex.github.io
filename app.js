@@ -7788,8 +7788,8 @@ async function saveWorshipServiceElementPatch(service, itemId, options = {}, val
   await requireFullServiceSourceRef(serviceId);
   const elementTypedStateColumns = await worshipElementTypedStateColumns();
 
-  const picked = validatedInput !== undefined && readPickedProjection(service, targetItemId);
-  const projected = picked || getServiceItems(serviceId);
+  const pickStamp = validatedInput !== undefined && takePickedProjectionStamp(service, targetItemId);
+  const projected = pickStamp?.projected || getServiceItems(serviceId);
   const inputItem = projected.find((item) => item.id === targetItemId);
   const inputSignature = JSON.stringify(inputItem);
   if (validatedInput !== undefined && inputSignature !== validatedInput) throw new Error("예배 입력이 변경되었습니다. 다시 저장해 주세요.");
@@ -7855,7 +7855,8 @@ async function saveWorshipServiceElementPatch(service, itemId, options = {}, val
   sourceRef = committed.service.source_ref;
   service._worshipSourceRef = sourceRef;
 
-  const currentItems = getServiceItems(serviceId);
+  const currentItems = pickStamp && pickerProjectionCurrent(pickStamp, service)
+    ? state.serviceItems[serviceId] : getServiceItems(serviceId);
   const unchanged = inputSignature === JSON.stringify(currentItems.find((item) => item.id === targetItemId));
   if (sectionRow) {
     state.worshipSections = [

@@ -127,3 +127,42 @@ vm.runInContext(`
 }
 `,c);
 console.log('PASS one-use picker projection, in-place edits, replaced rows, tab and suppression guards');
+vm.runInContext(`
+{
+  const service={id:'receipt-check',type_id:'wednesday',_worshipSourceRef:{no_gathering:false}};
+  const rows=[{id:'praise',song_id:'selected'},{id:'next',raw_title:'unsaved'}];
+  state.services=[service];state.selectedServiceId=service.id;state.serviceItems[service.id]=rows;
+  const node={},button={closest:()=>node};
+  const preview=()=>songPreviewProjections.set(node,{...pickerProjectionStamp(service,rows),index:0});
+  preview();
+  const stamp=withServiceItemsScope(()=>{
+    reuseSongPreview(button,0);
+    assert.equal(getServiceItems(service.id),rows);
+    rememberPickedProjection(service,'praise');
+    return takePickedProjectionStamp(service,'praise');
+  });
+  assert.ok(stamp);
+  assert.equal(takePickedProjectionStamp(service,'praise'),null);
+  withServiceItemsScope(()=>{
+    reuseSongPreview(button,0);
+    assert.ok(!serviceItemsScopeCache.has(service.id),'preview is single use');
+  });
+  service._worshipSourceRef[MINDEX_SERVICE_DOCUMENT_SOURCE_REF_KEY]={sourceText:'saved'};
+  service._worshipSourceRef[MINDEX_SERVICE_DOCUMENT_HISTORY_SOURCE_REF_KEY]=[{}];
+  assert.ok(pickerProjectionCurrent(stamp,service));
+  service._worshipSourceRef.no_gathering=true;
+  assert.ok(!pickerProjectionCurrent(stamp,service));
+  service._worshipSourceRef.no_gathering=false;
+  preview();
+  rows[1].raw_title='typed in flight';
+  assert.ok(!pickerProjectionCurrent(stamp,service));
+  withServiceItemsScope(()=>{
+    reuseSongPreview(button,0);
+    assert.ok(!serviceItemsScopeCache.has(service.id),'edited preview must not seed click scope');
+  });
+  const next=pickerProjectionStamp(service,rows);
+  rows[0].song_id='newer pick';
+  assert.ok(!pickerProjectionCurrent(next,service));
+}
+`,c);
+console.log('PASS search result reuse and live receipt guards for template, target and sibling changes');

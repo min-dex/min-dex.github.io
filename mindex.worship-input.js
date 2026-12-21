@@ -190,10 +190,11 @@ function handleServiceItemDetailClick(event) {
   }
   const serviceSongSelect = event.target.closest("[data-service-song-select]");
   if (serviceSongSelect) {
-    // Share one projection per unchanged array only for this synchronous click.
-    withOutlinePraiseLookup(() => withServiceItemsScope(() =>
-      selectServiceSongForItem(Number(serviceSongSelect.dataset.serviceSongIndex), serviceSongSelect.dataset.serviceSongSelect)
-    ), servicePickerCache().pickerLookup ||= {});
+    withOutlinePraiseLookup(() => withServiceItemsScope(() => {
+      const index = Number(serviceSongSelect.dataset.serviceSongIndex);
+      reuseSongPreview(serviceSongSelect, index);
+      selectServiceSongForItem(index, serviceSongSelect.dataset.serviceSongSelect);
+    }), servicePickerCache().pickerLookup ||= {});
     return true;
   }
 
@@ -2422,32 +2423,60 @@ function renderGroupedServiceTitle(item, origIndex, subModel, chip) {
           </div>`;
 }
 
-// Only the grouped pick's draft capture and patch preparation can consume
-// this projection. Never reuse it for the post-RPC comparison or another tab.
+// Match the live editor, including in-place edits. The document and its
+// history are receipt bookkeeping, not template inputs.
+const songPreviewProjections = new WeakMap();
 let pickedProjection = null;
 
 function pickedProjectionSignature(service, items) {
-  return JSON.stringify([service, items, state.serviceTypes,
+  const ref = { ...service._worshipSourceRef };
+  delete ref[MINDEX_SERVICE_DOCUMENT_SOURCE_REF_KEY];
+  delete ref[MINDEX_SERVICE_DOCUMENT_HISTORY_SOURCE_REF_KEY];
+  return JSON.stringify([{ ...service, _worshipSourceRef:ref }, items, state.serviceTypes,
     [...state.templateElementSuppressions.values()].filter(row => row.service_id === service.id)]);
+}
+
+function pickerProjectionStamp(service, projected) {
+  return { service, projected, client:state.client, songs:state.songs, fields:state.searchCache.songFields,
+    signature:pickedProjectionSignature(service, projected) };
+}
+
+function pickerProjectionCurrent(pick, service) {
+  return pick && pick.service === service && service === selectedServiceForEditor()
+    && pick.client === state.client && pick.projected === state.serviceItems[service.id]
+    && pick.songs === state.songs && pick.fields === state.searchCache.songFields
+    && !state.dirtyServiceStructureIds.has(service.id)
+    && pick.signature === pickedProjectionSignature(service, pick.projected);
+}
+
+function reuseSongPreview(button, index) {
+  const picker = button.closest(".svc-song-picker");
+  const pick = songPreviewProjections.get(picker);
+  if (!pick) return;
+  songPreviewProjections.delete(picker);
+  if (pick.index === index && pickerProjectionCurrent(pick, pick.service)) {
+    serviceItemsScopeCache.set(pick.service.id, pick);
+  }
 }
 
 function rememberPickedProjection(service, itemId) {
   const entry = serviceItemsScopeCache.get(service.id);
   if (!entry || entry.service !== service || entry.projected !== state.serviceItems[service.id]) return;
-  const pick = { ...entry, itemId, client:state.client, songs:state.songs, fields:state.searchCache.songFields,
-    signature:pickedProjectionSignature(service, entry.projected) };
+  const pick = { ...pickerProjectionStamp(service, entry.projected), itemId };
   pickedProjection = pick;
   setTimeout(() => { if (pickedProjection === pick) pickedProjection = null; }, 0);
+}
+
+function takePickedProjectionStamp(service, itemId) {
+  const pick = pickedProjection;
+  return readPickedProjection(service, itemId) ? pick : null;
 }
 
 function readPickedProjection(service, itemId = null) {
   const pick = pickedProjection;
   if (!pick || pick.service !== service || (itemId && pick.itemId !== itemId)) return null;
   if (itemId) pickedProjection = null;
-  if (state.selectedServiceId !== service.id || pick.client !== state.client
-      || pick.projected !== state.serviceItems[service.id] || pick.songs !== state.songs
-      || pick.fields !== state.searchCache.songFields || state.dirtyServiceStructureIds.has(service.id)
-      || pick.signature !== pickedProjectionSignature(service, pick.projected)) {
+  if (!pickerProjectionCurrent(pick, service)) {
     pickedProjection = null;
     return null;
   }
@@ -2526,7 +2555,8 @@ function scheduleServiceSongPickerPreview(field, { composing = false } = {}) {
   if (composing || serviceSongComposingFields.has(field)) return;
   const renderPreview = (message = "") => {
     if (!isCurrent() || serviceSongComposingFields.has(field)) return;
-    const item = getServiceItems(serviceId)[index];
+    const projected = getServiceItems(serviceId);
+    const item = projected[index];
     if (!item || item.id !== itemId) return;
     const picker = field.closest(".svc-edit-title-wrap")?.querySelector(".svc-song-picker");
     if (!picker) return;
@@ -2536,6 +2566,10 @@ function scheduleServiceSongPickerPreview(field, { composing = false } = {}) {
     picker.outerHTML = message
       ? `<div class="svc-song-picker"><span class="svc-song-picker-hint">${escapeHtml(message)}</span></div>`
       : renderServiceSongPicker(draft, index, model);
+    const results = field.closest(".svc-edit-title-wrap")?.querySelector(".svc-song-picker");
+    if (service && results?.querySelector("[data-service-song-select]")) {
+      songPreviewProjections.set(results, { ...pickerProjectionStamp(service, projected), index });
+    }
   };
   deferredServiceTextPreviewTimers.set(key, window.setTimeout(async () => {
     deferredServiceTextPreviewTimers.delete(key);

@@ -813,12 +813,22 @@ citation slots or parsing item memos. Within the section, take the first
 exact match ahead of any ordinal or unique-section fallback. Keep optional
 citations, populated closing hymns and offering roles distinct. Plain Hangul
 syllables, lowercase ASCII letters, digits and spaces can bypass Unicode
-normalization. All other labels use the existing search rules. For a grouped song pick, the synchronous title refresh can supply its
+normalization. All other labels use the existing search rules.
+
+For a grouped song pick, the result list can supply its projection once
+to the synchronous click handler when the result node, row index and
+editor still match. Reproject after selecting the new song. The title
+refresh can supply its
 projected rows to the draft capture and the matching element patch only.
 Expire the handoff at the next timer turn or consume it during preparation,
 whichever comes first. Recheck service, client, active tab, row identity,
 catalog, service types, deletion markers and serialized editor values.
 Structural edits and mismatches require fresh projection. Keep the validated
 item signature check, snapshot capture, canonical commit and retry protocol.
-Always project live rows again after the RPC before clearing dirty state.
+After the RPC, compare the current editor against the consumed stamp.
+Read live rows directly only for an exact match. Exclude the committed
+source document and document history from the template signature, but
+retain other source metadata. Reproject on any mismatch. Always compare
+the current target against the submitted signature and preserve sibling
+edits. The final clean fingerprint uses the updated canonical rows.
 Full saves do not consume a song pick.
