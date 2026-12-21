@@ -659,7 +659,7 @@ A retry sample describes the last retry, which may belong to an earlier save.
 
 ### Atomic patch size · 2026-12-15
 
-Compare metadata to the confirmed revision before cloning the outbound patch. Existing asset, config, content_state and source_ref JSONB objects send changed top-level keys only. Send complete replacement values for changed nested objects, arrays and explicit nulls. Keep removeKeys for omitted row keys and preserve the metadata source_ref merge contract. New rows and the canonical document remain complete. Request identity, revision checks, replay and rollback are unchanged.
+Compare metadata to the confirmed revision before cloning the outbound patch. Existing asset, config, content_state and source_ref JSONB objects send changed top-level keys only. Send complete replacement values for changed nested objects, arrays and explicit nulls. Keep removeKeys for omitted row keys and preserve the metadata source_ref merge contract. Keep the canonical document complete. When adding sections or elements to an existing service, omit only values guaranteed by the insert_children skeleton and schema defaults. Compare existing rows against confirmed values so explicit clears still reach the server. On first projection of typed lyrics_db and score_db songs, persist the output mode used on reload if absent. Preserve explicit modes and flexible offering behavior. A subsequent notes-only save must not rewrite those songs. Request identity, revision checks, replay and rollback are unchanged.
 
 ## 예배 복구 이력 묶음 저장 · 2026-12-20
 

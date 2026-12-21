@@ -39,6 +39,13 @@ function change(row, previous = {}) {
   return {id: row.id, patch, ...(Object.keys(removeKeys).length ? {removeKeys} : {})};
 }
 
+// insert_children creates the row before patch_row runs. Only omit fields
+// whose initial values are fixed by that insert and the worship schema.
+// Existing rows must compare against their actual values, including clears.
+const initialSection = {template_id:null,template_modified:false,source_kind:'mindex',config:{}};
+const initialElement = {...initialSection,title:'',person:'',body:'',scripture_reference:'',
+  song_id:null,song_version_id:null,scripture_id:null,praise_record_id:null,review_status:'draft'};
+
 // rows are complete, already validated editor rows. A partial save supplies only
 // its target rows; missing rows never become deletes without explicit IDs.
 export function prepareWorshipRowsCommit({baseline, rows, metadata = {}, document,
@@ -65,8 +72,8 @@ export function prepareWorshipRowsCommit({baseline, rows, metadata = {}, documen
     if (Object.keys(ref).length) metadataPatch.source_ref = ref;
     else delete metadataPatch.source_ref;
   }
-  const sectionWrites = rows.sections.map(row => change(row, sections.get(row.id)));
-  const elementWrites = rows.elements.map(row => ({...change(row, elements.get(row.id)), sectionId:row.section_id}));
+  const sectionWrites = rows.sections.map(row => change(row, sections.get(row.id) ?? initialSection));
+  const elementWrites = rows.elements.map(row => ({...change(row, elements.get(row.id) ?? initialElement), sectionId:row.section_id}));
   return {
     serviceId, expectedRevision:baseline.revision, metadataPatch:clone(metadataPatch), document:clone(document),
     ...((baseline.elements || []).some(row => row.praise_record_id) || rows.elements.some(row => row.praise_record_id) ? {singleSongProtocol:1} : {}),

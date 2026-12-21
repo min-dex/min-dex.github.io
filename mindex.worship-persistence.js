@@ -693,6 +693,12 @@ function buildWorshipPersistenceRows(service, items, existingSectionById = {}, e
       config,
     };
     if (options.elementTypedStateColumns?.inputMode) elementRow.input_mode = worshipDbInputModeForSave(contentState.inputMode);
+    // Match groupWorshipElements on the first write so a notes-only edit
+    // does not patch each newly projected song after a round trip.
+    if (!existingElement && !config.outputMode && ["score_db", "lyrics_db"].includes(elementRow.input_mode)
+        && !serviceItemUsesFlexibleOfferingSlot(item)) {
+      config.outputMode = servicePraiseInputModeOutputMode(elementRow.input_mode);
+    }
     if (options.elementTypedStateColumns?.contentState) elementRow.content_state = contentState;
     elementRows.push(options.singleSongCatalog
       ? (options.singleSongStorage === "native" ? options.singleSongCatalog.nativeElement(elementRow) : options.singleSongCatalog.legacyElement(elementRow))

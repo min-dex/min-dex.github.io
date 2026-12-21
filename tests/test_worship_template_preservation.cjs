@@ -52,6 +52,16 @@ for (const mode of ['lyrics_db','score_db','children_audio','manual_praise','aud
  const item=normalizeServiceItem({id:crypto.randomUUID(),service_id:service.id,label:'찬양',raw_title:'보존할 제목',memo:serializeServiceItemMemo({elementType:'praise',inputMode:mode,outputMode:mode==='score_db'?'score':'lyrics',slides:['보존할 가사']})});
  const persisted=buildWorshipPersistenceRows(service,[item],{},{},{elementTypedStateColumns:{inputMode:true,contentState:true}});
  assert.equal(persisted.elements[0].input_mode,mode,'concrete column at save');
+ if(['lyrics_db','score_db'].includes(mode)){
+  const fresh={...item,memo:serializeServiceItemMemo({elementType:'praise',inputMode:mode})};
+  const first=buildWorshipPersistenceRows(service,[fresh],{},{},{elementTypedStateColumns:{inputMode:true,contentState:true}});
+  const row=first.elements[0];
+  assert.equal(row.config.outputMode,mode==='score_db'?'score':'lyrics');
+  const reopened=groupWorshipElements(first.sections,first.elements)[service.id];
+  const second=buildWorshipPersistenceRows(service,reopened,{[first.sections[0].id]:first.sections[0]},{[row.id]:row},
+   {elementTypedStateColumns:{inputMode:true,contentState:true}});
+  assert.equal(second.elements[0].config.outputMode,row.config.outputMode);
+ }
  const restored=groupWorshipElements(persisted.sections,persisted.elements)[service.id][0];
  assert.equal(servicePraiseInputMode(restored,parseServiceItemMemo(restored.memo),service),mode);
 

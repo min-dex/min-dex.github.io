@@ -8,6 +8,23 @@ const baseline = {revision:'1', service:{id:'service', service_type_id:'fixture'
 const input = {serviceId:'service',rows:{sections:[],elements:[{...baseline.elements[0],title:'Changed',config:{keep:true}}]},
   document:{sourceText:'Changed'}};
 const prepared=prepareWorshipRowsCommit({...input,baseline});
+{
+  const empty={title:'',person:'',body:'',scripture_reference:'',song_id:null,song_version_id:null,
+    scripture_id:null,praise_record_id:null,review_status:'draft',template_modified:false,source_kind:'mindex',template_id:null};
+  const prior={...baseline,elements:[{id:'old',section_id:'section',...Object.fromEntries(
+    Object.keys(empty).map(k=>[k,k==='template_modified'?true:'previous']))}]};
+  const rows={sections:[{id:'new-section',service_id:'service',config:{},title:'Order',template_id:null}],
+    elements:[{id:'old',section_id:'section',...empty},
+      {id:'new',section_id:'new-section',...empty,person:'leader',element_type:'praise',
+       praise_record_id:'linked',config:{nested:{value:null}}}]};
+  const saved=prepareWorshipRowsCommit({...input,baseline:prior,rows});
+  assert.deepEqual(saved.newSections[0].patch,{title:'Order'});
+  assert.deepEqual(saved.newElements[0].patch,{person:'leader',element_type:'praise',
+    praise_record_id:'linked',config:{nested:{value:null}}});
+  assert.deepEqual(saved.elementPatches[0].patch,empty,'existing values must still clear');
+  assert.equal(saved.singleSongProtocol,1);
+  assert.equal(rows.elements[1].title,'');
+}
 assert.deepEqual(prepared.deleteElementIds,[]);
 assert.deepEqual(prepared.elementPatches[0].patch.config,{});
 {

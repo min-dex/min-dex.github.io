@@ -147,6 +147,47 @@ try {
   await db.exec('reset session authorization');
   console.log('PASS multiple revisions retained; browser and writer cannot rewrite private history');
 
+  // Reuse identical IDs inside rolled-back transactions. Compare persisted
+  // rows, including column defaults, without adding a service or revision.
+  {
+    const baseline=await scalar('select public.get_worship_service_v1($1)',[serviceId]);
+    const sections=Array.from({length:8},(_,i)=>({id:randomUUID(),service_id:serviceId,
+      title:'S'+i,sort_order:i+1,source_kind:'mindex',template_id:null,template_modified:false,config:{}}));
+    const elements=Array.from({length:13},(_,i)=>({id:randomUUID(),section_id:sections[i%8].id,
+      element_type:'plain_text',sort_order:i+1,title:'',person:i===1?'assigned':'',body:'',
+      song_id:null,song_version_id:null,scripture_id:null,scripture_reference:'',
+      source_kind:'manual',review_status:'draft',template_id:null,template_modified:false,
+      config:{nested:{clear:null}},source_ref:{slotKey:'test.slot.'+i}}));
+    const delta=prepareWorshipRowsCommit({baseline,rows:{sections,elements},document:saveRequest.document});
+    const compact=save(revision,delta);
+    const verbose={...compact,newSections:sections.map(({id,service_id,...patch})=>({id,patch})),
+      newElements:elements.map(({id,section_id,...patch})=>({id,sectionId:section_id,patch}))};
+    assert.ok(JSON.stringify(compact).length<JSON.stringify(verbose).length);
+    const times=[[],[]];
+    await db.exec('set session authorization anon');
+    await db.exec('begin');
+    try {
+      let expected;
+      for(let i=0;i<(process.env.MINDEX_TEST_DB_TIMINGS==='1'?44:2);i++){
+        const arm=[0,1,1,0][i%4];
+        await db.exec('savepoint projected');
+        const {rows:[row]}=await db.query(`with started as materialized (select clock_timestamp() as t),
+          result as materialized (select public.save_worship_service_v1($1) as payload,t from started)
+          select payload,(1000*extract(epoch from clock_timestamp()-t))::float8 as ms from result`,[arm?compact:verbose]);
+        assert.equal(row.payload.replayed,false);
+        expected??=row.payload;
+        assert.deepEqual(row.payload,expected);
+        if(i>=4)times[arm].push(row.ms);
+        await db.exec('rollback to savepoint projected; release savepoint projected');
+      }
+    } finally {
+      await db.exec('rollback');
+      await db.exec('reset session authorization');
+    }
+    console.log('PASS projected full save: 8 sections, 13 elements, identical receipts',times.map(t=>{
+      t.sort((a,b)=>a-b);return t.length?(t[9]+t[10])/2:null;
+    }));
+  }
   const section=randomUUID(), first=randomUUID(), second=randomUUID();
   await db.exec('set session authorization anon');
   const structure=save(revision,{newSections:[{id:section,patch:{title:'praise'}}],
