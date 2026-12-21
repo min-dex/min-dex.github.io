@@ -20636,6 +20636,9 @@ function normalizeSearchValue(value) {
 }
 
 function compactSearchValue(value) {
+  // Common template labels already consist of normalized Hangul, lowercase
+  // ASCII and digits. Preserve the Unicode path for every other input.
+  if (typeof value === "string" && /^[가-힣a-z0-9 ]*$/.test(value)) return value.replaceAll(" ", "");
   return Array.from(normalizeSearchValue(value))
     .filter(isSearchCharacter)
     .join("");
@@ -22785,32 +22788,23 @@ function collapseLegacyPresenterCitationItems(items = []) {
 
 function findTemplateProjectionMatchIndex(templateItem = {}, existingItems = [], unmatched = new Set(), templateSectionCounts = new Map()) {
   const exactKey = serviceItemTemplateProjectionKey(templateItem, { includeLabel: true });
-  const sectionOrderKey = serviceItemTemplateProjectionKey(templateItem, { includeElementOrder: true });
-  const sectionOnlyKey = serviceItemTemplateProjectionKey(templateItem, { sectionOnly: true });
-  const templateSectionCount = templateSectionCounts.get(sectionOnlyKey) || 0;
-  const candidates = [...unmatched].map((index) => ({ index, item: existingItems[index] }))
-    .filter(({ item }) => !isOptionalCitationScriptureServiceItem(item) || isOptionalCitationScriptureServiceItem(templateItem))
-    // A populated closing hymn is not the closing image, even in a one-slot section.
-    .filter(({ item }) => !serviceClosingHymnHasContent(item)
-      || serviceItemTemplateProjectionKey(item, { includeLabel: true }) === exactKey)
-    .filter(({ item }) => templateProjectionSectionKey(templateItem) !== "offering"
-      || serviceItemTemplateProjectionKey(item, { includeLabel: true }) === exactKey);
-
-  const exact = candidates.find(({ item }) => serviceItemTemplateProjectionKey(item, { includeLabel: true }) === exactKey);
-  if (exact) return exact.index;
-
-  const ordered = candidates.find(({ item }) =>
-    templateSectionCount <= 1
-    && serviceItemTemplateProjectionKey(item, { includeElementOrder: true }) === sectionOrderKey);
-  if (ordered) return ordered.index;
-
-  const sectionCandidates = candidates.filter(({ item }) =>
-    serviceItemTemplateProjectionKey(item, { sectionOnly: true }) === sectionOnlyKey);
-  if (sectionCandidates.length === 1 && templateSectionCount === 1) {
-    return sectionCandidates[0].index;
+  const section = templateProjectionSectionKey(templateItem);
+  const count = templateSectionCounts.get(section) || 0;
+  const order = Number(templateItem._worshipElementOrder) || 0;
+  let ordered = -1, only = -1, candidates = 0;
+  // Every match key starts with the canonical section. Skip unrelated rows
+  // before parsing slots or labels, and let a later exact match beat order.
+  for (const index of unmatched) {
+    const item = existingItems[index];
+    if (templateProjectionSectionKey(item) !== section) continue;
+    if (isOptionalCitationScriptureServiceItem(item) && !isOptionalCitationScriptureServiceItem(templateItem)) continue;
+    if (serviceItemTemplateProjectionKey(item, { includeLabel: true }) === exactKey) return index;
+    if (section === "offering" || serviceClosingHymnHasContent(item) || count > 1) continue;
+    if (ordered < 0 && (Number(item._worshipElementOrder) || 0) === order) ordered = index;
+    candidates++;
+    only = index;
   }
-
-  return -1;
+  return ordered >= 0 ? ordered : count === 1 && candidates === 1 ? only : -1;
 }
 
 function countTemplateProjectionSections(items = []) {

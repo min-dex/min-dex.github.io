@@ -67,3 +67,25 @@ for(const alias of ['score','music_score','sheet_music','악보']) assert.equal(
 assert.equal(canonicalWorshipElementInputMode({input_mode:'praise_db'}),'lyrics_db');
 console.log('PASS canonical modes, legacy read aliases, column precedence and sanitizer');
 `,c);
+vm.runInContext(`
+{
+  for(const label of ['찬양 1','가  나','Ｖerse １','가나다ABC','가','㈜','주님!','中文','a1','🌅','']) {
+    assert.equal(compactSearchValue(label),Array.from(normalizeSearchValue(label)).filter(isSearchCharacter).join(''));
+  }
+  const row=(section,label,order=1)=>({_worshipSectionKey:section,label,_worshipElementOrder:order});
+  const match=(target,rows,count=1)=>findTemplateProjectionMatchIndex(target,rows,
+    new Set(rows.keys()),new Map([[templateProjectionSectionKey(target),count]]));
+  const target=row('praise','찬양 1');
+  const other=row('other','찬양 1');
+  Object.defineProperty(other,'memo',{get(){throw Error('unrelated section parsed')}});
+  assert.equal(match(target,[other,row('praise','다른 곡'),row('praise','찬양1',2)]),2);
+  assert.equal(match(target,[row('praise','A',2),row('praise','B')]),1);
+  assert.equal(match(target,[row('praise','A',2),row('praise','B',3)]),-1);
+  assert.equal(match(target,[row('praise','A')],2),-1);
+  assert.equal(match(row('sending','축도'),[row('benediction','주기도문')]),0);
+  assert.equal(match(row('sermon','설교'),[row('sermon','인용 구절 1')]),-1);
+  assert.equal(match(row('offering','봉헌기도'),[row('offering','봉헌찬양')]),-1);
+  assert.equal(match(row('closing_visual','마무리'),[{...row('closing_hymn','폐회찬송'),song_id:'kept'}]),-1);
+}
+`,c);
+console.log('PASS section-local matching, fallback priority and normalized labels');

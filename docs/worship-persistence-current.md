@@ -805,3 +805,13 @@ mutation settles, bounded by the original one-second writer deadline and
 snapshot or retry registration to debounce them. A normal isolated save
 keeps the three-call path. A burst may pay one additional history request
 per batch in exchange for avoiding large uploads on subsequent joins.
+
+### Single-song selection and template matching
+
+Filter by canonical section (including legacy aliases) before deriving
+citation slots or parsing item memos. Within the section, take the first
+exact match ahead of any ordinal or unique-section fallback. Keep optional
+citations, populated closing hymns and offering roles distinct. Plain Hangul
+syllables, lowercase ASCII letters, digits and spaces can bypass Unicode
+normalization. All other labels use the existing search rules. Do not cache
+projected items across asynchronous validation, save or receipt boundaries.
