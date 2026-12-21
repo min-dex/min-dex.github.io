@@ -719,10 +719,19 @@ sequence. Bulletin guards and deletes keep their existing order.
 
 Queue the frozen history copy separately after preparation, including on
 an uncertain response. Use the serialized history writer, pending/unload
-protection, failure warning and retry. A slow history append must not delay
-the mutation or journal cleanup. The tracked path has four calls, with
+protection, failure warning and retry. With `2026-12-24-worship-history-cleanup.sql`, confirmed cleanup can
+collect a queued history append for the same pending key. Pass null as
+the pending value to the existing invoker pair RPC after matching the
+canonical request ID. Both CAS writes commit together. This brings the
+normal path to three calls, with
 only prepare and mutation blocking a fresh save. Register the writer
-immediately and give the mutation priority over the history upload. Release
+immediately and give the mutation priority over the history upload.
+Never wait for an already busy history writer. Fall back to separate
+requests on a definite pair rejection or unavailable RPC. On unknown
+outcomes, retry each unchanged state request with its own original ID.
+A delayed pair can hold the next same-key edit until cleanup settles.
+An uncertain worship save keeps its journal and releases history alone.
+Rollback by restoring the original pair body from the December 21 migration. Release
 on success or failure, with a one-second upper bound on the scheduling
 delay if the mutation stalls. Callers supplying history retain the
 three-write contract.

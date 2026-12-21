@@ -90,8 +90,8 @@ export function createServerState({rpc,token,scope,wakeHistory,makeId=()=>crypto
    slot.resolve(pair);
    return (await pair)?.history??single(request);
   }
-  if(stage!=='prepare'||waiting)return single(request);
-  const wake=wakeHistory?.();
+  if((stage!=='prepare'&&stage!=='cleanup')||waiting)return single(request);
+  const wake=wakeHistory?.(stage,request.p_key);
   if(!wake)return single(request);
   // Never wait on a blocked history writer. Its already queued turn gets
   // one opportunity to join before the regular journal write proceeds.

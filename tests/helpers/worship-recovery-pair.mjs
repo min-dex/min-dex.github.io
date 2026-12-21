@@ -9,7 +9,7 @@ export async function checkRecoveryPair({db,load,scalar}){
  await db.exec('create schema extensions; create extension pgcrypto with schema extensions;');
  for(const file of ['2026-10-19-server-client-state','2026-10-21-state-journal-project-key',
    '2026-12-15-state-owner-usage','2026-12-21-worship-recovery-pair','2026-12-21-worship-snapshot-prepare','2026-12-22-worship-background-history',
-   '2026-12-23-worship-compact-receipt']){
+   '2026-12-23-worship-compact-receipt','2026-12-24-worship-history-cleanup']){
   await db.exec(await load('../migrations/'+file+'.sql'));
  }
  const songs=[randomUUID(),randomUUID()];
@@ -44,6 +44,13 @@ export async function checkRecoveryPair({db,load,scalar}){
   JSON.stringify({serviceId:testId,edit:true}),'1',randomUUID()];
  await assert.rejects(scalar(triple,conflict),/STATE_REVISION_CONFLICT/);
  assert.equal((await read(token)).find(r=>r.key===latestKey).value,payload[9]);
+ const finishArgs=[token,args[1],null,'1',randomUUID(),'[]','1',randomUUID()];
+ await assert.rejects(scalar(sql,finishArgs),/STATE_REVISION_CONFLICT/);
+ assert.equal((await read(token)).find(r=>r.key===args[1]).value,'pending');
+ finishArgs[6]='2';
+ const finished=await scalar(sql,finishArgs);
+ assert.equal(finished.prepare.value,null);
+ assert.deepEqual(await scalar(sql,finishArgs),finished);
  const transport=await load('../mindex.server-storage.js');
  const lag=Number(process.env.MINDEX_TEST_RTT_MS||0);
  const times=[[],[],[]],fullTimes=[[],[]];
@@ -51,7 +58,7 @@ export async function checkRecoveryPair({db,load,scalar}){
   const paired=mode>0;
   const id=randomUUID(),section=randomUUID(),element=randomUUID();
   const calls=[];
-  let dropPrepare=false,legacy=false;
+  let dropPrepare=false,legacy=false,oldPair=false;
   let holdCleanup,unlockCleanup,loseCleanup=false;
   const cleanupIds=[];
   let hold,release,started=false,dropHistory=false;
@@ -60,8 +67,11 @@ export async function checkRecoveryPair({db,load,scalar}){
    assert.equal(bridge.pending,false);
   }
   const rpc=async(name,a)=>{
-   if(hold&&name==='mindex_state_write_v1'&&a.p_key===history){started=true;await hold}
+   const finish=name==='mindex_worship_prepare_v1'&&a.p_pending_value===null;
+   const writingHistory=finish||(name==='mindex_state_write_v1'&&a.p_key===history);
+   if(hold&&writingHistory){started=true;await hold}
    calls.push(name);
+   if(oldPair&&finish)return {error:{code:'P0001',message:'INVALID_WORSHIP_PREPARE'}};
    if(legacy&&name==='mindex_worship_snapshot_prepare_v1')return {error:{code:'PGRST202'}};
    if(lag)await delay(lag/2);
    let data;
@@ -89,12 +99,12 @@ export async function checkRecoveryPair({db,load,scalar}){
     }
    }
    if(lag)await delay(lag/2);
-   if(name==='mindex_state_write_v1'&&a.p_value===null&&a.p_key.startsWith('mindex.atomic.pending.')){
-    cleanupIds.push(a.p_request_id);
+   if(finish||(name==='mindex_state_write_v1'&&a.p_value===null&&a.p_key.startsWith('mindex.atomic.pending.'))){
+    cleanupIds.push(finish?a.p_pending_id:a.p_request_id);
     if(holdCleanup)await holdCleanup;
     else if(loseCleanup){loseCleanup=false;throw Error('LOST_CLEANUP_RECEIPT')}
    }
-   if(dropHistory&&name==='mindex_state_write_v1'&&a.p_key===history){
+   if(dropHistory&&writingHistory){
     dropHistory=false;
     throw Error('LOST_HISTORY_RECEIPT');
    }
@@ -148,7 +158,7 @@ export async function checkRecoveryPair({db,load,scalar}){
    }
    if(mode===2){await drain();assert.ok(started)}
    assert.equal(bridge.getItem('local',key),snapshot);
-   assert.equal(calls.length,mode===0||(mode===2&&i===1)?5:4,calls.join(','));
+   assert.equal(calls.length,mode===0||(mode===2&&i===1)?5:mode===2?3:4,calls.join(','));
    if(mode===2)assert.equal(calls[0],'mindex_worship_snapshot_prepare_v1');
    assert.equal(calls.filter(name=>name==='save_worship_service_v1').length,1);
    assert.equal(baseline.elements[0].song_id,row.song_id);
@@ -186,7 +196,7 @@ export async function checkRecoveryPair({db,load,scalar}){
     const elapsed=performance.now()-start;
     await historySave;
     if(mode===2)await drain();
-    assert.equal(calls.length,mode===0?5:4,calls.join(','));
+    assert.equal(calls.length,mode===0?5:mode===2?3:4,calls.join(','));
     assert.equal(confirmed,mode===2);
     assert.equal(full.service.title,title);
     assert.equal(full.sections.length,6);
@@ -250,6 +260,15 @@ export async function checkRecoveryPair({db,load,scalar}){
    assert.equal(calls.filter(n=>n==='save_worship_service_v1').length,3);
    assert.equal(Number(baseline.revision),Number(first.revision)+2);
    console.log('PASS delayed cleanup, immediate next save and lost cleanup receipt retry without resending worship');
+   oldPair=true;
+   calls.length=0;
+   baseline=await edit(4);
+   await drain();
+   assert.deepEqual(calls,['mindex_worship_snapshot_prepare_v1','save_worship_service_v1',
+    'mindex_worship_prepare_v1','mindex_state_write_v1','mindex_state_write_v1']);
+   assert.equal(client.pending(id),null);
+   assert.equal(JSON.parse(bridge.getItem('local',history)).at(-1).draft,4);
+   oldPair=false;
    legacy=true;
    for(let n=0;n<2;n++){
     const value=JSON.stringify({schema:1,serviceId:id,capturedAt:'legacy'+n,reason:'before-element-patch',draft:n});
@@ -269,7 +288,7 @@ export async function checkRecoveryPair({db,load,scalar}){
   }
   assert.equal((await scalar('select public.get_worship_service_v1($1)',[id])).revision,baseline.revision);
  }
- console.log('PASS full service 6 sections 24 elements',JSON.stringify({lag,requests:[4,4],medianMs:fullTimes.map(v=>{v.sort((a,b)=>a-b);return (v[5]+v[6])/2})}));
- console.log('PASS recovery pair, ACL, replay, rollback and real song swaps',JSON.stringify({lag,requests:[5,4,4],medianMs:times.map(v=>{v.sort((a,b)=>a-b);return (v[5]+v[6])/2})}));
+ console.log('PASS full service 6 sections 24 elements',JSON.stringify({lag,requests:[4,3],medianMs:fullTimes.map(v=>{v.sort((a,b)=>a-b);return (v[5]+v[6])/2})}));
+ console.log('PASS recovery pair, ACL, replay, rollback and real song swaps',JSON.stringify({lag,requests:[5,4,3],medianMs:times.map(v=>{v.sort((a,b)=>a-b);return (v[5]+v[6])/2})}));
  await db.exec('reset role');
 }

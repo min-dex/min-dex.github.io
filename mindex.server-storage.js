@@ -208,17 +208,17 @@
  // Only adjacent appends to the same history tail may share a receipt.
  // A writer already building its payload (or replaying it) is immutable.
  let historyTail=null;
- function updateItem(scope,key,update,{appendHistory=false,detached=false,afterSave=null}={}){
+ function updateItem(scope,key,update,{appendHistory=false,detached=false,afterSave=null,pendingKey=null}={}){
   if(!appendHistory||scope!=='local'||key!=='mindex.worshipRecoverySnapshots.v1')return setItem(scope,key,update);
   const id=entryId(scope,key);
   if(historyTail && writers.get(id)===historyTail.task && historyTail.updates.length<12){
-   if(detached)historyTail.detached=true;
+   if(detached){historyTail.detached=true;historyTail.pendingKey=pendingKey;}
    historyTail.updates.push(update);
    return historyTail.task;
   }
   // Register the writer immediately for unload protection, but give the
   // critical journal prepare a turn before serializing up to 4 MiB of history.
-  const tail={updates:[update],detached,afterSave};
+  const tail={updates:[update],detached,afterSave,pendingKey};
   tail.task=setItem(scope,key,current=>{
    if(historyTail===tail)historyTail=null;
    return tail.updates.reduce((value,append)=>append(value),current);
@@ -240,7 +240,9 @@
    if(backgroundHistory)await new Promise(resolve=>{
     const timer=setTimeout(resolve,backgroundHistory.afterSave?1000:0);
     backgroundHistory.wake=()=>{clearTimeout(timer);resolve()};
-    backgroundHistory.afterSave?.then(backgroundHistory.wake);
+    // Give confirmed cleanup a turn to collect this append. On failure
+    // or a busy journal, flush independently on the next task.
+    backgroundHistory.afterSave?.then(()=>setTimeout(backgroundHistory.wake,0));
    });
    if(connection!==captured)throw Error('SERVER_STORAGE_PROJECT_CHANGED');
    const before=store.revisionOf(key),replaying=store.pendingKeys().includes(key);
@@ -402,7 +404,7 @@
     session=crypto.randomUUID();sessionStorage.setItem(sessionKey,session);
    }
    const rpc=(name,args)=>client.rpc(name,args);
-   const next=Object.fromEntries(['shared','device','session'].map(name=>[name,createServerState({rpc,token,wakeHistory:()=>historyTail?.detached?null:historyTail?.wake,scope:name==='session'?'session:'+session:name})]));
+   const next=Object.fromEntries(['shared','device','session'].map(name=>[name,createServerState({rpc,token,wakeHistory,scope:name==='session'?'session:'+session:name})]));
    await Promise.all(Object.values(next).map(s=>s.load()));
    if(connection!==captured)throw Error('SERVER_STORAGE_PROJECT_CHANGED');
    let migrationSummary={confirmed:[],retained:[],archived:[]},removed=[];
@@ -459,7 +461,7 @@
     // Queue independently of the two critical receipts. Even a lost response
     // must leave the frozen copy recoverable. The writer serializes appends.
     const archive=()=>void updateItem('local',history,current=>appendRecoveryHistory(current,snapshot.value),
-     {appendHistory:true,detached:true,afterSave}).catch(()=>{});
+     {appendHistory:true,detached:true,afterSave,pendingKey:key}).catch(()=>{});
     const start=performance.now();
     for(const id of ids)writers.set(id,batch);
     try{
@@ -483,9 +485,14 @@
   return setItem('local',key,value);
  }
  // setItem tracks cleanup in writers, exposes failures and protects unload.
+ function wakeHistory(stage,key){
+  if(stage==='cleanup')return historyTail?.pendingKey===key&&historyTail.confirmed?historyTail.wake:null;
+  return historyTail?.detached?null:historyTail?.wake;
+ }
  function removeConfirmed(key,requestId){
   return setItem('local',key,current=>{
    if(current && JSON.parse(current).request?.requestId!==requestId)throw Error('REQUEST_ID_MISMATCH');
+   if(current&&historyTail?.pendingKey===key)historyTail.confirmed=true;
    return null;
   });
  }
