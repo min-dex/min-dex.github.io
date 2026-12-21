@@ -66,7 +66,18 @@ export async function checkRecoveryPair({db,load,scalar}){
    for(let i=0;i<500&&bridge.pending;i++)await delay(5);
    assert.equal(bridge.pending,false);
   }
+  // Optional, disposable Postgres only. Materialize each volatile call once.
+  let phase='';
   const rpc=async(name,a)=>{
+   const measure=async(statement,params)=>{
+    if(!phase||process.env.MINDEX_TEST_DB_TIMINGS!=='1')return scalar(statement,params);
+    const sqlText=`with started as materialized (select clock_timestamp() as t),
+     result as materialized (${statement} as payload, t from started)
+     select payload, (1000*extract(epoch from clock_timestamp()-t))::float8 as ms from result`;
+    const {rows:[row]}=await db.query(sqlText,params);
+    console.log('DB_MS',phase,name,row.ms);
+    return row.payload;
+   };
    const finish=name==='mindex_worship_prepare_v1'&&a.p_pending_value===null;
    const writingHistory=finish||(name==='mindex_state_write_v1'&&a.p_key===history);
    if(hold&&writingHistory){started=true;await hold}
@@ -75,21 +86,21 @@ export async function checkRecoveryPair({db,load,scalar}){
    if(legacy&&name==='mindex_worship_snapshot_prepare_v1')return {error:{code:'PGRST202'}};
    if(lag)await delay(lag/2);
    let data;
-   if(name==='mindex_state_read_v1')data=await scalar('select public.mindex_state_read_v1($1,$2)',[a.p_token,a.p_scope]);
-   else if(name==='get_worship_service_v1')data=await scalar('select public.get_worship_service_v1($1)',[a.sid]);
-   else if(name==='mindex_state_write_v1')data=await scalar('select public.mindex_state_write_v1($1,$2,$3,$4,$5,$6)',
+   if(name==='mindex_state_read_v1')data=await measure('select public.mindex_state_read_v1($1,$2)',[a.p_token,a.p_scope]);
+   else if(name==='get_worship_service_v1')data=await measure('select public.get_worship_service_v1($1)',[a.sid]);
+   else if(name==='mindex_state_write_v1')data=await measure('select public.mindex_state_write_v1($1,$2,$3,$4,$5,$6)',
      [a.p_token,a.p_scope,a.p_key,a.p_value,a.p_revision,a.p_request_id]);
-   else if(name==='mindex_worship_snapshot_prepare_v1')data=await scalar(triple,
+   else if(name==='mindex_worship_snapshot_prepare_v1')data=await measure(triple,
     [a.p_token,a.p_pending_key,a.p_pending_value,a.p_pending_revision,a.p_pending_id,a.p_history_value,a.p_history_revision,a.p_history_id,
      a.p_latest_key,a.p_latest_value,a.p_latest_revision,a.p_latest_id]);
-   else if(name==='mindex_worship_prepare_v1')data=await scalar(sql,[a.p_token,a.p_pending_key,a.p_pending_value,a.p_pending_revision,a.p_pending_id,a.p_history_value,a.p_history_revision,a.p_history_id]);
+   else if(name==='mindex_worship_prepare_v1')data=await measure(sql,[a.p_token,a.p_pending_key,a.p_pending_value,a.p_pending_revision,a.p_pending_id,a.p_history_value,a.p_history_revision,a.p_history_id]);
    else {
     assert.ok(['create_worship_service_v1','save_worship_service_v1'].includes(name));
     if(hold&&name==='save_worship_service_v1'){
      await delay(15);
      assert.equal(started,false,'history upload raced the mutation');
     }
-    data=await scalar('select public.'+name+'($1)',[a.req]);
+    data=await measure('select public.'+name+'($1)',[a.req]);
    }
    if(name==='mindex_worship_snapshot_prepare_v1'){
     assert.equal(a.p_history_revision,'receipt-v1');
@@ -127,6 +138,7 @@ export async function checkRecoveryPair({db,load,scalar}){
    rows:{sections:[{id:section,service_id:id,title:'praise'}],elements:[{id:element,section_id:section,element_type:'praise',song_id:songs[0]}]},
    document:{sourceText:'fixture'}});
   for(let i=0;i<14;i++){
+   if(mode===2&&i>=2)phase='single';
    const row={...baseline.elements[0],song_id:songs[(i+1)%2]};
    const snapshot=JSON.stringify({schema:1,serviceId:id,capturedAt:String(i),reason:'before-element-patch',elements:[row],serviceDocument:{sourceText:'fixture '+i}});
    calls.length=0;
@@ -167,6 +179,7 @@ export async function checkRecoveryPair({db,load,scalar}){
    assert.equal(JSON.parse(bridge.getItem('local',history)).at(-1).capturedAt,String(i));
    if(i>=2)times[mode].push(elapsed);
   }
+  phase='';
   if(paired){
    const sid=randomUUID(),key='mindex.worshipRecoverySnapshot.latest.v1.'+sid;
    const sections=Array.from({length:6},(_,i)=>({id:randomUUID(),service_id:sid,sort_order:i,title:'Section '+i}));
@@ -179,6 +192,7 @@ export async function checkRecoveryPair({db,load,scalar}){
    for(let i=0;i<14;i++){
     calls.length=0;
     const start=performance.now();
+    if(mode===2&&i>=2)phase='full';
     const title='Full '+i,document={sourceText:'full document '+i};
     const rows={sections:full.sections,elements:full.elements.map((row,index)=>({
      ...row,song_id:songs[(i+index+1)%2],config:{...row.config,label:'edit '+i}
@@ -211,6 +225,7 @@ export async function checkRecoveryPair({db,load,scalar}){
     assert.equal(Number(full.revision),i+2);
     if(i>=2){fullTimes[mode-1].push(elapsed);fullRequests[mode-1].push(calls.length)}
    }
+   phase='';
    assert.deepEqual(await scalar('select public.get_worship_service_v1($1)',[sid]),full);
   }
   if(mode===2){

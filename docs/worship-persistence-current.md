@@ -691,6 +691,14 @@ songs 14 times, excluding two warmups. Measure from latest snapshot through
 journal cleanup. A paired save has four calls versus five with parallel
 history and prepare. Both still require four sequential stages.
 
+Set `MINDEX_TEST_DB_TIMINGS=1` for DB-only samples in the snapshot arm.
+The fixture measures each RPC once between two PostgreSQL clock reads
+using materialized CTEs. It prints phase, function and milliseconds only.
+Execution excludes transport, client queuing and transaction commit.
+Never subtract local fixture timings from live HTTP samples. The browser
+interval from sendEnd to receiveHeadersStart includes network, gateway,
+database and response preparation. Compare cleanup joins separately.
+
 To retire the optional endpoint drop only
 `public.mindex_worship_prepare_v1(text,text,text,text,uuid,text,text,uuid)`
 and reload the PostgREST schema cache. No stored row migration is required.
