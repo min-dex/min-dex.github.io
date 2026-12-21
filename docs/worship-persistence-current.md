@@ -740,8 +740,11 @@ outcomes, retry each unchanged state request with its own original ID.
 A delayed pair can hold the next same-key edit until cleanup settles.
 An uncertain worship save keeps its journal and releases history alone.
 Rollback by restoring the original pair body from the December 21 migration. Release
-on success or failure, with a one-second upper bound on the scheduling
-delay if the mutation stalls. Callers supplying history retain the
+on success or failure. If the first mutation still runs at the one-second
+burst deadline, wait for its settlement or four seconds from writer start,
+whichever comes first. Later appends never restart either timer. This affects
+only archival history. Latest snapshot and retry registration still precede
+the mutation, with unload protection while the archive waits. Callers supplying history retain the
 three-write contract.
 
 Busy or equivalent snapshots use the previous path. A missing endpoint disables
@@ -808,7 +811,7 @@ burst signal for this commit. Retire its confirmed journal with the small
 independent CAS write. Keep the frozen history appends on their existing
 serialized writer, in order, with unload protection and exact retry.
 A queued burst can collect adjacent appends until 300 ms after the latest
-mutation settles, bounded by the original one-second writer deadline and
+mutation settles, bounded by the writer deadlines above and
 12-entry batch limit. A running upload is immutable. Never delay latest
 snapshot or retry registration to debounce them. A small isolated save
 keeps the three-call path. When the current archive and incoming snapshot

@@ -97,7 +97,8 @@ export async function checkRecoveryPair({db,load,scalar}){
    else {
     assert.ok(['create_worship_service_v1','save_worship_service_v1'].includes(name));
     if(hold&&name==='save_worship_service_v1'){
-     await delay(15);
+     // A slow first mutation must retain the connection beyond the burst timer.
+     await delay(Number(a.req.expectedRevision)===1?1200:15);
      assert.equal(started,false,'history upload raced the mutation');
     }
     data=await measure('select public.'+name+'($1)',[a.req]);
@@ -151,7 +152,7 @@ export async function checkRecoveryPair({db,load,scalar}){
    };
    if(mode!==2)await save();
    if(mode===2&&i===1)dropHistory=true;
-   if(mode===2&&!i)hold=new Promise(resolve=>{release=resolve;setTimeout(resolve,2000).unref()});
+   if(mode===2&&!i)hold=new Promise(resolve=>{release=resolve;setTimeout(resolve,4000).unref()});
    baseline=await client.commit({serviceId:id,rows:{sections:[],elements:[row]},document:{sourceText:'fixture '+i}},
     mode===2?{key,value:snapshot,save}:undefined);
    const elapsed=performance.now()-start;

@@ -244,12 +244,19 @@
   const previous=writers.get(id)||Promise.resolve();
   const task=previous.catch(()=>{}).then(async()=>{
    if(backgroundHistory)await new Promise(resolve=>{
-    // A burst never extends the original deadline. Keep every frozen
-    // append, but let the small journal cleanup run independently.
-    const tail=backgroundHistory;
-    let idle,done=false;
-    tail.wake=()=>{done=true;clearTimeout(deadline);clearTimeout(idle);resolve()};
-    const deadline=setTimeout(tail.wake,tail.afterSave?1000:0);
+    // Don't compete with a slow first mutation. Later edits cannot extend
+    // either deadline. A hung mutation still leaves a recoverable archive.
+    const tail=backgroundHistory,first=tail.afterSave;
+    let idle,limit,done=false,firstPending=!!first;
+    tail.wake=()=>{done=true;clearTimeout(deadline);clearTimeout(limit);clearTimeout(idle);resolve()};
+    const deadline=setTimeout(()=>{
+     if(!firstPending)return tail.wake();
+     first.then(tail.wake);
+    },first?1000:0);
+    if(first){
+     limit=setTimeout(tail.wake,4000);
+     first.then(()=>{firstPending=false});
+    }
     tail.schedule=()=>{
      clearTimeout(idle);
      const receipt=tail.afterSave;
