@@ -301,6 +301,20 @@ const {webcrypto}=require('node:crypto');
   await stalledArchive;
   assert.equal(historyWrites().length,prior+1);
   assert.equal(contents().at(-1),'K');
+  let complete;
+  const burst=afterSave=>({appendHistory:true,detached:true,burst:true,afterSave});
+  const queued=bridge.updateItem('local',historyKey,v=>bridge.appendRecoveryHistory(v,snap('13','L')),burst(Promise.resolve()));
+  await new Promise(setImmediate);
+  const next=bridge.updateItem('local',historyKey,v=>bridge.appendRecoveryHistory(v,snap('14','M')),
+   burst(new Promise(resolve=>{complete=resolve})));
+  assert.equal(queued,next);
+  fire(1000);
+  await new Promise(setImmediate);
+  assert.equal(historyWrites().length,prior+1);
+  complete();
+  await queued;
+  assert.equal(historyWrites().length,prior+2);
+  assert.deepEqual(contents().slice(-2),['L','M']);
  }
  // While A is blocked, B must send only its most recent queued draft.
  for(const [id,fn] of [...timers]){timers.delete(id);fn()}

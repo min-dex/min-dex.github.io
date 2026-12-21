@@ -740,7 +740,8 @@ outcomes, retry each unchanged state request with its own original ID.
 A delayed pair can hold the next same-key edit until cleanup settles.
 An uncertain worship save keeps its journal and releases history alone.
 Rollback by restoring the original pair body from the December 21 migration. Release
-on success or failure. If the first mutation still runs at the one-second
+on success or failure. Reserve unsent burst history at the start of the next same-service prepare.
+If that prepare or the current mutation still runs at the one-second
 burst deadline, wait for its settlement or four seconds from writer start,
 whichever comes first. Later appends never restart either timer. This affects
 only archival history. Latest snapshot and retry registration still precede
@@ -817,7 +818,10 @@ snapshot or retry registration to debounce them. A small isolated save
 keeps the three-call path. When the current archive and incoming snapshot
 together reach 128 Ki UTF-16 code units, use burst scheduling immediately,
 even on the first edit. This allocation-free estimate only affects scheduling.
-An isolated large save takes four calls. A burst may pay one additional history request
+A snapshot preparation taking at least 180 ms also enables this scheduling
+for that save only. The threshold is a latency heuristic, independent of
+database timeout and retry policy. An isolated large or slow save takes
+four calls. A burst may pay one additional history request
 per batch in exchange for avoiding large uploads on subsequent joins.
 
 ### Single-song selection and template matching

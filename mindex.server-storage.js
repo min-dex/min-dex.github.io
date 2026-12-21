@@ -244,24 +244,25 @@
   const previous=writers.get(id)||Promise.resolve();
   const task=previous.catch(()=>{}).then(async()=>{
    if(backgroundHistory)await new Promise(resolve=>{
-    // Don't compete with a slow first mutation. Later edits cannot extend
-    // either deadline. A hung mutation still leaves a recoverable archive.
-    const tail=backgroundHistory,first=tail.afterSave;
-    let idle,limit,done=false,firstPending=!!first;
+    // An in-flight edit can defer the one-second flush but never the
+    // four-second safety limit measured from this writer's original start.
+    const tail=backgroundHistory;
+    let idle,limit,done=false,waiting=false,due=false;
     tail.wake=()=>{done=true;clearTimeout(deadline);clearTimeout(limit);clearTimeout(idle);resolve()};
     const deadline=setTimeout(()=>{
-     if(!firstPending)return tail.wake();
-     first.then(tail.wake);
-    },first?1000:0);
-    if(first){
-     limit=setTimeout(tail.wake,4000);
-     first.then(()=>{firstPending=false});
-    }
+     due=true;
+     if(!waiting)tail.wake();
+    },tail.afterSave?1000:0);
+    if(tail.afterSave)limit=setTimeout(tail.wake,4000);
     tail.schedule=()=>{
      clearTimeout(idle);
      const receipt=tail.afterSave;
+     waiting=!!receipt;
      receipt?.then(()=>{
-      if(!done&&receipt===tail.afterSave)idle=setTimeout(tail.wake,tail.burst?300:0);
+      if(done||receipt!==tail.afterSave)return;
+      waiting=false;
+      if(due)tail.wake();
+      else idle=setTimeout(tail.wake,tail.burst?300:0);
      });
     };
     tail.schedule();
@@ -486,12 +487,20 @@
       &&!sameSaveSnapshot(store.getItem(snapshot.key),snapshot.value)){
    const batch=store.prepareSnapshot?.(snapshot,key,value);
    if(batch){
+    // Reserve the same service's unsent burst before awaiting prepare.
+    // Do not append its new snapshot until the preparation outcome is known.
+    if(afterSave&&historyTail?.burst&&historyTail.pendingKey===key){
+     historyTail.afterSave=afterSave;
+     historyTail.schedule?.();
+    }
     // Queue independently of the two critical receipts. Even a lost response
     // must leave the frozen copy recoverable. The writer serializes appends.
+    // A slow prepare is an early signal to keep the next journal clear
+    // small. Scope it to this receipt, never the following service or edit.
+    const start=performance.now();
     const archive=()=>void updateItem('local',history,current=>appendRecoveryHistory(current,snapshot.value),
      {appendHistory:true,detached:true,afterSave,pendingKey:key,
-      burst:joinedCleanup||largeRecoveryAppend(store.getItem(history),snapshot.value)}).catch(()=>{});
-    const start=performance.now();
+      burst:joinedCleanup||performance.now()-start>=180||largeRecoveryAppend(store.getItem(history),snapshot.value)}).catch(()=>{});
     for(const id of ids)writers.set(id,batch);
     try{
      const saved=await batch;

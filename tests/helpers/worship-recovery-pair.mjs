@@ -104,6 +104,11 @@ export async function checkRecoveryPair({db,load,scalar}){
     data=await measure('select public.'+name+'($1)',[a.req]);
    }
    if(name==='mindex_worship_snapshot_prepare_v1'){
+    if(holdPrepare){
+     await delay(360);
+     assert.equal(calls.filter(n=>n==='mindex_state_write_v1').length,1,'old history raced the next prepare');
+    }
+    clock+=prepareMs;
     assert.equal(a.p_history_revision,'receipt-v1');
     for(const row of [data.latest,data.prepare]){
      assert.ok(!Object.hasOwn(row,'value'));
@@ -127,10 +132,11 @@ export async function checkRecoveryPair({db,load,scalar}){
    return {data};
   };
   const window={addEventListener(){}}, memory={getItem(){return null},setItem(){}};
+  let clock=0,prepareMs=0,holdPrepare=false;
   const sandbox={window,document:{body:{append(){}},addEventListener(){},getElementById(){return null},
     createElement:()=>({append(){},setAttribute(){}})},
     stateFactory:opts=>createServerState({...opts,wakeHistory:paired?opts.wakeHistory:null}),
-    crypto:webcrypto,localStorage:memory,sessionStorage:memory,setTimeout,clearTimeout,TextEncoder,Event,performance};
+    crypto:webcrypto,localStorage:memory,sessionStorage:memory,setTimeout,clearTimeout,TextEncoder,Event,performance:{now:()=>clock,clearMeasures(){},measure(){}}};
   vm.runInNewContext(transport.replace(/await import\(`\.\/mindex\.server-state\.mjs[^\n]+\)/,'({createServerState:stateFactory})'),sandbox);
   const bridge=window.MINDEX_SERVER_STORAGE,namespace='https://fixtureproject.supabase.co';
   await bridge.initialize({rpc},namespace);
@@ -332,6 +338,32 @@ export async function checkRecoveryPair({db,load,scalar}){
    assert.equal(calls.filter(n=>n==='save_worship_service_v1').length,3);
    assert.equal(Number(baseline.revision),startRevision+7);
    console.log('PASS lost burst history receipt retries the archive without repeating a mutation');
+   calls.length=0;
+   prepareMs=180;
+   baseline=await edit(111);
+   prepareMs=0;
+   await drain();
+   assert.deepEqual(calls,['mindex_worship_snapshot_prepare_v1','save_worship_service_v1',
+    'mindex_state_write_v1','mindex_state_write_v1']);
+   assert.equal(client.pending(id),null);
+   assert.equal(JSON.parse(bridge.getItem('local',history)).at(-1).draft,111);
+   calls.length=0;
+   baseline=await edit(112);
+   await drain();
+   assert.deepEqual(calls,['mindex_worship_snapshot_prepare_v1','save_worship_service_v1','mindex_worship_prepare_v1']);
+   console.log('PASS slow prepare isolates archive for one save only');
+   calls.length=0;
+   prepareMs=180;
+   baseline=await edit(113);
+   holdPrepare=true;
+   baseline=await edit(114);
+   holdPrepare=false;
+   prepareMs=0;
+   await drain();
+   assert.equal(client.pending(id),null);
+   assert.equal(calls.filter(n=>n==='mindex_state_write_v1').length,3);
+   assert.deepEqual(JSON.parse(bridge.getItem('local',history)).slice(-2).map(r=>r.draft),[113,114]);
+   console.log('PASS pending burst waits through next prepare and retains both drafts');
    calls.length=0;
    const large=JSON.stringify({schema:1,serviceId:id,capturedAt:'large',draft:'X'.repeat(130*1024)});
    started=false;
