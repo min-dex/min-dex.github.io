@@ -464,6 +464,12 @@
   })().finally(()=>{if(connection===captured)initializing=null});
   return initializing;
  }
+ // A large archive can hold the next edit behind an otherwise tiny
+ // journal clear. Estimate before serialization without allocating a
+ // second UTF-8 buffer. This threshold affects scheduling, never retention.
+ function largeRecoveryAppend(current,next){
+  return (current?.length||0)+next.length>=128*1024;
+ }
  // Journal reads must fail closed: an unloaded mirror cannot mean "no retry".
  async function prepareJournal(key,value,snapshot,afterSave,joinedCleanup=false){
   if(!ready)throw Error('SERVER_STORAGE_NOT_READY');
@@ -476,7 +482,8 @@
     // Queue independently of the two critical receipts. Even a lost response
     // must leave the frozen copy recoverable. The writer serializes appends.
     const archive=()=>void updateItem('local',history,current=>appendRecoveryHistory(current,snapshot.value),
-     {appendHistory:true,detached:true,afterSave,pendingKey:key,burst:joinedCleanup}).catch(()=>{});
+     {appendHistory:true,detached:true,afterSave,pendingKey:key,
+      burst:joinedCleanup||largeRecoveryAppend(store.getItem(history),snapshot.value)}).catch(()=>{});
     const start=performance.now();
     for(const id of ids)writers.set(id,batch);
     try{

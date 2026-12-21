@@ -802,8 +802,11 @@ serialized writer, in order, with unload protection and exact retry.
 A queued burst can collect adjacent appends until 300 ms after the latest
 mutation settles, bounded by the original one-second writer deadline and
 12-entry batch limit. A running upload is immutable. Never delay latest
-snapshot or retry registration to debounce them. A normal isolated save
-keeps the three-call path. A burst may pay one additional history request
+snapshot or retry registration to debounce them. A small isolated save
+keeps the three-call path. When the current archive and incoming snapshot
+together reach 128 Ki UTF-16 code units, use burst scheduling immediately,
+even on the first edit. This allocation-free estimate only affects scheduling.
+An isolated large save takes four calls. A burst may pay one additional history request
 per batch in exchange for avoiding large uploads on subsequent joins.
 
 ### Single-song selection and template matching

@@ -53,7 +53,7 @@ export async function checkRecoveryPair({db,load,scalar}){
  assert.deepEqual(await scalar(sql,finishArgs),finished);
  const transport=await load('../mindex.server-storage.js');
  const lag=Number(process.env.MINDEX_TEST_RTT_MS||0);
- const times=[[],[],[]],fullTimes=[[],[]];
+ const times=[[],[],[]],fullTimes=[[],[]],fullRequests=[[],[]];
  for(const mode of [0,1,2]){
   const paired=mode>0;
   const id=randomUUID(),section=randomUUID(),element=randomUUID();
@@ -190,13 +190,17 @@ export async function checkRecoveryPair({db,load,scalar}){
      await bridge.setItem('local',key,value);
      historySave=bridge.updateItem('local',history,v=>bridge.appendRecoveryHistory(v,value),{appendHistory:true});
     };
+    const largeArchive=(bridge.getItem('local',history)||'').length+value.length>=128*1024;
     if(mode===1)await save();
     full=await client.commit({serviceId:sid,rows,document,metadata:{title},deleteSectionIds:[],deleteElementIds:[]},
      mode===2?{key,value,save,assertCurrent(){confirmed=true}}:undefined);
     const elapsed=performance.now()-start;
     await historySave;
     if(mode===2)await drain();
-    assert.equal(calls.length,mode===0?5:mode===2?3:4,calls.join(','));
+    if(mode===2&&largeArchive){
+     assert.deepEqual(calls,['mindex_worship_snapshot_prepare_v1','save_worship_service_v1',
+      'mindex_state_write_v1','mindex_state_write_v1']);
+    }else assert.equal(calls.length,mode===2?3:4,calls.join(','));
     assert.equal(confirmed,mode===2);
     assert.equal(full.service.title,title);
     assert.equal(full.sections.length,6);
@@ -205,12 +209,16 @@ export async function checkRecoveryPair({db,load,scalar}){
     assert.equal(bridge.getItem('local',key),value);
     assert.equal(client.pending(sid),null);
     assert.equal(Number(full.revision),i+2);
-    if(i>=2)fullTimes[mode-1].push(elapsed);
+    if(i>=2){fullTimes[mode-1].push(elapsed);fullRequests[mode-1].push(calls.length)}
    }
    assert.deepEqual(await scalar('select public.get_worship_service_v1($1)',[sid]),full);
   }
   if(mode===2){
    const key='mindex.worshipRecoverySnapshot.latest.v1.'+id;
+   // Exercise the small-archive paired cleanup independently of the full fixture.
+   const retained=JSON.parse(bridge.getItem('local',history));
+   assert.equal(retained.at(-1).capturedAt,'13');
+   await bridge.setItem('local',history,JSON.stringify(retained.slice(-1)));
    const value=JSON.stringify({schema:1,serviceId:id,capturedAt:'lost',reason:'before-element-patch',draft:'kept'});
    const input={serviceId:id,rows:{sections:[],elements:[{...baseline.elements[0],song_id:songs[1]}]},document:{sourceText:'lost'}};
    calls.length=0;
@@ -308,6 +316,35 @@ export async function checkRecoveryPair({db,load,scalar}){
    assert.equal(calls.filter(n=>n==='save_worship_service_v1').length,3);
    assert.equal(Number(baseline.revision),startRevision+7);
    console.log('PASS lost burst history receipt retries the archive without repeating a mutation');
+   calls.length=0;
+   const large=JSON.stringify({schema:1,serviceId:id,capturedAt:'large',draft:'X'.repeat(130*1024)});
+   started=false;
+   hold=new Promise(resolve=>{release=resolve;setTimeout(resolve,3000).unref()});
+   baseline=await client.commit({...input,document:{sourceText:'large'}},
+    {key,value:large,save:()=>assert.fail('unexpected fallback')});
+   for(let n=0;n<300&&!started;n++)await delay(5);
+   assert.ok(started);
+   hold=null;
+   assert.equal(client.pending(id),null);
+   assert.equal(bridge.pending,true);
+   assert.equal(bridge.getItem('local',key),large);
+   assert.equal(calls.filter(n=>n==='mindex_state_write_v1').length,1);
+   release();
+   await drain();
+   dropHistory=true;
+   baseline=await edit(12);
+   for(let n=0;n<300&&dropHistory;n++)await delay(5);
+   assert.equal(dropHistory,false);
+   assert.equal(client.pending(id),null);
+   assert.equal(JSON.parse(bridge.getItem('local',key)).draft,12);
+   await bridge.retry();
+   await drain();
+   const recent=JSON.parse(bridge.getItem('local',history)).slice(-2);
+   assert.deepEqual(recent[0],JSON.parse(large));
+   assert.equal(recent[1].draft,12);
+   assert.equal(calls.filter(n=>n==='save_worship_service_v1').length,2);
+   assert.equal(calls.filter(n=>n==='mindex_worship_prepare_v1').length,0);
+   console.log('PASS large snapshot and large existing history clear independently and retry only history');
    legacy=true;
    for(let n=0;n<2;n++){
     const value=JSON.stringify({schema:1,serviceId:id,capturedAt:'legacy'+n,reason:'before-element-patch',draft:n});
@@ -327,7 +364,7 @@ export async function checkRecoveryPair({db,load,scalar}){
   }
   assert.equal((await scalar('select public.get_worship_service_v1($1)',[id])).revision,baseline.revision);
  }
- console.log('PASS full service 6 sections 24 elements',JSON.stringify({lag,requests:[4,3],medianMs:fullTimes.map(v=>{v.sort((a,b)=>a-b);return (v[5]+v[6])/2})}));
+ console.log('PASS full service 6 sections 24 elements',JSON.stringify({lag,requests:fullRequests,medianMs:fullTimes.map(v=>{v.sort((a,b)=>a-b);return (v[5]+v[6])/2})}));
  console.log('PASS recovery pair, ACL, replay, rollback and real song swaps',JSON.stringify({lag,requests:[5,4,3],medianMs:times.map(v=>{v.sort((a,b)=>a-b);return (v[5]+v[6])/2})}));
  await db.exec('reset role');
 }
