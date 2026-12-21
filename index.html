@@ -450,7 +450,7 @@
           preloadScript("app.js", version);
           modules.forEach((module) => preloadScript(module, version));
           if (!document.documentElement.classList.contains("presenter-output-document")) {
-            for (const href of [`./mindex.worship-atomic-client.mjs?v=${encodeURIComponent(version)}`, "./mindex.worship-store.mjs?v=atomic-recovery-prep-20260919-001"]) {
+            for (const href of [`./mindex.worship-atomic-client.mjs?v=${encodeURIComponent(version)}`, "./mindex.worship-store.mjs?v=burst-cleanup-20261224"]) {
               if ([...document.querySelectorAll('link[rel="modulepreload"]')].some(link => link.getAttribute("href") === href)) continue;
               const link = document.createElement("link");link.rel = "modulepreload";link.href = href;document.head.append(link);
             }

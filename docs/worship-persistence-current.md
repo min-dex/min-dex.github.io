@@ -791,3 +791,17 @@ Preserve the incoming snapshot on a failed wait. On reload the ordinary
 durable replay protocol still applies. Uncertain mutations, cancellations,
 explicit replay, create, delete and untracked journals keep synchronous
 confirmation. Measure time to save and time through cleanup separately.
+
+### Consecutive snapshot saves
+
+When a commit joins same-service cleanup, still wait for the journal
+receipt and preserve the incoming draft on failure. Use that wait as a
+burst signal for this commit. Retire its confirmed journal with the small
+independent CAS write. Keep the frozen history appends on their existing
+serialized writer, in order, with unload protection and exact retry.
+A queued burst can collect adjacent appends until 300 ms after the latest
+mutation settles, bounded by the original one-second writer deadline and
+12-entry batch limit. A running upload is immutable. Never delay latest
+snapshot or retry registration to debounce them. A normal isolated save
+keeps the three-call path. A burst may pay one additional history request
+per batch in exchange for avoiding large uploads on subsequent joins.

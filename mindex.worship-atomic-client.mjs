@@ -1,4 +1,4 @@
-import { createWorshipStore } from './mindex.worship-store.mjs?v=full-prepare-20261221';
+import { createWorshipStore } from './mindex.worship-store.mjs?v=burst-cleanup-20261224';
 
 const clone = value => JSON.parse(JSON.stringify(value));
 const ignored = new Set(['id', 'service_id', 'section_id', 'created_at', 'updated_at']);
@@ -325,7 +325,7 @@ export function createWorshipAtomicClient({rpc, journal, namespace = '', makeId 
         return clone(baseline);
       }
       try {
-        const receipt = await store.save('save', payload, snapshot);
+        const receipt = await store.save('save', payload, snapshot, Boolean(cleanup));
         if (receipt.deleted || receipt.aggregate?.revision !== receipt.committedRevision) {
           reloadRequired.add(id);
           throw new Error('ATOMIC_RELOAD_REQUIRED');

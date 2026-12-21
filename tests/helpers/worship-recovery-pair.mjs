@@ -269,6 +269,45 @@ export async function checkRecoveryPair({db,load,scalar}){
    assert.equal(client.pending(id),null);
    assert.equal(JSON.parse(bridge.getItem('local',history)).at(-1).draft,4);
    oldPair=false;
+   calls.length=0;
+   const startRevision=Number(baseline.revision);
+   baseline=await edit(5);
+   baseline=await edit(6);
+   started=false;
+   hold=new Promise(resolve=>{release=resolve;setTimeout(resolve,3000).unref()});
+   baseline=await edit(7);
+   for(let n=0;n<300&&!started;n++)await delay(5);
+   assert.ok(started);
+   assert.equal(bridge.pending,true);
+   assert.equal(client.pending(id),null);
+   // An already-running archive must not block a fourth edit.
+   hold=null; // only the previous history request remains suspended
+   baseline=await edit(8);
+   assert.equal(Number(baseline.revision),startRevision+4);
+   assert.equal(bridge.pending,true);
+   release();
+   await drain();
+   assert.deepEqual(JSON.parse(bridge.getItem('local',history)).slice(-4).map(r=>r.draft),[5,6,7,8]);
+   assert.equal(calls.filter(n=>n==='save_worship_service_v1').length,4);
+   assert.equal(calls.filter(n=>n==='mindex_worship_prepare_v1').length,1);
+   assert.equal(client.pending(id),null);
+   console.log('PASS rapid saves retain ordered snapshots and do not wait for a blocked archive');
+   calls.length=0;
+   baseline=await edit(9);
+   baseline=await edit(10);
+   dropHistory=true;
+   baseline=await edit(11);
+   for(let n=0;n<300&&dropHistory;n++)await delay(5);
+   assert.equal(dropHistory,false);
+   assert.equal(bridge.pending,true);
+   assert.equal(client.pending(id),null);
+   assert.equal(JSON.parse(bridge.getItem('local',key)).draft,11);
+   await bridge.retry();
+   await drain();
+   assert.deepEqual(JSON.parse(bridge.getItem('local',history)).slice(-3).map(r=>r.draft),[9,10,11]);
+   assert.equal(calls.filter(n=>n==='save_worship_service_v1').length,3);
+   assert.equal(Number(baseline.revision),startRevision+7);
+   console.log('PASS lost burst history receipt retries the archive without repeating a mutation');
    legacy=true;
    for(let n=0;n<2;n++){
     const value=JSON.stringify({schema:1,serviceId:id,capturedAt:'legacy'+n,reason:'before-element-patch',draft:n});

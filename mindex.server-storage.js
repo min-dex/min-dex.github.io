@@ -208,17 +208,23 @@
  // Only adjacent appends to the same history tail may share a receipt.
  // A writer already building its payload (or replaying it) is immutable.
  let historyTail=null;
- function updateItem(scope,key,update,{appendHistory=false,detached=false,afterSave=null,pendingKey=null}={}){
+ function updateItem(scope,key,update,{appendHistory=false,detached=false,afterSave=null,pendingKey=null,burst=false}={}){
   if(!appendHistory||scope!=='local'||key!=='mindex.worshipRecoverySnapshots.v1')return setItem(scope,key,update);
   const id=entryId(scope,key);
   if(historyTail && writers.get(id)===historyTail.task && historyTail.updates.length<12){
-   if(detached){historyTail.detached=true;historyTail.pendingKey=pendingKey;}
+   if(detached){
+    historyTail.detached=true;
+    historyTail.pendingKey=pendingKey;
+    historyTail.burst ||= burst;
+    historyTail.afterSave=afterSave;
+    historyTail.schedule?.();
+   }
    historyTail.updates.push(update);
    return historyTail.task;
   }
   // Register the writer immediately for unload protection, but give the
   // critical journal prepare a turn before serializing up to 4 MiB of history.
-  const tail={updates:[update],detached,afterSave,pendingKey};
+  const tail={updates:[update],detached,afterSave,pendingKey,burst};
   tail.task=setItem(scope,key,current=>{
    if(historyTail===tail)historyTail=null;
    return tail.updates.reduce((value,append)=>append(value),current);
@@ -238,11 +244,20 @@
   const previous=writers.get(id)||Promise.resolve();
   const task=previous.catch(()=>{}).then(async()=>{
    if(backgroundHistory)await new Promise(resolve=>{
-    const timer=setTimeout(resolve,backgroundHistory.afterSave?1000:0);
-    backgroundHistory.wake=()=>{clearTimeout(timer);resolve()};
-    // Give confirmed cleanup a turn to collect this append. On failure
-    // or a busy journal, flush independently on the next task.
-    backgroundHistory.afterSave?.then(()=>setTimeout(backgroundHistory.wake,0));
+    // A burst never extends the original deadline. Keep every frozen
+    // append, but let the small journal cleanup run independently.
+    const tail=backgroundHistory;
+    let idle,done=false;
+    tail.wake=()=>{done=true;clearTimeout(deadline);clearTimeout(idle);resolve()};
+    const deadline=setTimeout(tail.wake,tail.afterSave?1000:0);
+    tail.schedule=()=>{
+     clearTimeout(idle);
+     const receipt=tail.afterSave;
+     receipt?.then(()=>{
+      if(!done&&receipt===tail.afterSave)idle=setTimeout(tail.wake,tail.burst?300:0);
+     });
+    };
+    tail.schedule();
    });
    if(connection!==captured)throw Error('SERVER_STORAGE_PROJECT_CHANGED');
    const before=store.revisionOf(key),replaying=store.pendingKeys().includes(key);
@@ -450,7 +465,7 @@
   return initializing;
  }
  // Journal reads must fail closed: an unloaded mirror cannot mean "no retry".
- async function prepareJournal(key,value,snapshot,afterSave){
+ async function prepareJournal(key,value,snapshot,afterSave,joinedCleanup=false){
   if(!ready)throw Error('SERVER_STORAGE_NOT_READY');
   const captured=connection,store=stores.device,history='mindex.worshipRecoverySnapshots.v1';
   const ids=[snapshot.key,key].map(k=>entryId('local',k));
@@ -461,7 +476,7 @@
     // Queue independently of the two critical receipts. Even a lost response
     // must leave the frozen copy recoverable. The writer serializes appends.
     const archive=()=>void updateItem('local',history,current=>appendRecoveryHistory(current,snapshot.value),
-     {appendHistory:true,detached:true,afterSave,pendingKey:key}).catch(()=>{});
+     {appendHistory:true,detached:true,afterSave,pendingKey:key,burst:joinedCleanup}).catch(()=>{});
     const start=performance.now();
     for(const id of ids)writers.set(id,batch);
     try{
@@ -486,7 +501,7 @@
  }
  // setItem tracks cleanup in writers, exposes failures and protects unload.
  function wakeHistory(stage,key){
-  if(stage==='cleanup')return historyTail?.pendingKey===key&&historyTail.confirmed?historyTail.wake:null;
+  if(stage==='cleanup')return historyTail?.pendingKey===key&&!historyTail.burst&&historyTail.confirmed?historyTail.wake:null;
   return historyTail?.detached?null:historyTail?.wake;
  }
  function removeConfirmed(key,requestId){
