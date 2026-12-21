@@ -2422,6 +2422,38 @@ function renderGroupedServiceTitle(item, origIndex, subModel, chip) {
           </div>`;
 }
 
+// Only the grouped pick's draft capture and patch preparation can consume
+// this projection. Never reuse it for the post-RPC comparison or another tab.
+let pickedProjection = null;
+
+function pickedProjectionSignature(service, items) {
+  return JSON.stringify([service, items, state.serviceTypes,
+    [...state.templateElementSuppressions.values()].filter(row => row.service_id === service.id)]);
+}
+
+function rememberPickedProjection(service, itemId) {
+  const entry = serviceItemsScopeCache.get(service.id);
+  if (!entry || entry.service !== service || entry.projected !== state.serviceItems[service.id]) return;
+  const pick = { ...entry, itemId, client:state.client, songs:state.songs, fields:state.searchCache.songFields,
+    signature:pickedProjectionSignature(service, entry.projected) };
+  pickedProjection = pick;
+  setTimeout(() => { if (pickedProjection === pick) pickedProjection = null; }, 0);
+}
+
+function readPickedProjection(service, itemId = null) {
+  const pick = pickedProjection;
+  if (!pick || pick.service !== service || (itemId && pick.itemId !== itemId)) return null;
+  if (itemId) pickedProjection = null;
+  if (state.selectedServiceId !== service.id || pick.client !== state.client
+      || pick.projected !== state.serviceItems[service.id] || pick.songs !== state.songs
+      || pick.fields !== state.searchCache.songFields || state.dirtyServiceStructureIds.has(service.id)
+      || pick.signature !== pickedProjectionSignature(service, pick.projected)) {
+    pickedProjection = null;
+    return null;
+  }
+  return pick.projected;
+}
+
 // A grouped DB song pick changes only its title, version and form controls.
 // Leave the surrounding editor, including other unfinished inputs, intact.
 function refreshPickedPraiseTitle(service, index, picked) {

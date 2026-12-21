@@ -813,5 +813,12 @@ citation slots or parsing item memos. Within the section, take the first
 exact match ahead of any ordinal or unique-section fallback. Keep optional
 citations, populated closing hymns and offering roles distinct. Plain Hangul
 syllables, lowercase ASCII letters, digits and spaces can bypass Unicode
-normalization. All other labels use the existing search rules. Do not cache
-projected items across asynchronous validation, save or receipt boundaries.
+normalization. All other labels use the existing search rules. For a grouped song pick, the synchronous title refresh can supply its
+projected rows to the draft capture and the matching element patch only.
+Expire the handoff at the next timer turn or consume it during preparation,
+whichever comes first. Recheck service, client, active tab, row identity,
+catalog, service types, deletion markers and serialized editor values.
+Structural edits and mismatches require fresh projection. Keep the validated
+item signature check, snapshot capture, canonical commit and retry protocol.
+Always project live rows again after the RPC before clearing dirty state.
+Full saves do not consume a song pick.

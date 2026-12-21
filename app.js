@@ -2316,7 +2316,7 @@ function dirtyModuleValue(moduleName) {
     const service = state.services.find((item) => item.id === state.selectedServiceId) || null;
     return {
       service,
-      items: service ? getServiceItems(service.id) : [],
+      items: service ? (readPickedProjection(service) || getServiceItems(service.id)) : [],
       serviceTypes: state.serviceTypes,
     };
   }
@@ -7788,7 +7788,8 @@ async function saveWorshipServiceElementPatch(service, itemId, options = {}, val
   await requireFullServiceSourceRef(serviceId);
   const elementTypedStateColumns = await worshipElementTypedStateColumns();
 
-  const projected = getServiceItems(serviceId);
+  const picked = validatedInput !== undefined && readPickedProjection(service, targetItemId);
+  const projected = picked || getServiceItems(serviceId);
   const inputItem = projected.find((item) => item.id === targetItemId);
   const inputSignature = JSON.stringify(inputItem);
   if (validatedInput !== undefined && inputSignature !== validatedInput) throw new Error("예배 입력이 변경되었습니다. 다시 저장해 주세요.");
@@ -12851,6 +12852,7 @@ function selectServiceSongForItem(index, songId) {
   markServiceElementDirty(serviceId, item);
   refreshPresenterForService(serviceId, { renderControls: false });
   if (!refreshPickedPraiseTitle(service, index, item)) renderCurrentServiceModuleDetail();
+  else rememberPickedProjection(service, item.id);
   updateSaveState();
   if (serviceSongHasMultipleSelectableVersions(song, item, service)) {
     showServiceSongVersionChoiceNotice([songServiceOptionLabel(song) || song.title || item.label || "찬양"]);

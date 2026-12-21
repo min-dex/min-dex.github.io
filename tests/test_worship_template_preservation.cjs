@@ -89,3 +89,41 @@ vm.runInContext(`
 }
 `,c);
 console.log('PASS section-local matching, fallback priority and normalized labels');
+vm.runInContext(`
+{
+  const svc={id:'pick-test',type_id:'wednesday',date:'2026-12-20'};
+  const rows=[{id:'target',song_id:'chosen'},{id:'other',raw_title:'draft'}];
+  state.services=[svc];
+  state.selectedServiceId=svc.id;
+  state.serviceItems[svc.id]=rows;
+  const arm=()=>withServiceItemsScope(()=>{
+    serviceItemsScopeCache.set(svc.id,{service:svc,projected:rows});
+    rememberPickedProjection(svc,'target');
+  });
+  arm();
+  assert.equal(dirtyModuleValue('service').items,rows);
+  assert.equal(readPickedProjection(svc,'other'),null);
+  assert.equal(readPickedProjection(svc,'target'),rows);
+  assert.equal(readPickedProjection(svc),null,'receipt cannot use a consumed pick');
+  arm();
+  rows[1].raw_title='new draft';
+  assert.equal(readPickedProjection(svc),null);
+  arm();
+  rows[0].song_id='newer';
+  assert.equal(readPickedProjection(svc,'target'),null);
+  arm();
+  state.serviceItems[svc.id]=rows.slice();
+  assert.equal(readPickedProjection(svc),null);
+  state.serviceItems[svc.id]=rows;
+  arm();
+  state.selectedServiceId='another';
+  assert.equal(readPickedProjection(svc),null);
+  state.selectedServiceId=svc.id;
+  arm();
+  state.templateElementSuppressions.set('removed',{id:'removed',service_id:svc.id});
+  assert.equal(readPickedProjection(svc),null);
+  arm();
+  setTimeout(()=>assert.equal(readPickedProjection(svc),null,'expired pick'),0);
+}
+`,c);
+console.log('PASS one-use picker projection, in-place edits, replaced rows, tab and suppression guards');
