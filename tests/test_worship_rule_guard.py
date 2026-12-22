@@ -265,7 +265,9 @@ class WorshipRuleGuardTests(unittest.TestCase):
         lifecycle = function_block(self.source, "runServiceSave")
         committed = function_block(self.source, "resolveAndSaveCommittedServiceItem")
 
-        self.assertIn("saveWorshipServiceElementPatch(service, item.id, options)", item_save)
+        self.assertLess(item_save.index("const scriptureSaveSnapshot = JSON.stringify(item)"), item_save.index("await validateServiceItemScriptureInput(item)"))
+        self.assertLess(item_save.index("await validateServiceItemScriptureInput(item)"), item_save.index("await saveWorshipServiceElementPatch(service, item.id, options, scriptureSaveSnapshot)"))
+        self.assertLess(patch.index("inputSignature !== validatedInput) throw new Error"), patch.index("await atomic.commit("))
         self.assertIn("await runServiceSave({ ...options, feedbackServiceId: serviceId, feedbackItemId: itemId }", item_save)
         self.assertIn("waitForServiceSave(options", item_save)
         self.assertIn("activeServiceSavePromise = savePromise", lifecycle)
