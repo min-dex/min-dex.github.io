@@ -417,18 +417,21 @@
    const {createServerState}=await import(`./mindex.server-state.mjs?v=${encodeURIComponent(window.MINDEX_RELEASE||'server-state')}`);
    const identityKey='mindex.server.identity:'+project;
    let token=localStorage.getItem(identityKey);
-   if(!/^[a-f0-9]{64}$/.test(token||'')){
+   const newDevice=!/^[a-f0-9]{64}$/.test(token||'');
+   if(newDevice){
     token=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');
     localStorage.setItem(identityKey,token);
    }
    const sessionKey='mindex.server.session:'+project;
    let session=sessionStorage.getItem(sessionKey);
-   if(!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(session||'')){
+   const newSession=!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(session||'');
+   if(newSession){
     session=crypto.randomUUID();sessionStorage.setItem(sessionKey,session);
    }
    const rpc=(name,args)=>client.rpc(name,args);
-   const next=Object.fromEntries(['shared','device','session'].map(name=>[name,createServerState({rpc,token,wakeHistory,scope:name==='session'?'session:'+session:name})]));
-   await Promise.all(Object.values(next).map(s=>s.load()));
+   const next=Object.fromEntries(['shared','device','session'].map(name=>[name,createServerState({rpc,token,wakeHistory,fresh:name==='device'?newDevice:name==='session'&&(newDevice||newSession),scope:name==='session'?'session:'+session:name})]));
+   // Only private namespaces minted in this call can start empty.
+   await Promise.all(Object.values(next).filter(s=>!s.ready).map(s=>s.load()));
    if(connection!==captured)throw Error('SERVER_STORAGE_PROJECT_CHANGED');
    let migrationSummary={confirmed:[],retained:[],archived:[]},removed=[];
    if(legacyProject){

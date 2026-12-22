@@ -110,6 +110,19 @@ def run(browser, url):
           warmed.addEventListener('loadeddata',()=>{clearTimeout(timer);resolve();},{once:true});
         });
       }
+      const retryDeck={index:0,slides:[clip,{...clip,videoSrc:videoSource}]};
+      const load=warmed.load;
+      let retries=0;
+      warmed.load=()=>{retries++};
+      try {
+        warmPresenterOutputNextVideo(retryDeck,{reconnect:true});
+        assert(!retries,'reconnect reloaded a healthy video');
+        Object.defineProperty(warmed,'error',{configurable:true,value:{code:2}});
+        warmPresenterOutputNextVideo({...retryDeck,index:1},{reconnect:true});
+        assert(!retries,'reconnect restarted the current video');
+        warmPresenterOutputNextVideo(retryDeck,{reconnect:true});
+        assert(retries===1,'reconnect missed failed upcoming video');
+      } finally {delete warmed.error;warmed.load=load;}
       const layer=document.createElement('div');
       document.body.append(layer);
       const mutations=new MutationObserver(()=>{});

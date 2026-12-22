@@ -4,7 +4,7 @@ const testIsolation = require("./test-isolation").configureTestIsolation({ app, 
 globalThis.__mindexTestIsolation = testIsolation;
 const { createUpdateController } = require("./updater");
 const { importKeynoteDeck } = require("./keynote-importer");
-const { pathToFileURL } = require('node:url');
+const { URL, pathToFileURL } = require('node:url');
 const { mediaPackRedirect, readMediaManifest } = require("./shared-media-pack");
 const { createOfflineWorship } = require("./offline-worship");
 const offlineWorship = createOfflineWorship(path.join(app.getPath("userData"), "offline-worship"), app.getAppPath());
@@ -109,6 +109,16 @@ function createMainWindow() {
     },
   });
 
+  const controller = mainWindow;
+  let lastRecovery = -Infinity;
+  controller.webContents.on('render-process-gone', (_, details) => {
+    if (controller !== mainWindow || controller.isDestroyed() || details.reason === 'clean-exit') return;
+    // Keep the session storage and the independent output alive. Bound crash loops.
+    const now = Date.now();
+    if (now - lastRecovery < 30000) return;
+    lastRecovery = now;
+    controller.webContents.reload();
+  });
   closeGuard.bind(mainWindow);
   bindMainWindowReloadShortcut(mainWindow);
   mainWindow.once("ready-to-show", () => mainWindow.show());
@@ -229,8 +239,45 @@ function createPresenterWindow({ url, targetRect, alwaysOnTop = false } = {}) {
     output.close();
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('mindex:presenter-start-failed');
   }, 30000);
-  output.once('closed', () => clearTimeout(startupTimeout));
-  presenterWindow.on("closed", () => {
+  const session = new URL(url || '', 'file:///').searchParams.get('outputSession');
+  const active = () => output === presenterWindow && !output.isDestroyed();
+  let leavingFullscreen = false, returnedDisplay = null;
+  const afterExit = () => {
+    leavingFullscreen = false;
+    if (returnedDisplay) added(null, returnedDisplay);
+  };
+  const removed = (_, display) => {
+    if (!active() || display.id !== targetDisplay.id || targetDisplay.internal) return;
+    output._mindexMissing = true;
+    returnedDisplay = null;
+    if (process.platform === 'darwin' && output.isFullScreen() && !leavingFullscreen) {
+      leavingFullscreen = true;
+      output.once('leave-full-screen', afterExit);
+    }
+    output.setFullScreen(false);
+    output.hide();
+  };
+  const added = (_, display) => {
+    if (!active() || !output._mindexMissing || display.id !== targetDisplay.id) return;
+    if (leavingFullscreen && output.isFullScreen()) { returnedDisplay = display; return; }
+    returnedDisplay = null;
+    output._mindexMissing = false;
+    output.setBounds(display.bounds);
+    if (output._mindexFirstFrame) {
+      output.setFullScreen(true);
+      output.showInactive();
+    }
+  };
+  screen.on('display-removed', removed);
+  screen.on('display-added', added);
+  output.webContents.once('render-process-gone', () => { if (active()) output.destroy(); });
+  output.once("closed", () => {
+    clearTimeout(startupTimeout);
+    output.removeListener('leave-full-screen', afterExit);
+    screen.removeListener('display-removed', removed);
+    screen.removeListener('display-added', added);
+    if (output !== presenterWindow) return;
+    if (session && mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('mindex:presenter-lost', session);
     presenterWindow = null;
     updateController?.publish();
   });
@@ -331,6 +378,7 @@ ipcMain.handle('mindex:presenter-frame-ready', event => {
     || event.senderFrame !== output.webContents.mainFrame) return {ok:false,reason:'untrusted-window'};
   if (!output._mindexFirstFrame) {
     output._mindexFirstFrame = true;
+    if (output._mindexMissing) return {ok:true};
     output.setFullScreen(true);
     output.show();
     output.focus();
@@ -347,7 +395,7 @@ ipcMain.handle("mindex:close-presenter", event => {
 
 ipcMain.handle("mindex:fullscreen-presenter", event => {
   if (!isControllerRequest(event)) return { ok: false, reason: "untrusted-window" };
-  if (!presenterWindow || presenterWindow.isDestroyed()) return { ok: false, reason: "presenter-window-unavailable" };
+  if (!presenterWindow || presenterWindow.isDestroyed() || presenterWindow._mindexMissing) return { ok: false, reason: "presenter-window-unavailable" };
   presenterWindow.setFullScreen(true);
   presenterWindow.focus();
   return { ok: true };
@@ -397,6 +445,11 @@ ipcMain.handle('mindex:keynote-bridge-request',async(event,payload)=>{
 });
 
 app.whenReady().then(() => {
+  const refreshDisplays = () => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('mindex:displays-changed');
+  };
+  screen.on('display-added', refreshDisplays);
+  screen.on('display-removed', refreshDisplays);
   if (updatesEnabled() && require('../mindex-build.json').channel==='internal'
       && require('./ui-pack').supportsUiPack(process.platform, process.arch)) {
     if (!app.requestSingleInstanceLock()) { app.quit(); return; }

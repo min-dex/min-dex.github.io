@@ -427,11 +427,11 @@ and 5px textarea side padding to avoid nested panel gutters.
 ## Startup branding and recovery · 2026-10-15
 
 - Keep the centered cross/MINDEX identity. Both marks fade in together from transparent over
-  500ms with ease-in-out, without position changes or stagger. Exit opacity
-  takes 220ms. When initial data
+  140ms with ease-in-out, without position changes or stagger. Exit opacity
+  takes 40ms. When initial data
   finishes early, complete only the running reveal before exposing the shell.
   Reduced-motion users have no reveal or artificial minimum wait.
-- Initial auth/data readiness still owns dismissal. Never reopen startup
+- After auth, the shell can open while the initial data loads. Never reopen startup
   branding for later background requests or restore the home-icon spinner.
 - Release lookup aborts after 3s and uses the index-pinned version. Required
   styles must load before scripts execute; CSS and script loads fail after 15s.

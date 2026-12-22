@@ -76,12 +76,54 @@
     if (snapshot && signature(snapshot.status)===signature(status)) counters.hits++; else counters.misses++;
     return snapshot;
   }
-  async function write(client,prepared,{scope=''}={}) {
+  // Reserve the generation first so a remove or newer write always wins.
+  function afterFirstPaint() {
+    return new Promise(resolve => {
+      if (typeof root.requestAnimationFrame !== 'function') return resolve();
+      let frame;
+      const finish = () => {
+        clearTimeout(timer);
+        root.cancelAnimationFrame(frame);
+        resolve();
+      };
+      const timer = setTimeout(finish, 500);
+      frame = root.requestAnimationFrame(() => { frame = root.requestAnimationFrame(finish); });
+    });
+  }
+  // Keep large, disposable snapshots from blocking the first interactive frames.
+  // Rows are private to the catalog loader and stay immutable during this write.
+  async function encodeDeferred(prepared,id,token) {
+    const {status,records}=prepared;
+    const chunks=[];
+    let start=0;
+    while (start<records.length) {
+      const sliceStart=performance.now();
+      do {
+        const end=Math.min(start+128,records.length);
+        chunks.push(JSON.stringify(records.slice(start,end)).slice(1,-1));
+        start=end;
+      } while (start<records.length && performance.now()-sliceStart<3);
+      if (start<records.length) {
+        if (typeof root.scheduler?.yield==='function') await root.scheduler.yield();
+        else await new Promise(resolve=>setTimeout(resolve,0));
+        if (generations.get(id)!==token) return null;
+      }
+    }
+    return '{"status":'+JSON.stringify(status)+',"records":['+chunks.join(',')+']}';
+  }
+  async function write(client,prepared,{scope='',defer=false}={}) {
     try {
       const stamp=signature(prepared?.status),id=await key(client,scope);
       if (!stamp || !id || !Array.isArray(prepared.records) || prepared.records.length!==prepared.status.recordCount) return false;
       const token=(generations.get(id)||0)+1; generations.set(id,token);
-      const body=JSON.stringify({status:prepared.status,records:prepared.records});
+      if (defer) {
+        await afterFirstPaint();
+        if (generations.get(id)!==token) return false;
+      }
+      const body=defer && prepared.records.length>128
+        ? await encodeDeferred(prepared,id,token)
+        : JSON.stringify({status:prepared.status,records:prepared.records});
+      if (body===null || generations.get(id)!==token) return false;
       const bytes=new TextEncoder().encode(body);
       if (bytes.byteLength > LIMIT) return false;
       const digest=await hash(bytes);
@@ -94,7 +136,19 @@
       return !!result;
     } catch { counters.failures++; return false; }
   }
-  const api=Object.freeze({read,write,remove,stats:()=>({...counters})});
+  // A missing database proves both public scopes are cold. Unknown means normal reads.
+  async function isCold() {
+    if (!root.indexedDB?.databases) return false;
+    let timer;
+    try {
+      return await Promise.race([
+        root.indexedDB.databases().then(list => !list.some(item => item.name === DB)),
+        new Promise(resolve => { timer=setTimeout(()=>resolve(false),50); }),
+      ]);
+    } catch { return false; }
+    finally { clearTimeout(timer); }
+  }
+  const api=Object.freeze({read,write,remove,isCold,stats:()=>({...counters})});
   root.MindexCatalogCache=api;
   if (typeof module!=='undefined' && module.exports) module.exports=api;
 })(typeof globalThis!=='undefined' ? globalThis : this);

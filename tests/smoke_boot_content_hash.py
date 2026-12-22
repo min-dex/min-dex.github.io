@@ -48,6 +48,12 @@ try:
                     for u in local:
                         assert sum(r.split('?')[0] == u.split('?')[0] for r in requests if '/vendor/' not in r) == 1, u
                 assert page.evaluate('MINDEX_RELEASE') == release
+                # Dynamic storage import uses the selected release, even on hash-staged pages.
+                state_urls = page.locator('link[rel=modulepreload][href*="mindex.server-state.mjs"]').evaluate_all('(links)=>links.map(link=>link.href)')
+                selected = [u for u in state_urls if parse_qs(urlsplit(u).query).get('v') == [release]]
+                assert len(selected) == 1, state_urls
+                page.evaluate("async url => { await import(url); }", selected[0])
+                assert requests.count(selected[0]) == 1, (engine, release, selected)
                 page.close()
             print('PASS content-hash boot URLs for own release, version URLs for newer release', engine, flush=True)
             browser.close()

@@ -13,10 +13,11 @@
     if(m.kind==='song')globalThis.MindexPresenterFreshness?.notify(m.recordId);
     remember(m.id);if(m.kind==='service-list')window.MINDEX_SERVICE_LIST_LIVE?.invalidate();pending.set(identity(m),m);schedule();
   }
-  function publish(kind,recordId){
+  function publish(kind,recordId,savedSong){
     if(!state.config.url||!recordId)return;
     const m={id:createUuid(),project:state.config.url,kind,recordId};remember(m.id);
-    if(kind==='song')globalThis.MindexPresenterFreshness?.notify(recordId);
+    if(kind==='song' && !(savedSong?.id===recordId && globalThis.MindexPresenterFreshness?.acceptLyrics?.(savedSong)))
+      globalThis.MindexPresenterFreshness?.notify(recordId);
     if(kind==='setlist-archive'||kind==='bulletin-template'){pending.set(identity(m),m);schedule();}
     try{channel?.postMessage(m);}catch{}
     connectDepartmentRealtime();
@@ -192,13 +193,11 @@
     if(repository){
       if(recordId){
         const records=await repository.read([recordId]);
-        const fresh=new Map(oldCatalog.ids().map(id=>[id,oldCatalog.get(id)]));
-        for(const record of records)fresh.set(record.id,record);
-        catalog=globalThis.MindexSingleSong.createCatalog([...fresh.values()]);
+        catalog=oldCatalog.withRecords(records);
       }else{
-        const prepared=await globalThis.MindexSingleSong.loadActivation(client,singleSongPersistentCacheOptions());
+        const prepared=await globalThis.MindexSingleSong.loadActivation(client,{...singleSongPersistentCacheOptions(),searchOnly:true});
         if(prepared.phase!=='native')throw Error('Praise storage changed during entry');
-        catalog=globalThis.MindexSingleSong.createCatalog(prepared.records);
+        catalog=globalThis.MindexSingleSong.createCatalog(oldCatalog?.keepDetail ? prepared.records.map(oldCatalog.keepDetail) : prepared.records);
       }
       next=catalog.ids().map(id=>catalog.appSong(id));
     }else{

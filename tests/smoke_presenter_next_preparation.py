@@ -9,7 +9,7 @@ try:
             page = browser.new_page()
             page.route("**/*supabase*/**", lambda route: route.abort())
             page.goto(url, wait_until="domcontentloaded")
-            page.wait_for_function("typeof state !== \"undefined\" && typeof compactSearchValue === \"function\" && !document.body.classList.contains('ui-booting') && (typeof prepareNextServiceFromPresenter === 'function')")
+            page.wait_for_function("typeof state !== \"undefined\" && typeof compactSearchValue === \"function\" && !document.body.classList.contains('ui-booting') && !!window.MindexPresenterFreshness && (typeof prepareNextServiceFromPresenter === 'function')")
             print(engine, page.evaluate("""async () => {
               const check = (value, label) => { if (!value) throw Error(label); };
               const previous = {
@@ -46,13 +46,17 @@ try:
                 state.selectedServiceTypeId = first.type_id;
                 preparePresenterService(first.id);
                 state.presenter.outputWindow = { closed: false };
+                const linked = () => Object.assign(state.serviceMusic,{mode:'presenter-audio',ownerServiceId:first.id,sourceKey:'test.mp3',playing:true});
+                linked();
                 await prepareNextServiceFromPresenter(first.id, { nextServiceId: youth.id });
+                check(!state.serviceMusic.playing && !state.serviceMusic.sourceKey,'old service audio survived transfer');
                 check(state.selectedServiceId === youth.id, 'live selection did not move');
                 check(state.presenter.viewServiceId === youth.id, 'live view did not move');
                 check(state.presenter.serviceId === youth.id, 'live output did not switch service');
                 check(isPresenterOutputWindowOpen(), 'live output closed');
                 const oldCan=canUseClientData,oldHydrate=hydratePresenterServiceData,oldDirty=hasDirtyChanges,oldConfirm=confirmSaveBeforeLeaving;
                 state.selectedServiceId=first.id;preparePresenterService(first.id);
+                linked();
                 const oldWindow=state.presenter.outputWindow,oldSlides=state.presenter.slides;
                 canUseClientData=()=>true;state.loadedWorshipServiceIds.delete(youth.id);
                 hydratePresenterServiceData=async()=>{throw Error('fixture offline')};
@@ -66,6 +70,7 @@ try:
                 const pending=prepareNextServiceFromPresenter(first.id,{nextServiceId:youth.id});
                 state.selectedServiceId='other';release();await pending;
                 check(state.presenter.serviceId===first.id,'stale preparation changed output');
+                check(state.serviceMusic.playing && state.serviceMusic.sourceKey==='test.mp3','failed or cancelled preparation stopped audio');
                 canUseClientData=oldCan;hydratePresenterServiceData=oldHydrate;hasDirtyChanges=oldDirty;confirmSaveBeforeLeaving=oldConfirm;
                 return 'PASS next preparation moves live output to target without closing window';
               } finally {

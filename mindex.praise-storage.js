@@ -36,8 +36,7 @@ async function discardPraiseEditorChanges() {
     if (nativeRecord) {
       const catalog = state.singleSongCatalog;
       if (catalog.get(song.id).revision > nativeRecord.revision) throw new Error("SONG_READ_STALE");
-      state.singleSongCatalog = globalThis.MindexSingleSong.createCatalog(
-        catalog.ids().map(id => id === song.id ? nativeRecord : catalog.get(id)));
+      state.singleSongCatalog = catalog.withRecords([nativeRecord]);
     }
     state.songs = state.songs.map(item => item === song ? fresh : item);
     praisePendingSaves.delete(song);
@@ -54,10 +53,11 @@ async function discardPraiseEditorChanges() {
   }
 }
 
-async function saveSongMeta(liveSong) {
+async function saveSongMeta(liveSong, receipt = {}) {
   if (liveSong?._singleSongRecord) {
     if (!state.singleSongRepository) throw new Error("SINGLE_SONG_REPOSITORY_REQUIRED");
     const record = state.singleSongCatalog.get(liveSong.id);
+    if (record.searchOnly || liveSong._searchOnly) throw Error('곡 원본을 불러온 뒤 저장해 주세요.');
     const version = liveSong.versions?.[0];
     if (liveSong.versions?.length !== 1 || version?.id !== liveSong.id) throw new Error("SINGLE_SONG_IDENTITY_CHANGED");
     const repository = state.singleSongRepository;
@@ -83,8 +83,7 @@ async function saveSongMeta(liveSong) {
     }
     praisePendingSaves.delete(liveSong);
     if (repository !== state.singleSongRepository) return false;
-    const records = state.singleSongCatalog.ids().map(id => id === saved.id ? saved : state.singleSongCatalog.get(id));
-    state.singleSongCatalog = globalThis.MindexSingleSong.createCatalog(records);
+    state.singleSongCatalog = state.singleSongCatalog.withRecords([saved]);
     const savedSong = state.singleSongCatalog.appSong(saved.id);
     const unchanged = JSON.stringify(liveSong) === JSON.stringify(before) && JSON.stringify(state.forms) === formsBefore;
     const { mergeEditorDraft } = await import(`./mindex.draft-merge.mjs?v=${encodeURIComponent(window.MINDEX_RELEASE || "draft-merge")}`);
@@ -92,6 +91,7 @@ async function saveSongMeta(liveSong) {
     state.cleanFingerprints.praise = JSON.stringify(dirtyComparableValue({song:savedSong,versionId:saved.id,forms:savedSong.versions[0].forms||[]}));
     if (!unchanged) { state.dirty.song = true; state.dirty.forms = true; }
     clearSearchCaches();
+    receipt.song = savedSong;
     return unchanged;
   }
   const client = state.client, project = state.config.url;
@@ -200,6 +200,7 @@ async function saveSongMeta(liveSong) {
   }
   if (!unchanged && getSelectedSong() === liveSong) {state.dirty.song=true;state.dirty.forms=true;}
   clearSearchCaches();
+  receipt.song = saved;
   return unchanged;
 }
 
@@ -216,12 +217,7 @@ async function mutateSingleSong(operation, input, scope) {
   if (!repository?.mutate) throw new Error("SINGLE_SONG_LIFECYCLE_REQUIRED");
   const result = await repository.mutate(operation,input,scope);
   if (repository !== state.singleSongRepository) throw new Error("SINGLE_SONG_REPOSITORY_CHANGED");
-  const cached = new Map(state.singleSongCatalog.ids().map(id=>[id,state.singleSongCatalog.get(id)]));
-  for (const id of result.deleted) cached.delete(id);
-  for (const record of result.records) {
-    if (!cached.has(record.id) || record.revision >= cached.get(record.id).revision) cached.set(record.id,record);
-  }
-  state.singleSongCatalog = globalThis.MindexSingleSong.createCatalog([...cached.values()]);
+  state.singleSongCatalog = state.singleSongCatalog.withRecords(result.records,result.deleted);
   // Relationship writes never replace an editor's lyrics or a late title edit.
   state.songs = state.songs.filter(song=>!result.deleted.includes(song.id));
   for (const record of result.records) {
@@ -292,6 +288,7 @@ async function addSingleSongArrangement(song) {
   const pending=state.singleSongRepository.pendingMutation?.(`arrangement:${song.id}`);
   const name=pending?.content?.name ?? prompt("새 판본 이름 (가사는 복사하고 음원은 별도로 등록)","새 판본");if (name===null) return;
   const source=state.singleSongCatalog.get(song.id);
+  if(source.searchOnly)throw Error('곡 원본을 불러온 뒤 판본을 추가해 주세요.');
   const metadata=structuredClone(source.metadata);
   for (const key of ["id","versions","related_song_ids","same_song_ids","_singleSongRecord","_singleSongRevision"]) delete metadata[key];
   // Match existing add-version behavior: new units, identical lyrics, no inherited audio/timing.
@@ -342,11 +339,11 @@ async function ensureSingleSongActivation() {
     return singleSongActivationPending.promise;
   }
   const promise = (async () => {
-    const prepared = await globalThis.MindexSingleSong.loadActivation(client,singleSongPersistentCacheOptions());
+    const prepared = await globalThis.MindexSingleSong.loadActivation(client,{...singleSongPersistentCacheOptions(),searchOnly:true,catalogOnly:true});
     if (state.client !== client) throw new Error("PRAISE_STORAGE_CLIENT_CHANGED");
     if (prepared.phase === 'legacy') return false;
     if (state.saving || Object.values(state.dirty || {}).some(Boolean)) throw new Error("미저장 입력을 보존한 뒤 다시 열어 주세요.");
-    const catalog = globalThis.MindexSingleSong.createCatalog(prepared.records);
+    const catalog = prepared.catalog ?? globalThis.MindexSingleSong.createCatalog(prepared.records);
     state.singleSongStorage = 'native';
     state.singleSongCatalog = catalog;
     state.singleSongRepository = prepared.repository;
@@ -411,10 +408,10 @@ async function refreshNativeSongList(context) {
   if (verified) return true;
   // The manifest changed or a targeted read replaced the visible catalog.
   // Reconcile against the last complete snapshot, including additions/deletions.
-  const prepared = await globalThis.MindexSingleSong.loadActivation(client,singleSongPersistentCacheOptions());
+  const prepared = await globalThis.MindexSingleSong.loadActivation(client,{...singleSongPersistentCacheOptions(),searchOnly:true});
   if (!current()) return false;
   if (prepared.phase !== 'native') throw Error('PRAISE_STORAGE_CHANGED');
-  const next = globalThis.MindexSingleSong.createCatalog(prepared.records);
+  const next = globalThis.MindexSingleSong.createCatalog(catalog.keepDetail ? prepared.records.map(catalog.keepDetail) : prepared.records);
   const ids = next.ids();
   if (context.selectedSongId && !ids.includes(context.selectedSongId)
     && songs.some(song => song.id === context.selectedSongId)) {
@@ -468,12 +465,12 @@ async function readSingleSongs(ids) {
   if (repository !== state.singleSongRepository) throw new Error("SINGLE_SONG_REPOSITORY_CHANGED");
   const visible = state.singleSongCatalog;
   if (visible.matchesRecord && rows.every(visible.matchesRecord)) return ids.map(id => visible.appSong(id));
-  const cached = new Map(visible.ids().map(id => [id, visible.get(id)]));
-  for (const row of rows) {
-    for (const alias of row.previousIds || []) cached.delete(alias);
-    if (!cached.has(row.id) || row.revision >= (cached.get(row.id).revision ?? -1)) cached.set(row.id, row);
+  const next = visible.withRecords(rows);
+  const receipt = singleSongCatalogReadReceipts.get(visible);
+  if (receipt && rows.every(visible.sameRevision)) {
+    singleSongCatalogReadReceipts.set(next,receipt);
   }
-  state.singleSongCatalog = globalThis.MindexSingleSong.createCatalog([...cached.values()]);
+  state.singleSongCatalog = next;
   return ids.map(id => state.singleSongCatalog.appSong(id));
 }
 
@@ -817,4 +814,34 @@ async function runFormAction(action, index) {
   renderDetail();
   updateSaveState();
   if (shouldAutoSave) await saveAll();
+}
+
+// Search rows can drive the list and worship lookup, never the editable song.
+const searchDetailReads = new WeakMap();
+function requestPraiseDetail(song) {
+  refs.detailPane.innerHTML = renderLoadingDetail();
+  if (searchDetailReads.has(song)) return searchDetailReads.get(song);
+  const repository=state.singleSongRepository, client=state.client;
+  const current=()=>state.client===client && state.singleSongRepository===repository
+    && state.module==='praise' && getSelectedSong()===song && !state.dirty.song && !state.dirty.forms;
+  const read=(async()=>{
+    const [row]=await repository.read([song.id]);
+    if(!current())return;
+    const catalog=state.singleSongCatalog;
+    if(!row || row.searchOnly || row.id!==song.id || row.revision<song._singleSongRevision
+      || row.revision<catalog.get(song.id).revision) throw Error('SONG_READ_STALE');
+    const next=catalog.withRecords([row]);
+    const full=next.appSong(row.id);
+    const receipt=singleSongCatalogReadReceipts.get(catalog);
+    if(receipt && row.revision===song._singleSongRevision) singleSongCatalogReadReceipts.set(next,receipt);
+    state.singleSongCatalog=next;
+    state.songs=state.songs.map(item=>item===song?full:item);
+    clearSearchCaches();
+    state.selectedVersionId=full.id;
+    await loadForms(full.id);
+  })().catch(()=>{
+    if(current())refs.detailPane.innerHTML='<button class="btn secondary" type="button" onclick="renderDetail()">곡을 불러오지 못했습니다. 다시 시도</button>';
+  }).finally(()=>searchDetailReads.delete(song));
+  searchDetailReads.set(song,read);
+  return read;
 }

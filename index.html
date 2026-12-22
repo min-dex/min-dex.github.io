@@ -42,7 +42,7 @@
         pointer-events: none;
         opacity: 0;
         visibility: hidden;
-        transition: opacity 220ms ease-out, visibility 0s 220ms;
+        transition: opacity 40ms ease-out, visibility 0s 40ms;
       }
       body.ui-booting .mindex-boot {
         opacity: 1;
@@ -61,8 +61,8 @@
         font: 700 22px/1 system-ui, sans-serif;
         letter-spacing: 5px;
       }
-      .mindex-boot-cross { animation: mindex-boot-reveal 500ms ease-in-out both; }
-      .mindex-boot-wordmark { animation: mindex-boot-reveal 500ms ease-in-out both; }
+      .mindex-boot-cross { animation: mindex-boot-reveal 140ms ease-in-out both; }
+      .mindex-boot-wordmark { animation: mindex-boot-reveal 140ms ease-in-out both; }
       .mindex-boot-feedback { display: grid; justify-items: center; gap: 5px; width: 200px; margin-top: 10px; }
       .mindex-loading-row { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 20px; font: 500 14px/20px system-ui, sans-serif; color: var(--ink-3, color-mix(in srgb, var(--mindex-boot-ink, #f3f3ef) 70%, transparent)); }
       .mindex-loading-spinner { box-sizing: border-box; flex: 0 0 16px; width: 16px; height: 16px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: mindex-boot-spin 1s linear infinite; }
@@ -262,9 +262,9 @@
     </script>
     <script>
       (() => {
-        const fallbackVersion = "20261220-form-halves";
+        const fallbackVersion = "20261222-stability-141";
         globalThis.MINDEX_SINGLE_SONG_BOOTSTRAP_READY = true;
-        const compiledAppVersion = "20261220-form-halves";
+        const compiledAppVersion = "20261222-stability-141";
         // Pages staging fills this with content hashes of the published files.
         // Unchanged files then keep their URL across releases; source stays {}.
         const fallbackAssets = {};
@@ -283,6 +283,26 @@
           "styles.calendar.css", "styles.monitor.css", "styles.praise-media.css", "styles.presenter-media.css",
         ];
         const retryUrl = new URL(location.href);
+        // A session-bound projector receives a verified deck from its controller.
+        // Keep the ordered loader and all rendering, transport and recovery dependencies.
+        if (document.documentElement.classList.contains("presenter-output-document")
+            && retryUrl.searchParams.get("outputSession")) {
+          const controllerOnly = new Set([
+            "vendor/supabase-js.min.js", "mindex.catalog-cache.js", "mindex.single-song.js",
+            "mindex.praise-selection.js", "mindex.praise-storage.js",
+            "mindex.setlist-links.js", "mindex.manuals.js",
+            "mindex.bulletin-forest.js", "mindex.worship-source.js", "mindex.service-entry.js",
+            "mindex.page-tab-session.js", "mindex.editor-drafts.js", "mindex.draft-handoff.js",
+            "mindex.live-update.js", "mindex.worship-live.js", "mindex.content-live.js",
+            "mindex.service-list-live.js", "mindex.archive-live.js", "mindex.product-info.js",
+            "styles.bulletin.css", "styles.calendar.css",
+          ]);
+          for (const files of [modules, styles]) {
+            for (let i = files.length - 1; i >= 0; i--) {
+              if (controllerOnly.has(files[i])) files.splice(i, 1);
+            }
+          }
+        }
         const retry = retryUrl.searchParams.get("mindex-retry");
         const retryStamp = /^\d{1,16}$/.test(retry || "") ? retry : "";
         if (retryStamp) {
@@ -450,7 +470,11 @@
           preloadScript("app.js", version);
           modules.forEach((module) => preloadScript(module, version));
           if (!document.documentElement.classList.contains("presenter-output-document")) {
-            for (const href of [`./mindex.worship-atomic-client.mjs?v=${encodeURIComponent(version)}`, "./mindex.worship-store.mjs?v=burst-cleanup-20261224"]) {
+            for (const href of [
+              `./mindex.server-state.mjs?v=${encodeURIComponent(version)}`,
+              `./mindex.worship-atomic-client.mjs?v=${encodeURIComponent(version)}`,
+              "./mindex.worship-store.mjs?v=burst-cleanup-20261224",
+            ]) {
               if ([...document.querySelectorAll('link[rel="modulepreload"]')].some(link => link.getAttribute("href") === href)) continue;
               const link = document.createElement("link");link.rel = "modulepreload";link.href = href;document.head.append(link);
             }

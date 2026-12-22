@@ -293,7 +293,7 @@ export function createWorshipAtomicClient({rpc, journal, namespace = '', makeId 
         return true;
       } catch (error) { await reject(id, error); }
     },
-    async commit(input, snapshot) {
+    async commit(input, snapshot, reconnectAttempt = false) {
       const id = input.serviceId;
       const cleanup = store.cleanup(id);
       if (cleanup) {
@@ -312,7 +312,24 @@ export function createWorshipAtomicClient({rpc, journal, namespace = '', makeId 
       if (pending) {
         // An uncertain earlier request is resolved first. Its receipt must never
         // acknowledge the newer draft submitted by this click.
-        try { await store.retry(id); } catch (error) { await reject(id, error); }
+        const baseline = store.baseline(id)?.aggregate;
+        let identical = false;
+        if (baseline && pending.operation === 'save' && input.rows) {
+          const {requestId, protocolVersion, ...original} = pending.request;
+          const next = prepareProtocol(prepareWorshipRowsCommit({...input, baseline}));
+          // The regenerated document timestamp is the only non-content field.
+          if (next.document && original.document) {
+            delete next.document.updatedAt;
+            delete original.document.updatedAt;
+          }
+          identical = protocolVersion === 1 && sameJson(original, next);
+        }
+        if (reconnectAttempt && !identical) throw new Error('PENDING_REQUEST_REQUIRES_RESOLUTION');
+        let receipt;
+        try { receipt = await store.retry(id); } catch (error) { await reject(id, error); }
+        if (identical && !receipt.deleted && receipt.aggregate?.revision === receipt.committedRevision) {
+          return receipt.aggregate;
+        }
         reloadRequired.add(id);
         throw new Error('ATOMIC_RETRY_COMMITTED_RELOAD_REQUIRED');
       }

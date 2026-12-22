@@ -37,13 +37,13 @@ function runPresenterAction(action, serviceId = state.selectedServiceId, options
   if (action !== "open" && isPresenterOutputWindowOpen() && p.serviceId && p.serviceId !== serviceId) return;
 
   if (action === "open") {
-    if (p.outputWindow?.closed) stopPresenterOutput(p.serviceId);
+    if (p.outputWindow?.closed) interruptPresenterOutput();
     preparePresenterService(serviceId);
     p.pptxProgress = null;
     const launchIndex = presenterSelectedLaunchIndex(serviceId);
     if (launchIndex !== null && isValidPresenterIndex(launchIndex, p.slides.length)) p.index = launchIndex;
     clearPresenterBoardSelection({ render: false });
-    p.safetyBlank = false;
+    if (!p.interruption || launchIndex !== null) p.safetyBlank = false;
     return openPresenterOutput(serviceId, options);
   }
 
@@ -152,11 +152,11 @@ async function prepareNextServiceFromPresenter(serviceId = state.selectedService
   if (shouldSwitchPresenter) {
     state.presenter.index = 0;
     state.presenter.safetyBlank = false;
-    state.presenter.liveScripture = {
-      ...state.presenter.liveScripture,
-      active: false,
-      slide: null,
-    };
+    const music = state.serviceMusic;
+    if (next.id !== serviceId && music.mode === "presenter-audio" && (!music.ownerServiceId || music.ownerServiceId === serviceId)) {
+      stopServiceMusicPlayback({ clearSource: true, mode: "manual", render: false });
+    }
+    state.presenter.liveScripture = { ...state.presenter.liveScripture, active: false, slide: null };
     state.presenter.livePraise = emptyLivePraiseState(state.presenter.livePraise?.draft || state.presenter.livePraise?.query || "");
     publishPresenterState();
   }
@@ -379,6 +379,8 @@ function stopPresenterOutput(serviceId = state.presenter.serviceId) {
   } catch {}
   const closeDesktopOutput = window.mindexElectron?.closePresenterOutput;
   if (closeDesktopOutput) closeDesktopOutput().catch?.(() => {});
+  state.presenter.interruption = null;
+  state.presenter.videoHealth = null;
   state.presenter.jumpDraft = "";
   state.presenter.restorePayload = null;
   // Explicit stop ends this run. A later launch may use only a new selection.
@@ -495,6 +497,9 @@ async function openPresenterOutput(serviceId = state.selectedServiceId, options 
   if (!serviceId) return;
   if (serviceNavigationBlocked(serviceId)) return;
   if (!globalThis.MindexPresenterFreshness) { showToast("송출 준비 기능을 불러오는 중입니다. 잠시 후 다시 시도해 주세요.", "info"); return; }
+  // Keep the preview only across this launch. Verification still rebuilds
+  // the deck from fresh records before any frame can be published.
+  const preview = presenterSlideBuildCache.get(serviceId);
   if (!await globalThis.MindexPresenterFreshness.beforeOpen(serviceId, options)) return;
   preparePresenterService(serviceId);
   if (!isPresenterOutputWindowOpen()) {
@@ -503,13 +508,13 @@ async function openPresenterOutput(serviceId = state.selectedServiceId, options 
   }
   globalThis.MindexPresenterLifetime?.claim(state.presenter.outputSessionId);
   const outputGeneration = beginPresenterOutputGeneration(serviceId);
+  armPresenterRecovery(serviceId);
   publishPresenterState({ force: true });
   state.presenter.outputStopAt = 0;
   state.presenter.outputStoppingClientId = "";
   state.presenter.outputPendingAt = Date.now();
   state.presenter.outputBlockedAt = 0;
   state.presenter.outputAttemptServiceId = serviceId;
-  renderPresenterControlState(serviceId);
 
   const existingWindow = presenterOutputWindowRef();
   if (existingWindow) {
@@ -517,7 +522,7 @@ async function openPresenterOutput(serviceId = state.selectedServiceId, options 
     startPresenterOutputWindowMonitor(serviceId);
     existingWindow.focus?.();
     schedulePresenterOutputPublish(serviceId, outputGeneration);
-    renderPresenterControlState(serviceId);
+    renderPresenterControlState(serviceId, false, preview);
     hydratePresenterOutputInBackground(serviceId, null, outputGeneration);
     return;
   }
@@ -525,11 +530,14 @@ async function openPresenterOutput(serviceId = state.selectedServiceId, options 
     publishPresenterState();
     startPresenterOutputWindowMonitor(serviceId);
     schedulePresenterOutputPublish(serviceId, outputGeneration);
-    renderPresenterControlState(serviceId);
+    renderPresenterControlState(serviceId, false, preview);
     hydratePresenterOutputInBackground(serviceId, null, outputGeneration);
     return;
   }
 
+  // Reserved browser windows and heartbeat connections already rendered
+  // above. Only a new window needs a separate pending-state render.
+  renderPresenterControlState(serviceId);
   // Display detection is an explicit, permission-gated action. Reuse only a
   // previously detected target here so opening the output is never delayed or
   // blocked by the Screen Details API.
@@ -599,7 +607,7 @@ function schedulePresenterOutputPublish(serviceId, generation, delay = 250) {
 
 function hydratePresenterOutputInBackground(serviceId, outputWindow = null, generation = state.presenter.outputGeneration) {
   if (window.MindexOfflineWorship?.has(serviceId)) return;
-  void hydratePresenterServiceData(serviceId).then(() => {
+  void hydratePresenterServiceData(serviceId, "live").then(() => {
     if (!isCurrentPresenterOutputGeneration(serviceId, generation)) return;
     preparePresenterService(serviceId);
     publishPresenterState();
@@ -652,26 +660,25 @@ function presenterOutputWindowFeatures(targetRect = null) {
 
 function startPresenterOutputWindowMonitor(serviceId) {
   stopPresenterOutputWindowMonitor();
+  let previousTick = Date.now(), graceUntil = 0;
   state.presenter.outputWindowMonitor = window.setInterval(() => {
-    // A closed Window is proof of user exit; missing heartbeat alone is not.
-    if (state.presenter.outputWindow?.closed) {
-      stopPresenterOutput(serviceId);
-      return;
-    }
+    if (state.presenter.outputWindow?.closed) return interruptPresenterOutput();
+    const now = Date.now(), resumed = now - previousTick > PRESENTER_OUTPUT_HEARTBEAT_TTL_MS;
+    previousTick = now;
     if (isPresenterOutputWindowOpen()) {
-      if (state.presenter.outputPendingAt && !isPresenterOutputHeartbeatOpen() && serviceId) {
-        renderPresenterControlState(serviceId);
-      }
+      graceUntil = 0;
+      if (state.presenter.outputPendingAt && !isPresenterOutputHeartbeatOpen() && serviceId) renderPresenterControlState(serviceId);
       return;
     }
+    // After sleep the controller timer can run before the output heartbeat.
+    if (resumed && !graceUntil && state.presenter.outputConnectedAt) graceUntil = now + PRESENTER_OUTPUT_HEARTBEAT_TTL_MS;
+    if (now < graceUntil) return;
     stopPresenterOutputWindowMonitor();
     if (state.serviceMusic.mode === "presenter-audio" && globalThis.MindexSongTiming?.ownsSource(state.serviceMusic.sourceKey)) {
       stopServiceMusicPlayback({ render: false });
     }
-    state.presenter.outputConnectedAt = 0;
-    state.presenter.outputPendingAt = 0;
-    state.presenter.outputAttemptServiceId = "";
-    state.presenter.outputWarmup = null;
+    state.presenter.outputConnectedAt = 0; state.presenter.outputPendingAt = 0;
+    state.presenter.outputAttemptServiceId = ""; state.presenter.outputWarmup = null;
     refreshPresenterOutputConnectionState();
     if (serviceId) renderPresenterControlState(serviceId);
   }, 1000);
@@ -683,14 +690,25 @@ function stopPresenterOutputWindowMonitor() {
   state.presenter.outputWindowMonitor = null;
 }
 
-function renderPresenterControlState(serviceId = state.selectedServiceId, navigation = false) {
+function renderPresenterControlState(serviceId = state.selectedServiceId, navigation = false, preview = null) {
   window.MindexRemote?.notify();
-  const result = withServiceItemsScope(() => renderPresenterControlStateUnscoped(serviceId, navigation));
+  const result = withServiceItemsScope(() => renderPresenterControlStateUnscoped(serviceId, navigation, preview));
   syncPresenterFocusView();
   return result;
 }
 
-function renderPresenterControlStateUnscoped(serviceId, navigation) {
+function presenterLaunchSlidesMatch(previous, slides) {
+  if (previous.length !== slides.length) return false;
+  try {
+    // The normal board key abbreviates long text. Check the complete slide
+    // before reusing DOM and avoid allocating two full serialized decks.
+    return previous.every((slide, i) => JSON.stringify(slide) === JSON.stringify(slides[i]));
+  } catch {
+    return false;
+  }
+}
+
+function renderPresenterControlStateUnscoped(serviceId, navigation, preview) {
   updateServiceMusicTransportControls();
   if (state.module === "presenter" && state.selectedServiceId === serviceId) {
     const root = document.getElementById("servicePresenterControls");
@@ -701,6 +719,16 @@ function renderPresenterControlStateUnscoped(serviceId, navigation) {
       const slides = presenterSlidesForService(serviceId);
       const index = active ? clampPresenterIndex(state.presenter.index, slides.length) : 0;
       const boardKey = presenterControlBoardKey(service, slides, active, presenterServiceUsesChromakey(service));
+      // If only the live indicators changed, patch them in place. A deferred
+      // destination still needs its section mounted by the full render.
+      if (preview && active && presenterControllerIsLive(serviceId)
+          && root.dataset.serviceId === serviceId && root.dataset.boardKey !== boardKey
+          && preview.signature === state.presenter.sourceSignature
+          && root.querySelector(`.svc-slide-thumb[data-presenter-index="${index}"]`)
+          && root.dataset.boardKey === presenterControlBoardKey(service, preview.slides, false, presenterServiceUsesChromakey(service), false)
+          && presenterLaunchSlidesMatch(preview.slides, slides)) {
+        root.dataset.boardKey = boardKey;
+      }
       patchPresenterSidebarServiceSummary(serviceId);
       patchPresenterSidebarOutline(service, slides, navigation && root.dataset.boardKey === boardKey);
       if (root.dataset.boardKey === boardKey) {
@@ -970,7 +998,8 @@ function patchPresenterBoardActiveState(root, serviceId, active, index) {
       && thumb.dataset.serviceId === serviceId
       && Number(thumb.dataset.presenterIndex) === activeIndex;
     thumb.classList.toggle("active", active);
-    thumb.toggleAttribute("aria-current", active);
+    if (active) thumb.setAttribute("aria-current", "step");
+    else thumb.removeAttribute("aria-current");
     thumb.closest(".svc-slide-thumb-wrap")?.classList.toggle("active", active);
   });
   root.querySelectorAll(".svc-board-subgroup").forEach((subgroup) => {
@@ -1051,7 +1080,7 @@ let presenterLaunchRequestSerial = 0;
 
 async function startPresenterAtSlide(serviceId, index) {
   if (!serviceId || !Number.isFinite(Number(index))) return;
-  if (state.presenter.outputWindow?.closed) stopPresenterOutput(state.presenter.serviceId);
+  if (state.presenter.outputWindow?.closed) interruptPresenterOutput();
   const requestSerial = ++presenterLaunchRequestSerial;
   await hydratePresenterServiceData(serviceId);
   if (requestSerial !== presenterLaunchRequestSerial) return;
@@ -1200,6 +1229,7 @@ function refreshPresenterForService(serviceId, options = {}) {
   state.presenter.index = reconcilePresenterIndexForSlides(previousSlides, previousIndex, state.presenter.slides);
   if (!state.presenter.slides.length) state.presenter.safetyBlank = false;
   syncServiceMusicWithPresenterContext(serviceId, { render: false });
+  if (options.keepOnAir) globalThis.MindexPresenterRefresh?.keepOnAir?.(serviceId, previousSlides[previousIndex]);
   if (options.publish !== false) publishPresenterState();
   if (options.renderControls !== false && state.module === "presenter" && state.selectedServiceId === serviceId) renderPresenterControlState(serviceId);
 }

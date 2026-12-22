@@ -983,7 +983,7 @@ function renderPresenterSongPosition(slide, options = {}) {
   return heading + `<div class="presenter-lyric-song-steps" aria-label="현재 송폼"><span aria-current="step">${escapeHtml(display)}</span></div>`;
 }
 
-function presenterControlBoardKey(service, slides = [], active = false, chromakey = true) {
+function presenterControlBoardKey(service, slides = [], active = false, chromakey = true, live = presenterControllerIsLive(service?.id)) {
   const theme = presenterOutputTheme(service?.type_id);
   const slideKey = slides.map((slide, index) => [
     index,
@@ -1010,7 +1010,7 @@ function presenterControlBoardKey(service, slides = [], active = false, chromake
     chromakey ? "chroma" : "clean",
     "normal",
     active ? "active" : "preview",
-    presenterControllerIsLive(service?.id) ? "live" : "offline",
+    live ? "live" : "offline",
     globalThis.MindexSongTiming?.revision || 0,
     slides.length,
     slideKey,
@@ -1107,11 +1107,13 @@ function presenterUnionBlankKind(slide, options = {}) {
 
 function presenterOutputTransitionTiming(root, frameState = {}, videoEndFade = false, nextLayer = null) {
   const calm = Boolean(frameState.calmDissolve);
-  const surface = nextLayer?.querySelector(".presenter-slide") || nextLayer;
+  // Only the calm dissolve needs the incoming background. Reading computed
+  // styles here otherwise flushes layout before the layer swap and title fit.
+  const surface = calm && (nextLayer?.querySelector(".presenter-slide") || nextLayer);
   const opaque = surface && (surface.matches(".presenter-slide--image, .presenter-slide--video")
     || !["transparent", "rgba(0, 0, 0, 0)"].includes(getComputedStyle(surface).backgroundColor));
   root.classList.toggle("has-calm-dissolve", Boolean(calm && opaque));
-  const previous = root.querySelector(":scope > .presenter-output-layer.is-active .presenter-slide");
+  const previous = calm && root.querySelector(":scope > .presenter-output-layer.is-active .presenter-slide");
   const pair = previous && surface && ((previous.matches(".presenter-slide--service-design") && surface.matches(".presenter-slide--service-design"))
     || (previous.matches(".presenter-slide--image") && surface.matches(".presenter-slide--image")));
   root.classList.toggle("has-calm-white-pair", Boolean(calm && !frameState.emergencyMode && pair));
@@ -1531,7 +1533,7 @@ function moveServiceOutlineSection(serviceId, groupKey, direction, button = null
   state.dirty.service = true;
   rememberServiceMove(serviceId, beforeMove);
   markServiceStructureDirty(serviceId);
-  refreshPresenterForService(serviceId);
+  refreshPresenterForService(serviceId, { keepOnAir: Boolean(beforeMove) });
   renderCurrentServiceModuleDetail();
   renderServiceList();
   updateSaveState();

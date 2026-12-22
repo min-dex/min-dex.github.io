@@ -200,6 +200,11 @@
 .presenter-output-root:not(.no-chromakey):has(> :is(.presenter-slide--lyrics, .presenter-slide--song-title, .presenter-slide--scripture, .presenter-slide--title-assignee), > .presenter-output-layer.is-active > :is(.presenter-slide--lyrics, .presenter-slide--song-title, .presenter-slide--scripture, .presenter-slide--title-assignee)) {
   background: linear-gradient(to top, var(--presenter-output-bar-edge) 0 var(--presenter-output-bar-height), var(--presenter-chromakey) var(--presenter-output-bar-height) 100%);
 }
+/* Reveal a fully painted destination under the fading video. Fading both
+   layers exposes the stage through the middle of the dissolve. */
+.presenter-output-root.is-video-end-transition:not(.has-calm-dissolve) > .presenter-output-layer.is-active {
+  transition-property: none;
+}
 .presenter-output-root.no-chromakey {
   --presenter-weight-support: 600;
   --presenter-text-inset: 7.5cqw;

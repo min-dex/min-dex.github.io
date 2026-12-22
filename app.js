@@ -740,6 +740,7 @@ async function init() {
   const legacyProject = safeStorageGet("local", STORAGE.url, "");
   connectClient();
   if (state.client) {
+    if (!isAuthRequired() && globalThis.MINDEX_SINGLE_SONG_BOOTSTRAP_READY === true) globalThis.MindexSingleSong?.primeCatalog?.(state.client);
     try {
       await (globalThis.MindexInstalledScripture?.initializeStorage(legacyProject)
         || window.MINDEX_SERVER_STORAGE.initialize(state.client, state.config.url, {legacyProject, prepare: prepareLegacyServerValue}));
@@ -851,7 +852,8 @@ async function loadInitialData() {
   if (isServiceDataModule()) {
     // Load the read runtime alongside the list, before the first detail click.
     void worshipAtomicClient().catch(() => {});
-    pending.push(loadServiceData({ silent: true }).then(() => {
+    pending.push(loadServiceData({ silent: true }).finally(() => initialReads?.discard()).then(() => {
+      initialReads?.finish?.();
       if (state.module === "setlists") return loadWorshipSetlistArchive();
     }));
   }
@@ -1425,6 +1427,9 @@ function bindStaticEvents() {
       return;
     }
 
+    if (event.target.closest("[data-home-preview] [data-service-week], [data-home-preview] [data-service-list]")) {
+      window.MINDEX_SERVICE_ENTRY.invalidate();
+    }
     const serviceWeekItem = event.target.closest("[data-service-week]");
     if (serviceWeekItem) {
       if (!confirmDiscardServiceChanges()) return;
@@ -1498,6 +1503,10 @@ function bindStaticEvents() {
 
     const serviceItem = event.target.closest("[data-service-id]");
     if (serviceItem) {
+      if (serviceItem.closest("[data-home-preview]")) {
+        window.MINDEX_SERVICE_ENTRY.pickHomePreview(serviceItem);
+        return;
+      }
       selectService(serviceItem.dataset.serviceId);
       return;
     }
@@ -2264,17 +2273,22 @@ function readUiState() {
 }
 
 function persistUiState() {
-  safeStorageSet("session", STORAGE.module, state.module);
-  safeStorageSet("session", STORAGE.praiseFilter, state.praiseFilter);
-  safeStorageSet("session", STORAGE.scriptureFilter, state.scriptureFilter);
-  safeStorageSet("session", STORAGE.serviceFilter, state.serviceFilter);
-  writeStorageValue(STORAGE.selectedSongId, state.selectedSongId);
-  writeStorageValue(STORAGE.selectedVersionId, state.selectedVersionId);
-  writeStorageValue(STORAGE.selectedScriptureId, state.selectedScriptureId);
-  writeStorageValue(STORAGE.selectedBookCode, state.selectedBookCode);
-  writeStorageValue(STORAGE.bibleTranslationId, state.selectedBibleTranslationId);
-  writeStorageValue(STORAGE.bibleChapter, state.selectedBibleChapter > 0 ? String(state.selectedBibleChapter) : "");
-  safeStorageSet("session", STORAGE.bibleCopyReference, String(state.bibleCopyReference));
+  // Absent preferences already restore these values. Never suppress a queued reset.
+  const save = (key, value, fallback = null) => {
+    if ((value || null) === fallback && globalThis.MINDEX_SERVER_STORAGE?.canSkipEmptyWrite?.("session", key)) return;
+    writeStorageValue(key, value);
+  };
+  save(STORAGE.module, state.module, "home");
+  save(STORAGE.praiseFilter, state.praiseFilter, "all");
+  save(STORAGE.scriptureFilter, state.scriptureFilter, "all");
+  save(STORAGE.serviceFilter, state.serviceFilter, "all");
+  save(STORAGE.selectedSongId, state.selectedSongId);
+  save(STORAGE.selectedVersionId, state.selectedVersionId);
+  save(STORAGE.selectedScriptureId, state.selectedScriptureId);
+  save(STORAGE.selectedBookCode, state.selectedBookCode);
+  save(STORAGE.bibleTranslationId, state.selectedBibleTranslationId);
+  save(STORAGE.bibleChapter, state.selectedBibleChapter > 0 ? String(state.selectedBibleChapter) : "", "1");
+  save(STORAGE.bibleCopyReference, String(state.bibleCopyReference), "true");
 }
 
 function writeStorageValue(key, value) {
@@ -3065,9 +3079,14 @@ function scheduleBackgroundSongLoad() {
 }
 
 async function loadSongsOnce(context = {}) {
-  await ensureSingleSongActivation();
+  const client = state.client;
+  const firstSearch = context.searchOnly && !state.singleSongRepository;
+  const activated = await ensureSingleSongActivation();
+  if (client !== state.client) return;
   if (state.singleSongRepository) {
-    if (!await refreshNativeSongList(state)) return;
+    // A search typed during startup just joined the final manifest check.
+    const fresh = firstSearch && context.searchOnly && activated && state.singleSongClient === client;
+    if (!fresh && !await refreshNativeSongList(state)) return;
     songCatalogLoaded = songCatalogSummaryLoaded = true;
     clearSearchCaches();
     if (context.searchOnly) { if (isGlobalSearchActive()) renderGlobalSearchList(); return; }
@@ -4484,7 +4503,8 @@ async function loadWorshipData() {
   );
   let sections = [];
   let elements = [];
-  if (!deferSelectedPresenterRender) render();
+  // Without a pending detail fetch, home gets its final render in loadServiceDataOnce.
+  if (!deferSelectedPresenterRender && (state.module !== "home" || preloadServiceIds.length)) render();
   if (preloadServiceIds.length) {
     ({ sections, elements } = await fetchWorshipRowsForServiceIds(preloadServiceIds));
     state.worshipSections = sections;
@@ -6420,6 +6440,7 @@ async function loadForms(versionId) {
   if (!versionId) return;
 
   const song = getSelectedSong();
+  if (song?._searchOnly && state.module === "praise") return requestPraiseDetail(song);
   const version = (song?.versions || []).find((candidate) => candidate.id === versionId) || getSelectedVersion();
   state.forms = normalizeForms((version?.forms || []).map((form) => withLocalId({ ...form, song_id: versionId })));
   if (!state.dirty.song && !state.dirty.forms) captureCleanFingerprint("praise");
@@ -6723,9 +6744,10 @@ async function saveSelectedPraise(song) {
     writeFormsToSelectedVersion();
     const formProblem = praiseFormGroupProblem(song);
     if (formProblem) throw new Error(formProblem);
-    const savedWithoutNewInput = await saveSongMeta(song);
+    const receipt = {};
+    const savedWithoutNewInput = await saveSongMeta(song, receipt);
     if (publishClient !== state.client || getSelectedSong() !== song) return;
-    if (publishClient === state.client) window.MINDEX_CONTENT_LIVE?.publish("song", song.id);
+    if (publishClient === state.client) window.MINDEX_CONTENT_LIVE?.publish("song", song.id, receipt.song);
     if (!savedWithoutNewInput) {
       showToast("저장했습니다. 저장 중 추가한 입력은 남아 있으니 다시 저장해 주세요.");
       return;
@@ -7406,6 +7428,7 @@ function emitMonitorSaveEvent(kind) {
 }
 
 async function runServiceSave(options, save) {
+  const reconnect = globalThis.MINDEX_WORSHIP_LIVE?.watchSave?.(options);
   emitMonitorSaveEvent("save_start");
   const feedback = beginServiceInputFeedback(options.feedbackServiceId, options.feedbackItemId);
   state.saving = true;
@@ -7423,7 +7446,7 @@ async function runServiceSave(options, save) {
   } catch (error) {
     finishServiceInputFeedback(feedback, false);
     emitMonitorSaveEvent("save_failed");
-    const message = serviceSaveErrorMessage(error);
+    const message = reconnect?.(error) ? "연결이 끊겼습니다. 입력을 유지하고 연결이 돌아오면 저장을 다시 시도합니다." : serviceSaveErrorMessage(error);
     console.warn("Worship save failed", { code: error?.code || error?.name || "UNKNOWN_SAVE_ERROR", message });
     // Silent saves suppress success notices, not errors needed to recover a draft.
     showToast(message, "error");
@@ -7656,7 +7679,7 @@ async function saveWorshipServiceInstance(service, options = {}) {
       document: sourceRef[MINDEX_SERVICE_DOCUMENT_SOURCE_REF_KEY],
       deleteElementIds: existingElements.map(row => row.id).filter(id => !nextElementIds.has(id)),
       deleteSectionIds: existingSections.map(row => row.id).filter(id => !nextSectionIds.has(id)),
-    }, snapshot?.save ? { ...snapshot, assertCurrent } : undefined);
+    }, snapshot?.save ? { ...snapshot, assertCurrent } : undefined, options.reconnectAttempt);
     rows.sections = committed.sections;
     rows.elements = committed.elements;
     sourceRef = committed.service.source_ref;
@@ -7849,7 +7872,7 @@ async function saveWorshipServiceElementPatch(service, itemId, options = {}, val
   const committed = await atomic.commit({ serviceId,
     rows: { sections: sectionRow ? [sectionRow] : [], elements: [elementRow] },
     document: sourceRef[MINDEX_SERVICE_DOCUMENT_SOURCE_REF_KEY],
-  }, recovery?.save ? recovery : undefined);
+  }, recovery?.save ? recovery : undefined, options.reconnectAttempt);
   elementRow = committed.elements.find(row => row.id === targetItemId);
   sectionRow = committed.sections.find(row => row.id === elementRow.section_id);
   sourceRef = committed.service.source_ref;
@@ -9928,6 +9951,7 @@ function handleDetailChange(event) {
 
   const presenterScreenSelect = event.target.closest("[data-presenter-screen-select]");
   if (presenterScreenSelect) {
+    state.presenter.disconnectedScreenId = null;
     state.presenter.selectedScreenId = presenterScreenSelect.value || null;
     updatePresenterScreenCaption(presenterScreenSelect);
     if (state.presenter.selectedScreenId) {
@@ -10824,6 +10848,11 @@ function markServiceElementDirty(serviceId = state.selectedServiceId, item = nul
   const dirtyIds = state.dirtyServiceElementIds.get(id) || new Set();
   dirtyIds.add(itemId);
   state.dirtyServiceElementIds.set(id, dirtyIds);
+  // A newly chosen track needs its full timing sheet before automatic playback.
+  if (item.song_id && state.singleSongRepository && !linkedSongLoadPromises.has(item.song_id)
+      && songById(item.song_id)?.versions?.some(v => v._briefAudio)) {
+    loadSongsForIdsInBackground([item.song_id], {serviceId:id,render:"detail"});
+  }
 }
 
 function clearServiceElementDirty(serviceId = state.selectedServiceId, item = null) {
@@ -12460,7 +12489,7 @@ function preloadPresenterServiceAssetsBeforeOutput(serviceId = state.selectedSer
   return warmPresenterServiceAssets(serviceId);
 }
 
-async function hydratePresenterServiceData(serviceId = state.selectedServiceId) {
+async function hydratePresenterServiceData(serviceId = state.selectedServiceId, songReadPhase = "") {
   const targetServiceId = String(serviceId || "").trim();
   if (!targetServiceId || !canUseClientData()) return false;
   if (shouldDeferPastWorshipServiceLoad(targetServiceId)) return false;
@@ -12477,7 +12506,23 @@ async function hydratePresenterServiceData(serviceId = state.selectedServiceId) 
     const songIds = outputItems.map((item) => item.song_id).filter(Boolean);
     const remaining = hydrated && hydrated.repository === state.singleSongRepository
       ? songIds.filter(id => !hydrated.ids.has(id)) : songIds;
-    if (remaining.length) await loadSongsForIds(remaining);
+    // Only the launch preflight and its live follow-up have another authoritative
+    // song source. Normal visits, incomplete records and excluded modes still read.
+    let required = remaining;
+    if (songReadPhase && state.singleSongClient === state.client && hydrated && hydrated.repository === state.singleSongRepository && remaining.length) {
+      const covered = new Set();
+      for (const item of outputItems) {
+        if (!item.song_id || ["manual_praise", "audio_praise"].includes(servicePraiseInputMode(item))) continue;
+        const song = songById(item.song_id);
+        if (!song?._singleSongRecord || !Number.isSafeInteger(song._singleSongRevision) || song._searchOnly || song.id !== item.song_id) continue;
+        if (songReadPhase === "preflight" ||
+            (songReadPhase === "live" && globalThis.MindexPresenterFreshness?.song?.(song.id, targetServiceId)?._singleSongRevision === song._singleSongRevision)) {
+          covered.add(song.id);
+        }
+      }
+      required = remaining.filter(id => !covered.has(id));
+    }
+    if (required.length) await loadSongsForIds(required);
     // Audio sources are ready now; scripture/score hydration must not delay buffering.
     warmSelectedServiceAudio(targetServiceId, state.services.find(service => service.id === targetServiceId), []);
     if (
@@ -12954,7 +12999,7 @@ function runServiceItemActionUnscoped(action, index, label = "", title = "") {
   state.dirty.service = true;
   rememberServiceMove(serviceId, beforeMove);
   markServiceStructureDirty(serviceId);
-  refreshPresenterForService(serviceId);
+  refreshPresenterForService(serviceId, { keepOnAir: Boolean(beforeMove) });
   renderCurrentServiceModuleDetail();
   renderServiceList();
   updateSaveState();
@@ -13039,7 +13084,7 @@ function runPresenterSectionItemAction(action, index, options = {}) {
   state.dirty.service = true;
   rememberServiceMove(serviceId, beforeMove);
   markServiceStructureDirty(serviceId);
-  refreshPresenterForService(serviceId);
+  refreshPresenterForService(serviceId, { keepOnAir: Boolean(beforeMove) });
   renderCurrentServiceModuleDetail();
   renderServiceList();
   updateSaveState();
@@ -16095,8 +16140,8 @@ function renderSearchResultsForCurrentModule() {
     renderServiceSetlistArchiveDetail();
     return;
   }
+  if (state.module === "home") return renderDetail();
   if (isServiceDataModule()) return;
-  if (state.module === "home") renderDetail();
   if (["operations", "calendar"].includes(state.module)) renderDetail();
   if (state.module === "scripture") renderDetail();
   if (state.module === "references") renderDetail();
@@ -16212,7 +16257,10 @@ function ensureGlobalPraiseSearchCatalog() {
   }).finally(() => {
     globalPraiseSearchLoad = null;
     clearSearchCaches();
-    if (isGlobalSearchActive()) renderGlobalSearchList();
+    if (isGlobalSearchActive()) {
+      renderSongList();
+      if (state.module === "home") renderDetail();
+    }
   });
 }
 
@@ -16228,10 +16276,7 @@ function renderGlobalSearchList() {
   }
 
   refs.songList.innerHTML = renderGlobalSearchSections(results);
-  refs.songList.querySelector("[data-global-praise-retry]")?.addEventListener("click", () => {
-    globalPraiseSearchError = "";
-    renderGlobalSearchList();
-  });
+  refs.songList.querySelector("[data-global-praise-retry]")?.addEventListener("click", retryGlobalPraiseSearch);
   finishListRender();
 }
 
@@ -16578,20 +16623,10 @@ function renderHomeStart() {
   const stats = homeOverviewStats?.client === state.client ? homeOverviewStats : null;
   const songCount = stats?.songs ?? (songCatalogLoaded ? groupPraiseSongs(state.songs.filter(isSelectablePraiseSong)).length : null);
   const editionCount = stats?.editions ?? (state.bibleTranslations.length ? state.bibleTranslations.length : null);
-  const week = recentServiceWeeks(now)[0];
-  const servicesReady = state.serviceTypes.length > 0 && !state.serviceError;
-  const upcoming = serviceUpcomingDisplayServices(state.services);
-  const services = upcoming.filter(service => !service._expected && !serviceIsNoGathering(service));
-  const thisWeek = services.filter(service => service.date >= toLocalDateStr(week.start) && service.date <= toLocalDateStr(week.end));
-  const next = getHomeNextService(now, upcoming);
-  const bulletins = services.filter(serviceSupportsBulletin);
-  const departments = [...new Set(bulletins.map(service => serviceNavigationName(service)))];
+  const worshipCards = window.MINDEX_SERVICE_ENTRY.homeCards(now);
   const calendarName = state.calendarLoaded && !state.calendarError ? String(state.calendarData.find(row => row.date === toLocalDateStr(now))?.liturgical || "").trim() : "";
   const modules = [
-    {id:"service", label:"예배", icon:"church", value:servicesReady ? `${thisWeek.length}회` : "—", unit:"이번 주",
-      detail:state.serviceError ? "예배 목록을 불러오지 못했습니다." : next ? `${formatServiceDate(next, {compact:true})} · ${serviceNavigationName(next)}` : servicesReady ? "다가오는 예배가 없습니다." : "예배 목록 불러오는 중…"},
-    {id:"bulletin", label:"주보", icon:"newspaper", value:servicesReady ? `${departments.length}개 부서` : "—", unit:"",
-      detail:state.serviceError ? "주보 목록을 불러오지 못했습니다." : departments.join(" · ") || (servicesReady ? "연결된 주보가 없습니다." : "주보 목록 불러오는 중…")},
+    ...worshipCards,
     {id:"praise", label:"찬양", icon:"music", value:songCount != null ? `${formatCount(songCount)}곡` : "—", unit:"",
       detail:stats?.errors.songs ? "곡 수를 불러오지 못했습니다." : songCount != null ? "" : "곡 수 조회 중…", retry:stats?.errors.songs},
     {id:"scripture", label:"말씀", icon:"book-open", value:editionCount != null ? `${editionCount}개 역본` : "—", unit:"",
@@ -16623,7 +16658,13 @@ function renderHomeStart() {
   void loadHomeOverviewStats();
 }
 
+function retryGlobalPraiseSearch() {
+  globalPraiseSearchError = "";
+  renderSearchResultsForCurrentModule();
+}
+
 function renderHomeSearchDetail() {
+  const waiting = !songCatalogLoaded && !songCatalogSummaryLoaded && Boolean(globalPraiseSearchLoad);
   const results = getGlobalSearchResults();
   const total = results.praise.length + results.scripture.length + results.service.length;
   refs.detailPane.innerHTML = `
@@ -16631,9 +16672,9 @@ function renderHomeSearchDetail() {
       <header class="home-search-head">
         <span>검색</span>
         <strong>${escapeHtml(state.search.trim())}</strong>
-        <small>${formatCount(total)}개 결과</small>
+        <small>${waiting && !total ? "검색 중…" : formatCount(total)+"개 결과"}</small>
       </header>
-      ${total ? `
+      ${total || waiting || globalPraiseSearchError ? `
         <div class="home-search-results">
           ${renderGlobalSearchSections(results)}
         </div>
@@ -16647,6 +16688,7 @@ function renderHomeSearchDetail() {
       `}
     </div>
   `;
+  refs.detailPane.querySelector("[data-global-praise-retry]")?.addEventListener("click",retryGlobalPraiseSearch);
   refreshIcons();
 }
 
@@ -17231,6 +17273,7 @@ function renderDetail() {
     return;
   }
 
+  if (song._searchOnly) return void requestPraiseDetail(song);
   const titleMetaLine = songTitleMetaLine(song);
   const supportMetaItems = songSupportMetaItems(song);
   const relatedSongs = relatedSongsForSong(song);
@@ -23346,10 +23389,10 @@ function serviceTypeName(typeId) {
   return state.serviceTypes.find((type) => type.id === appTypeId)?.name || typeId || "";
 }
 
-function serviceTypeDisplayName(typeId) {
+function serviceTypeDisplayName(typeId, names) {
   const appTypeId = worshipAppServiceTypeId(typeId);
   if (appTypeId === "holy-week-dawn") return SERVICE_TYPE_DISPLAY_NAMES[appTypeId];
-  const rawName = String(serviceTypeName(appTypeId) || "").trim();
+  const rawName = String((names ? names.get(appTypeId) || appTypeId : serviceTypeName(appTypeId)) || "").trim();
   if (rawName && rawName !== appTypeId && !SERVICE_TYPE_LEGACY_NAMES[rawName]) return normalizeServiceDisplayName(rawName);
   return normalizeServiceDisplayName(SERVICE_TYPE_DISPLAY_NAMES[appTypeId] || SERVICE_TYPE_LEGACY_NAMES[rawName] || rawName || appTypeId || "");
 }
@@ -24285,11 +24328,13 @@ function recentServiceWeeks(base = new Date()) {
   });
 }
 
-function getServiceDashboardServices(base = new Date()) {
+function getServiceDashboardServices(base = new Date(), preview) {
   const weeks = recentServiceWeeks(base);
   const start = weeks[0].start;
   const end = weeks[1].end;
   const first = worshipPeriodDateKey(start), last = worshipPeriodDateKey(end);
+  if (preview) return serviceUpcomingDisplayServices(preview.rows,preview.rows)
+    .filter(row => preview.names.has(row.type_id) && worshipServiceOverlapsDates(row,first,last));
   return serviceUpcomingDisplayServices(getFilteredServices(s => worshipServiceOverlapsDates(s, first, last)));
 }
 
@@ -24392,10 +24437,10 @@ function homeSidebarServiceWeekRange(baseDate = new Date()) {
   return { start, end };
 }
 
-function getHomeSidebarRecentServiceShortcuts(baseDate = new Date()) {
+function getHomeSidebarRecentServiceShortcuts(baseDate = new Date(), rows = state.services) {
   const { start, end } = homeSidebarServiceWeekRange(baseDate);
   const first = worshipPeriodDateKey(start), last = worshipPeriodDateKey(end);
-  return sortServicesByDate(serviceUpcomingDisplayServices(state.services).filter((service) => {
+  return sortServicesByDate(serviceUpcomingDisplayServices(rows, rows).filter((service) => {
     return worshipAppServiceTypeId(service.type_id) !== "external" && worshipServiceOverlapsDates(service, first, last);
   }));
 }
@@ -24414,7 +24459,8 @@ function renderServiceList() {
     return;
   }
 
-  if (state.serviceError || !state.serviceTypes.length) {
+  const preview = state.module === "home" && !isGlobalSearchActive() && window.MINDEX_SERVICE_ENTRY?.homePreview?.();
+  if (state.serviceError || (!preview && !state.serviceTypes.length)) {
     refs.songCount.textContent = "";
     refs.songList.innerHTML = state.serviceError
       ? (isConnectionUnavailableMessage(state.serviceError)
@@ -24444,19 +24490,19 @@ function renderServiceList() {
   ` : `
     <button class="service-type-row${state.selectedServiceTypeId === SERVICE_WEEK_PANEL_ID && !state.selectedServiceId ? " active" : ""}" type="button" data-service-week>
       <span>${escapeHtml(SERVICE_WEEK_PANEL_TITLE)}</span>
-      <small>${getServiceDashboardServices().length}</small>
+      <small>${getServiceDashboardServices(new Date(), preview).length}</small>
     </button>
     ${SERVICE_BROWSE_CATEGORIES.map(category => `
       <button class="service-type-row${state.selectedServiceTypeId === SERVICE_LIST_PANEL_ID && !state.selectedServiceId && serviceBrowseCategory().key === category.key ? " active" : ""}" type="button" data-service-list="${category.key}">
         <span>${category.label}</span>
-        <small>${state.services.filter(service => serviceBrowseGroup(service.type_id) === category.key).length}</small>
+        <small>${(preview?.rows || state.services).filter(service => serviceBrowseGroup(service.type_id) === category.key).length}</small>
       </button>
     `).join("")}
 
   `;
 
   refs.songList.innerHTML = `
-    <div class="service-sidebar">
+    <div class="service-sidebar" ${preview ? "data-home-preview" : ""}>
       <section class="service-sidebar-section">
         <div class="service-sidebar-head">
           <span>${q ? "검색 결과" : "예배"}</span>
@@ -24465,7 +24511,7 @@ function renderServiceList() {
         ${sidebarPrimary}
       </section>
       ${q ? "" : (state.module === "home"
-        ? renderHomeSidebarRecentServiceShortcuts()
+        ? renderHomeSidebarRecentServiceShortcuts(preview)
         : renderUpcomingServiceShortcuts())}
     </div>`;
 
@@ -24514,7 +24560,7 @@ function renderPresenterSidebarServiceSummary(service) {
         <div class="service-sidebar-presenter-meta">
           <strong class="service-sidebar-presenter-title" title="${escapeAttr(serviceName)}">${escapeHtml(serviceName)}</strong>
           ${details.length ? `<span class="service-sidebar-presenter-date" title="${escapeAttr(details.join(" · "))}">${escapeHtml(details.join(" · "))}</span>` : ""}
-          ${renderServiceDateStatus(service)}
+          <div class="service-recovery-line">${renderServiceDateStatus(service)}${noGathering?'':`<button type="button" data-service-recovery="${escapeAttr(service.id)}">복구본</button>`}</div>
         </div>
         ${noGathering ? '<span class="service-sidebar-presenter-date">집회 없음</span>' : `<button class="svc-present-btn svc-presenter-launch svc-presenter-launch--sidebar svc-presenter-launch--${launchTone}${anyOutputOpen ? " is-stop" : ""}" type="button" data-presenter-action="${escapeAttr(launchAction)}" data-service-id="${escapeAttr(service.id)}" aria-label="${escapeAttr(launchLabel)}" title="${escapeAttr(launchLabel)}">
           <i data-lucide="${escapeAttr(launchIcon)}"></i>
@@ -24553,15 +24599,15 @@ function renderUpcomingServiceShortcuts() {
     </section>`;
 }
 
-function renderHomeSidebarRecentServiceShortcuts() {
-  const services = getHomeSidebarRecentServiceShortcuts();
+function renderHomeSidebarRecentServiceShortcuts(preview) {
+  const services = getHomeSidebarRecentServiceShortcuts(new Date(), preview?.rows);
   if (!services.length) return "";
   return `
     <section class="service-sidebar-section service-sidebar-section--recent">
       <div class="service-sidebar-head">
           <span>다가오는 예배</span>
       </div>
-      ${renderServiceSidebarDateGroups(services, { upcoming: true })}
+      ${renderServiceSidebarDateGroups(services, { upcoming: true, preview })}
     </section>`;
 }
 
@@ -24596,7 +24642,7 @@ function renderServiceSidebarDateGroups(services = [], options = {}) {
             <span data-upcoming-date="${options.upcoming ? escapeAttr(group.services[0]?.date || "") : ""}" class="${today && group.services[0]?.date === today ? "is-today" : ""}">${escapeHtml(group.label)}</span>
           </div>
           <div class="service-sidebar-stack">
-            ${group.services.map((service) => renderServiceSidebarCard(service, { showDate: false, upcoming: options.upcoming })).join("")}
+            ${group.services.map((service) => renderServiceSidebarCard(service, { showDate: false, upcoming: options.upcoming, preview: options.preview })).join("")}
           </div>
         </section>
       `).join("")}
@@ -24608,11 +24654,11 @@ function serviceSidebarDateKey(service) {
 }
 
 function renderServiceSidebarCard(service, options = {}) {
-  const targetId = serviceNavigationTargetId(service);
+  const targetId = serviceNavigationTargetId(service, options.preview?.rows);
   const noGathering = serviceIsNoGathering(service) && targetId === service.id;
   const active = !noGathering && service.id === state.selectedServiceId ? " active" : "";
   const showDate = options.showDate !== false;
-  const label = options.upcoming ? serviceUpcomingNavigationDetails(service) : {title:serviceNavigationName(service), alias:""};
+  const label = options.upcoming ? serviceUpcomingNavigationDetails(service, options.preview?.names) : {title:serviceNavigationName(service), alias:""};
   const title = label.title;
   const alias = label.alias ? `(${label.alias})` : "";
   const cardButton = `
@@ -28494,19 +28540,19 @@ function refreshPresenterScreenDetails() {
 }
 
 function applyPresenterScreens(screens = []) {
-  state.presenter.screens = screens;
-  const selectedStillAvailable = screens.some((screen) => screen.key === state.presenter.selectedScreenId);
-  if (!selectedStillAvailable) {
-    state.presenter.selectedScreenId = screens.find((screen) => !screen.isCurrent && !screen.isPrimary)?.key
-      || screens.find((screen) => !screen.isPrimary)?.key
-      || screens[0]?.key
-      || null;
+  const p = state.presenter, has = key => screens.some(screen => screen.key === key);
+  p.screens = screens;
+  if (has(p.disconnectedScreenId)) {
+    p.selectedScreenId = p.disconnectedScreenId;
+    p.disconnectedScreenId = null;
+  } else if (!has(p.selectedScreenId)) {
+    p.disconnectedScreenId ||= p.selectedScreenId;
+    p.selectedScreenId = (screens.find(s => !s.isCurrent && !s.isPrimary)
+      || screens.find(s => !s.isPrimary) || screens[0])?.key || null;
   }
-  if (state.presenter.selectedScreenId) {
-    safeStorageSet("local", PRESENTER_TARGET_SCREEN_STORAGE_KEY, state.presenter.selectedScreenId);
-  } else {
-    safeStorageRemove("local", PRESENTER_TARGET_SCREEN_STORAGE_KEY);
-  }
+  if (p.disconnectedScreenId) return;
+  if (p.selectedScreenId) safeStorageSet("local", PRESENTER_TARGET_SCREEN_STORAGE_KEY, p.selectedScreenId);
+  else safeStorageRemove("local", PRESENTER_TARGET_SCREEN_STORAGE_KEY);
 }
 
 function resolvePresenterTargetScreenRect() {
@@ -29760,36 +29806,13 @@ function renderPresenterLiveStatusPanel(service, options) {
     </aside>`;
 }
 
-function renderPresenterVideoHealthControl(serviceId) {
-  const health = state.presenter.videoHealth;
-  if (!health || health.serviceId !== serviceId || serviceId !== state.presenter.serviceId
-    || health.index !== state.presenter.index || state.presenter.safetyBlank || state.presenter.liveScripture?.active
-    || Date.now() - health.receivedAt > 5000) return "";
-  const labels = { loading: "영상 불러오는 중", error: "영상 재생 실패", paused: "영상 일시정지 · 송출 창 확인", blocked: "자동 재생 차단" };
-  const label = labels[health.status];
-  if (!label) return "";
-  const retry = ["error", "paused", "blocked"].includes(health.status);
-  return `<span role="status">${label}</span>${retry ? `<button type="button" class="icon-btn" data-presenter-action="retry-video" data-service-id="${escapeAttr(serviceId)}" aria-label="영상 재생 재시도" title="영상 재생 재시도"><i data-lucide="rotate-cw"></i></button>` : ""}`;
-}
-
-function syncPresenterVideoHealthControl() {
-  window.MindexRemote?.notify();
-  renderGlobalPlaybackControls();
-  document.querySelectorAll("[data-presenter-video-health]").forEach((host) => {
-    const html = renderPresenterVideoHealthControl(host.dataset.serviceId);
-    if (host.dataset.healthMarkup === html) return;
-    host.dataset.healthMarkup = html;
-    host.innerHTML = html;
-    refreshIcons(host);
-  });
-}
-
 function presenterLiveStatusPreviewSlide(slides = [], safeIndex = 0, options = {}) {
   if (!options.outputOpen) return slides[clampPresenterIndex(safeIndex, slides.length)] || null;
   if (!options.active) return null;
   if (state.presenter.liveScripture?.active && state.presenter.liveScripture.slide) return state.presenter.liveScripture.slide;
   if (state.presenter.safetyBlank) return presenterSafetyBlankSlide(state.presenter.safetyBlankMode);
-  return slides[clampPresenterIndex(safeIndex, slides.length)] || null;
+  const slide = slides[clampPresenterIndex(safeIndex, slides.length)];
+  return globalThis.MindexPresenterRefresh?.preview?.(slide) || slide || null;
 }
 function presenterLiveStatusPreviewTitle(slide = null, options = {}) {
   if (options.outputOpenElsewhere) return "다른 예배 송출 중";
@@ -29828,22 +29851,6 @@ function presenterSlideRenderKeyText(slide = {}) {
   return `${value.length}:${value.slice(0, 64)}:${value.slice(-24)}`;
 }
 
-function presenterOutputWarmupUiState(serviceId, options = {}) {
-  const warmup = state.presenter.outputWarmup;
-  if (!options.active || !options.outputOpen || !warmup) return null;
-  if (warmup.serviceId && serviceId && warmup.serviceId !== serviceId) return null;
-  if (Date.now() - (Number(warmup.updatedAt) || 0) > PRESENTER_OUTPUT_HEARTBEAT_TTL_MS * 2) return null;
-  const total = Math.max(0, Number(warmup.total) || 0);
-  if (!total) return null;
-  const ready = Math.max(0, Math.min(total, Number(warmup.ready) || 0));
-  const complete = Boolean(warmup.complete) || ready >= total;
-  return {
-    label: complete ? "이미지 준비 완료" : `이미지 준비 ${ready}/${total}`,
-    tone: complete ? "ready" : "warming",
-    aria: complete ? "출력 이미지 준비 완료" : `출력 이미지 준비 중 ${ready} / ${total}`,
-  };
-}
-
 function presenterControllerMode(service, context = {}) {
   if (context.outputOpenElsewhere) return { label: uiText("presenter.mode.otherService"), tone: "other" };
   if (!context.active) return { label: "", tone: "preview" };
@@ -29851,10 +29858,6 @@ function presenterControllerMode(service, context = {}) {
   if (state.presenter.liveScripture?.active) return { label: uiText("presenter.mode.scripture"), tone: "scripture" };
   if (context.count) return { label: uiText("presenter.mode.slide", { number: context.safeIndex + 1 }), tone: context.outputOpen ? "slide-live" : "slide-ready" };
   return { label: uiText("presenter.mode.noSlides"), tone: "empty" };
-}
-
-function serviceMusicSourceIsSlotOwned(source = state.serviceMusic.sourceKey) {
-  return Boolean(source) && Object.values(SERVICE_SLOT_MUSIC).some(config => config.source === source);
 }
 
 function renderServiceMusicPlayer(options = {}) {

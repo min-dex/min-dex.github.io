@@ -70,10 +70,14 @@ def run(browser, url, engine):
             assert 'left=' not in launch['features']
         if mode == 'granted':
             page.evaluate('''() => {
+              window.previousScreens=testScreenDetails.screens;
               testScreenDetails.screens=[testScreenDetails.screens[0]];
               testScreenDetails.dispatchEvent(new Event('screenschange'));
             }''')
             assert page.evaluate('state.presenter.screens.length') == 1
+            assert page.evaluate('resolvePresenterTargetScreenRect().left') == 0
+            page.evaluate("testScreenDetails.screens=previousScreens; testScreenDetails.dispatchEvent(new Event('screenschange'))")
+            assert page.evaluate('resolvePresenterTargetScreenRect().left') == 1440
             assert page.evaluate('opened.length') == 1, 'display change reopened output'
             assert page.evaluate('toasts.length') == 0
         if mode == 'prompt':

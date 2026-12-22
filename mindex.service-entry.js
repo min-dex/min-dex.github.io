@@ -39,13 +39,90 @@
       fetchWorshipServiceListRows(),
     ]);
   }
+  function homePreview() {
+    if (!initialReads || initialReads.client !== state.client || state.module !== "home"
+      || state.services?.length || state.serviceTypes?.length || state.serviceError) return null;
+    return initialReads.preview;
+  }
+  function homeCards(now) {
+    const preview = homePreview();
+    const rows = preview?.rows || state.services;
+    const name = service => serviceNavigationDetails(service, preview?.names).name;
+    const week = recentServiceWeeks(now)[0];
+    const servicesReady = (preview || state.serviceTypes.length > 0) && !state.serviceError;
+    const upcoming = serviceUpcomingDisplayServices(rows, rows);
+    const services = upcoming.filter(service => !service._expected && !serviceIsNoGathering(service));
+    const thisWeek = services.filter(service => service.date >= toLocalDateStr(week.start) && service.date <= toLocalDateStr(week.end));
+    const next = getHomeNextService(now, upcoming);
+    const bulletins = services.filter(serviceSupportsBulletin);
+    const departments = [...new Set(bulletins.map(service => name(service)))];
+    return [
+      {id:"service", label:"예배", icon:"church", value:servicesReady ? `${thisWeek.length}회` : "—", unit:"이번 주",
+        detail:state.serviceError ? "예배 목록을 불러오지 못했습니다." : next ? `${formatServiceDate(next, {compact:true})} · ${name(next)}` : servicesReady ? "다가오는 예배가 없습니다." : "예배 목록 불러오는 중…"},
+      {id:"bulletin", label:"주보", icon:"newspaper", value:servicesReady ? `${departments.length}개 부서` : "—", unit:"",
+        detail:state.serviceError ? "주보 목록을 불러오지 못했습니다." : departments.join(" · ") || (servicesReady ? "연결된 주보가 없습니다." : "주보 목록 불러오는 중…")},
+    ];
+  }
+  function showHomePreview(receipt, [types, services]) {
+    if (receipt !== initialReads || receipt.client !== state.client || state.module !== "home"
+      || state.services?.length || state.serviceTypes?.length || state.serviceError
+      || !window.document?.querySelector?.(".home-start .home-overview")) return;
+    const names = new Map((types.length ? types : defaultWorshipServiceTypes())
+      .map(type => [worshipAppServiceTypeId(type.id),type.display_name || type.id]));
+    receipt.preview = {names, rows:services.map(normalizeWorshipService)};
+    if (!isGlobalSearchActive()) renderSongList();
+    // Keep focus, recent work, and the whole editor state untouched.
+    for (const card of homeCards(new Date())) {
+      const heading = document.getElementById(`home-${card.id}-heading`);
+      const section = heading?.closest(".home-module");
+      const value = section?.querySelector(".home-module-value")?.firstChild;
+      if (value?.nodeType === 3) value.nodeValue = card.value;
+      const detail = section?.querySelector(".home-module-detail");
+      if (detail) detail.textContent = card.detail;
+    }
+  }
+  function pickHomePreview(button) {
+    const preview = homePreview();
+    if (!preview || isGlobalSearchActive()) return;
+    const id = button.dataset.serviceId;
+    if (!preview.rows.some(row => row.id === id)) return;
+    initialReads.pick = {id,token:++entryToken,edit:editRevision};
+    for (const item of refs.songList.querySelectorAll("[data-service-id]")) {
+      item.classList.toggle("active", item === button);
+      item.setAttribute("aria-busy",String(item === button));
+    }
+    void worshipAtomicClient().catch(() => {});
+  }
   function prepareInitialReads() {
     const receipt = {client:state.client};
     // Settle immediately: a list failure must not reject unhandled while the
     // catalog is loading. No worship rows or UI state are adopted here.
     receipt.promise = readWorshipEntryLists().then(value => ({value}), error => ({error}));
     initialReads = receipt;
-    return {discard() { if (initialReads === receipt) initialReads = null; }};
+    receipt.promise.then(({value}) => {
+      if (value) showHomePreview(receipt, value);
+    }).catch(error => console.warn("Home summary preview unavailable",error));
+    return {
+      finish() {
+        const pick = receipt.pick;
+        if (!pick || pick.token !== entryToken || pick.edit !== editRevision ||
+            receipt.client !== state.client || state.module !== "home" || state.serviceError ||
+            isGlobalSearchActive() || !state.services.some(row => row.id === pick.id)) return;
+        receipt.pick = null;
+        selectService(pick.id);
+      },
+      discard() {
+        if (initialReads !== receipt) return;
+        const visible = homePreview();
+        initialReads = null;
+        if (visible && !isGlobalSearchActive()) renderSongList();
+      }
+    };
+  }
+  // The catalog may still be loading after the detached list has arrived.
+  // Until consumption, an empty state.services is not an empty server list.
+  function hasInitialLists() {
+    return initialReads !== null && initialReads.client === state.client;
   }
   async function readInitialLists() {
     const receipt = initialReads, client = state.client;
@@ -254,5 +331,5 @@
     }
     return false;
   }
-  window.MINDEX_SERVICE_ENTRY = { check, enter, invalidate, prepareInitialReads, readInitialLists, initialElementIds, dashboardLoadState, readHomeOverviewTotals, readServiceRows };
+  window.MINDEX_SERVICE_ENTRY = { check, enter, invalidate, homeCards, homePreview, pickHomePreview, prepareInitialReads, hasInitialLists, readInitialLists, initialElementIds, dashboardLoadState, readHomeOverviewTotals, readServiceRows };
 })();

@@ -610,3 +610,218 @@ function presenterWarningsForCurrentInputs(entries = [], inputContexts = []) {
   return presenterWarningsForEntries(entries)
     .filter(warning => acceptsVersionAudio || !PRESENTER_VERSION_AUDIO_WARNINGS.has(warning));
 }
+
+function renderPresenterVideoHealthControl(serviceId) {
+  const health = state.presenter.videoHealth;
+  if (!health || health.serviceId !== serviceId || serviceId !== state.presenter.serviceId
+    || health.index !== state.presenter.index || state.presenter.safetyBlank || state.presenter.liveScripture?.active
+    || Date.now() - health.receivedAt > 5000) return "";
+  const labels = { loading: "영상 불러오는 중", error: "영상 재생 실패", paused: "영상 일시정지 · 송출 창 확인", blocked: "자동 재생 차단" };
+  const label = labels[health.status];
+  if (!label) return "";
+  const retry = ["error", "paused", "blocked"].includes(health.status);
+  return `<span role="status">${label}</span>${retry ? `<button type="button" class="icon-btn" data-presenter-action="retry-video" data-service-id="${escapeAttr(serviceId)}" aria-label="영상 재생 재시도" title="영상 재생 재시도"><i data-lucide="rotate-cw"></i></button>` : ""}`;
+}
+
+function syncPresenterVideoHealthControl() {
+  window.MindexRemote?.notify();
+  renderGlobalPlaybackControls();
+  document.querySelectorAll("[data-presenter-video-health]").forEach((host) => {
+    const html = renderPresenterVideoHealthControl(host.dataset.serviceId);
+    if (host.dataset.healthMarkup === html) return;
+    host.dataset.healthMarkup = html;
+    host.innerHTML = html;
+    refreshIcons(host);
+  });
+}
+
+function presenterOutputWarmupUiState(serviceId, options = {}) {
+  const warmup = state.presenter.outputWarmup;
+  if (!options.active || !options.outputOpen || !warmup) return null;
+  if (warmup.serviceId && serviceId && warmup.serviceId !== serviceId) return null;
+  if (Date.now() - (Number(warmup.updatedAt) || 0) > PRESENTER_OUTPUT_HEARTBEAT_TTL_MS * 2) return null;
+  const total = Math.max(0, Number(warmup.total) || 0);
+  if (!total) return null;
+  const ready = Math.max(0, Math.min(total, Number(warmup.ready) || 0));
+  const complete = Boolean(warmup.complete) || ready >= total;
+  return {
+    label: complete ? "이미지 준비 완료" : `이미지 준비 ${ready}/${total}`,
+    tone: complete ? "ready" : "warming",
+    aria: complete ? "출력 이미지 준비 완료" : `출력 이미지 준비 중 ${ready} / ${total}`,
+  };
+}
+
+function serviceMusicSourceIsSlotOwned(source = state.serviceMusic.sourceKey) {
+  return Boolean(source) && Object.values(SERVICE_SLOT_MUSIC).some(config => config.source === source);
+}
+
+function syncServiceMusicWithPresenterContext(serviceId = state.presenter.serviceId, options = {}) {
+  const p = state.presenter;
+  const music = state.serviceMusic;
+  // Temporary overlays and manual BGM do not transfer playback ownership.
+  if (music.mode === "presenter-audio" && music.timingGroupId && music.autoSyncSuspended
+    && p.serviceId === serviceId && (!music.ownerServiceId || music.ownerServiceId === serviceId)
+    && !p.safetyBlank && !p.liveScripture?.active && !p.livePraise?.active
+    && state.services.some(service => service.id === serviceId && service.type_id === "children")) {
+    const target = p.slides[p.index];
+    if (target && target.syncTimeline?.groupId !== music.timingGroupId
+      && p.slides.some(slide => slide.syncTimeline?.localTiming
+        && slide.syncTimeline.groupId === music.timingGroupId
+        && presenterSlideAudioSource(slide) === music.sourceKey)) {
+      stopServiceMusicPlayback({ clearSource: true, mode: "manual", render: false });
+      // Retire this decoder. Its queued timeupdate/emptied events must not
+      // refresh the new transport or revive a replaced occurrence.
+      music.audio = null;
+      music.timingGroupId = "";
+      if (options.render !== false) updateServiceMusicTransportControls();
+      return;
+    }
+  }
+  if (serviceMusicHasActivePlayback()) {
+    state.serviceMusic.playing = true;
+    return;
+  }
+  const context = currentPresenterAudioContext(serviceId);
+  if (context.source && state.serviceMusic.mode === "presenter-audio" && state.serviceMusic.sourceKey === context.source) return;
+  if (state.serviceMusic.mode !== "presenter-audio") return;
+  stopServiceMusicPlayback({ clearSource: true, mode: "manual", render: options.render });
+}
+
+function warmPresenterOutputNextVideo(payload = {}, { reconnect = false } = {}) {
+  const connection = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+  if (connection?.saveData || /(^|-)2g$/.test(String(connection?.effectiveType || ""))) return;
+  const slides = Array.isArray(payload?.slides) ? payload.slides : [];
+  if (!slides.length) return;
+  const activeIndex = clampPresenterIndex(payload?.index, slides.length);
+  const end = Math.min(slides.length, activeIndex + PRESENTER_OUTPUT_VIDEO_WARMUP_LOOKAHEAD + 1);
+  const current = presenterOutputVideoSource(slides[activeIndex]);
+  for (let i = activeIndex + 1; i < end; i++) {
+    const source = presenterOutputVideoSource(slides[i]);
+    if (!source || source === current) continue;
+    if (reconnect) {
+      // Only retry the failed lookahead. The active player belongs to the operator.
+      const video = presenterOutputVideoWarmupCache.get(source)?.video;
+      if (video?.error && !video.isConnected) video.load();
+    } else warmPresenterOutputVideoMetadata(source, { firstFrame: true });
+    break;
+  }
+}
+
+function presenterOutputVideoSource(slide = null) {
+  if (!slide || presenterSlideIsHidden(slide)) return "";
+  if (presenterSlideLayout(slide) !== PRESENTER_SLIDE_LAYOUTS.MEDIA
+    || presenterSlideElementType(slide) !== PRESENTER_ELEMENT_TYPES.VIDEO) return "";
+  return normalizePresenterMediaSource(slide.videoSrc || slide.text);
+}
+
+function warmPresenterOutputVideoMetadata(source = "", options = {}) {
+  const normalized = normalizePresenterMediaSource(source);
+  if (!normalized) return null;
+  const cached = presenterOutputVideoWarmupCache.get(normalized);
+  if (cached) {
+    cached.lastUsed = Date.now();
+    if (options.firstFrame) cached.video.preload = "auto";
+    return cached.video;
+  }
+  const video = document.createElement("video");
+  video.preload = options.firstFrame ? "auto" : "metadata";
+  video.muted = true;
+  video.playsInline = true;
+  video.setAttribute("playsinline", "");
+  video.setAttribute("webkit-playsinline", "");
+  video.src = normalized;
+  const record = { video, lastUsed: Date.now() };
+  presenterOutputVideoWarmupCache.set(normalized, record);
+  while (presenterOutputVideoWarmupCache.size > PRESENTER_OUTPUT_VIDEO_WARMUP_LIMIT) {
+    const oldest = [...presenterOutputVideoWarmupCache.entries()]
+      .sort((left, right) => left[1].lastUsed - right[1].lastUsed)[0];
+    if (!oldest) break;
+    oldest[1].video.removeAttribute("src");
+    oldest[1].video.load?.();
+    presenterOutputVideoWarmupCache.delete(oldest[0]);
+  }
+  try { video.load(); } catch { /* Metadata warmup is optional. */ }
+  return video;
+}
+
+function clearPresenterOutputVideoWarmup() {
+  presenterOutputVideoWarmupCache.forEach(({ video }) => {
+    video.removeAttribute("src");
+    try { video.load?.(); } catch { /* Best-effort media release. */ }
+  });
+  presenterOutputVideoWarmupCache.clear();
+}
+
+// Only the controller holds the interruption checkpoint. Normal Stop clears it.
+function interruptPresenterOutput() {
+  const p = state.presenter, music = state.serviceMusic;
+  if (p.outputStopAt || !p.serviceId) return;
+  const slide = p.slides[p.index], health = p.videoHealth;
+  const audio = music.mode === "presenter-audio" && music.sourceKey && music.audio
+    && (!music.ownerServiceId || music.ownerServiceId === p.serviceId) && music.sourceKey === presenterSlideAudioSource(slide) ? music.audio : null;
+  const playing = audio && !audio.paused && !audio.ended;
+  if (playing) stopServiceMusicPlayback({ render: false });
+  const video = health && health.clientId === p.outputClientId && health.serviceId === p.serviceId
+    && health.index === p.index && ["playing", "paused", "loading"].includes(health.status)
+    && health.source === presenterMediaSourceIdentity(presenterOutputVideoSource(slide))
+    ? { source: health.source, position: health.positionSeconds, playing: health.status === "playing" || (health.status === "loading" && health.paused === false),
+      muted: health.muted, volume: health.volume } : null;
+  p.interruption = { serviceId: p.serviceId, slideId: slide?.id, video,
+    audio: playing ? audio : null, serial: music.playSerial };
+  stopPresenterOutputWindowMonitor();
+  p.outputGeneration++;
+  p.outputWindow = null;
+  p.outputStopAt = Date.now();
+  p.outputConnectedAt = p.outputPendingAt = 0;
+  p.outputClientId = p.outputAttemptServiceId = "";
+  p.videoHealth = p.outputWarmup = null;
+  refreshPresenterOutputConnectionState();
+}
+
+function armPresenterRecovery(serviceId) {
+  const p = state.presenter, saved = p.interruption;
+  if (!saved) return;
+  if (!saved.slideId || saved.serviceId !== serviceId || saved.slideId !== p.slides[p.index]?.id) {
+    p.interruption = null;
+    return;
+  }
+  saved.session = p.outputSessionId;
+}
+
+function resumeInterruptedPresenterAudio() {
+  const p = state.presenter, saved = p.interruption, music = state.serviceMusic;
+  if (!saved?.audio || saved.session !== p.outputSessionId) return;
+  const audio = saved.audio;
+  saved.audio = null;
+  if (saved.serviceId === p.serviceId && saved.slideId === p.slides[p.index]?.id
+    && music.playSerial === saved.serial && music.audio === audio && audio.paused
+    && music.sourceKey === presenterSlideAudioSource(p.slides[p.index])) void runServiceMusicAction("toggle");
+}
+
+function presenterVideoResumeFor(id, slide) {
+  const p = state.presenter, saved = p.interruption;
+  if (!saved?.video || saved.session !== p.outputSessionId || id !== saved.serviceId) return;
+  if (slide?.id !== saved.slideId || presenterMediaSourceIdentity(presenterOutputVideoSource(slide)) !== saved.video.source) {
+    saved.video = null;
+    return;
+  }
+  return { ...saved.video, slideId: saved.slideId };
+}
+
+function matchingPresenterVideoResume(payload, slide) {
+  const resume = payload?.videoResume;
+  return resume && resume.slideId === slide?.id && Number.isFinite(resume.position) && resume.position >= 0
+    && resume.source === presenterMediaSourceIdentity(presenterOutputVideoSource(slide)) ? resume : null;
+}
+
+function restoreInterruptedPresenterVideo(video, resume) {
+  const seek = () => {
+    if (!video.isConnected || !video.closest(".presenter-output-layer.is-active")) return;
+    if (Number.isFinite(resume.volume)) video.volume = Math.min(1, Math.max(0, resume.volume));
+    video.muted = Boolean(resume.muted);
+    if (resume.position < video.duration) video.currentTime = resume.position;
+    if (resume.playing) void requestPresenterVideoPlayback(video);
+  };
+  if (video.readyState >= HTMLMediaElement.HAVE_METADATA) seek();
+  else video.addEventListener("loadedmetadata", seek, { once: true });
+}

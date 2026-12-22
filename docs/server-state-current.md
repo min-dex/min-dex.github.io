@@ -484,3 +484,47 @@ retains the existing 12-entry, 4 MiB UTF-8 suffix rules.
 The optional 2026-12-15 handoff RPC filters device rows by owner and document SHA-256 suffix. Startup requests only identities needed to compare existing editor drafts. With no seed it receives no bodies. Opening the recovery dialog or pairing requests the current identity across authors. Subscription, foreground and timer refreshes read changed known rows (including tombstones) and new matching rows. A missing RPC (PGRST202) uses the previous full-read and device delta path. Access failures never switch owners or overwrite a draft. Startup only seeds missing snapshots, matching project, module, ID and complete draft JSON. Keep matching drafts available for explicit re-pairing. Never remove independent author copies. A revert before flush supersedes the queued edit even when it matches the last confirmed value. A confirmed no-op emits no peer invalidation. Recovery replay still notifies peers.
 
 For automatic pre-save history compare the most recent snapshot for the same service within the bounded 12-entry history, even across alternating services. Preserve distinct reasons, A → B → A edits, the 4 MiB limit and conflict archives. No historical data migration or deletion is required.
+
+## 예배 복구본 직접 선택
+
+예배 좌측 복구본에서 같은 회차의 편집 초안과 보관된 순서를 비교한다. 편집창에 덮어쓰기를 확인하면 현재 입력과 선택본을 각각 보존한 뒤 해당 회차만 미저장 상태로 바꾼다. 예배의 최신 리비전과 공통 양식은 유지하고, 사용자가 직접 저장할 때 기존 atomic save를 사용한다. 저장·재생·송출 중이거나 보관 실패, 화면 전환, 입력 변경, 취소 시 적용하지 않는다. 일반 초안 복원은 기존 병합 방식을 유지한다.
+
+### 첫 예배 목록과 실시간 갱신
+
+같은 연결의 초기 예배 목록을 받아 찬양 ID 활성화를 기다리는 동안에는 실시간 목록 비교를 보류한다. 화면의 빈 목록을 기준으로 모든 예배를 신규 등록으로 오인해 다시 받지 않는다. 실제 변경 알림은 대기열에 남겨 초기 로드 뒤에 확인한다. 다른 로드에 합류하거나 화면을 떠나거나 활성화가 실패하면 해당 요청의 대기 상태만 해제한다. 초기 로드 이후의 전체 목록 대조와 삭제 보호는 유지한다.
+
+### 홈 예배·주보 요약
+
+초기 예배 유형과 목록을 모두 읽은 뒤 현재 연결의 빈 홈에서만 예배·주보 요약을 먼저 계산한다. 초기 조회의 임시 자료를 사용하며 편집 상태, 저장 기준, 실제 예배 목록은 찬양 활성화 전까지 변경하지 않는다. 다른 화면, 읽기 실패, 연결 교체, 취소, 이미 채워진 목록에는 적용하지 않는다. 요약은 실제 화면과 동일한 부서명·별칭, 중복·집회 없음 필터를 사용한다. 다른 통계가 도착해도 준비된 요약을 유지한다.
+
+### 첫 연결의 비어 있는 범위 · 2026-12-22
+
+이 초기화에서 기기 토큰을 새로 발급했으면 해당 기기와 세션 저장소는 빈 상태에서 시작한다. 기존 기기에서 세션 UUID만 새로 만든 경우에는 세션만 비어 있다. 공유 설정은 항상 서버에서 확인하고 기존 토큰·세션의 읽기, 이관, 재시도 및 충돌 검사는 그대로 수행한다. 새 범위도 첫 실제 쓰기에는 revision 0과 기존 요청 ID 검사를 사용한다.
+
+세션의 화면 기본값 11개는 서버 값이 비었고 해당 키의 대기·실패·진행 중인 변경이 없을 때만 기록을 생략한다. 선택 해제나 기본값으로 돌아갈 때 기존 변경이 있으면 그대로 보낸다. 탭 상태와 초안·복구 기록은 제외한다.
+
+### 홈 초기 렌더링과 대용량 캐시 기록
+
+홈에서 추가로 읽을 예배 상세가 없을 때는 초기 목록 반영 직후의 중간 렌더링을 생략하고 컨트롤러 복원과 상태 정리가 끝난 뒤 한 번 갱신한다. 상세 조회가 남으면 중간 화면을 유지한다.
+
+찬양의 읽기 전용 캐시는 첫 화면 표시 후 128행씩 직렬화하며, 누적 작업이 약 3ms에 도달하면 다음 묶음 전에 브라우저로 제어를 돌려준다. 각 양보 지점 이후와 최종 쓰기 전에 세대를 재검사한다. 이전 기록을 부분 저장하지 않고 기존 형식의 완성된 스냅샷 한 건만 쓴다. 초안과 운영 저장 경로는 변경하지 않는다.
+
+### 홈에서 찬양 활성화 중 예배 선택과 검색
+
+- 같은 연결의 임시 예배 목록을 홈 요약과 왼쪽 다가오는 예배에서 함께 사용한다. 7일 범위와 부서명·별칭·집회 없음·대체 규칙을 유지한다. 임시 행은 편집 상태나 저장 기준에 넣지 않는다.
+- 준비 중 선택한 예배는 활성 표시와 aria-busy로 표시한다. 처음 읽은 목록이 정상 반영된 뒤 현재 홈에서 마지막 선택을 한 번만 연다. 이동·입력·연결 교체·실패 시 예전 선택을 실행하지 않는다. 편집 및 송출은 기존 ID, manifest, 저장 기준 검증을 거친다.
+- 시작 시 진행 중인 native 가사 검색 목록 조회에 합류한 검색은 완료 직후 같은 manifest를 다시 확인하지 않는다. 일반 목록 갱신은 기존 검사를 유지한다. 홈 검색 중에는 결과가 준비되기 전 빈 결과로 확정하지 않고 왼쪽 목록과 중앙 결과가 모두 최신 입력을 반영한다.
+- 1,905곡과 예배 225건을 같은 로컬 응답으로 재생했다. 새 Chromium 컨텍스트 각 40회, 15Mbps 공유 대역폭과 요청당 35ms 대기 모델, 페이지 탐색 시작 기준. 시작 화면이 사라지고 홈 요약이 보이는 시간 중앙값 777.3→237.7ms, 다가오는 예배 버튼 표시 830.2→237.7ms. 전체 준비는 중앙값 830.2→829.5ms, P95 1123.7→1186.7ms, 1초 초과 8→9회다. 버튼 표시 시각은 예배 편집이나 송출 준비 완료 시각과 구분한다.
+
+## 송출 중 예배 저장 연결 복구
+
+예배 전체·항목 저장이 네트워크 오류로 실패하면 열린 편집창에서 마지막 저장 시도만 한 번 자동 재시도한다.
+오프라인이면 online 이벤트를 기다리고, 온라인 상태에서 응답만 유실되면 잠시 후 재시도한다.
+서버 복구 기록 재전송이 끝난 뒤 같은 프로젝트·예배·입력인지 재확인한다. 이후 입력이나 변경된
+회차에는 자동 적용하지 않는다. 편집창을 종료한 뒤에도 오프라인 초안이 보존된다고 가정하지 않는다.
+권한·충돌·검증 오류와 주보에서 별도 실행하는 광고 저장은 이 경로에서 자동 재시도하지 않는다.
+
+이미 준비한 요청은 원래 requestId와 본문 그대로 재전송한다. 생성된 문서 updatedAt만 제외한
+전체 요청과 기준 revision이 동일하고 반환된 예배 revision이 실제 커밋과 일치할 때만 완료로 처리한다.
+새 입력과 다른 이전 요청은 자동 전송하지 않고 기존 수동 확인 절차를 유지한다.
+로컬 검사는 smoke_atomic_save_runtime.py의 실제 송출 팝업과 격리된 RPC로 수행한다.

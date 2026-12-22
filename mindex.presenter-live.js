@@ -40,6 +40,10 @@ function getServiceMusicAudio(source = "") {
         state.serviceMusic.sourceKey = "";
         state.serviceMusic.sourceLabel = "";
         state.serviceMusic.mode = "manual";
+        // Natural completion leaves the last lyric selected. Only the audio
+        // controls changed, so keep the board intact for the next command.
+        updateServiceMusicTransportControls();
+        return;
       }
       renderPresenterControlState();
     });
@@ -223,17 +227,6 @@ function stopServiceMusicPlayback(options = {}) {
   }
   if (options.mode) state.serviceMusic.mode = options.mode;
   if (options.render !== false) renderPresenterControlState();
-}
-
-function syncServiceMusicWithPresenterContext(serviceId = state.presenter.serviceId, options = {}) {
-  if (serviceMusicHasActivePlayback()) {
-    state.serviceMusic.playing = true;
-    return;
-  }
-  const context = currentPresenterAudioContext(serviceId);
-  if (context.source && state.serviceMusic.mode === "presenter-audio" && state.serviceMusic.sourceKey === context.source) return;
-  if (state.serviceMusic.mode !== "presenter-audio") return;
-  stopServiceMusicPlayback({ clearSource: true, mode: "manual", render: options.render });
 }
 
 function confirmServiceMusicPlayback(audio, serial) {

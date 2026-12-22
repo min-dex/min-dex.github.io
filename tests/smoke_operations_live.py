@@ -68,7 +68,20 @@ try:
    a.wait_for_timeout(50);assert len([m for m in messages if m['event']=='content-committed' and m['payload']['kind']=='service-list'])==2
    # Keep the same detail DOM while another service appears in the sidebar.
    b.evaluate("state.module='service';state.selectedServiceId=sid;refs.detailPane.scrollTop=200;window.originalPane=refs.detailPane.firstElementChild;serviceDB.push({id:other,service_type_id:'children',service_date:'2026-11-01',title:'Created'})")
-   list_signal();b.wait_for_function('state.services.length===2')
+   # A delivered but unconsumed startup list must not trigger another
+   # membership scan. A real notification stays pending until consumption.
+   b.evaluate('''async()=>{
+     const types=fetchCachedSupabasePaged,services=fetchWorshipServiceListRows;
+     try {
+       fetchCachedSupabasePaged=async()=>[];fetchWorshipServiceListRows=async()=>[];
+       MINDEX_SERVICE_ENTRY.prepareInitialReads();
+     } finally {fetchCachedSupabasePaged=types;fetchWorshipServiceListRows=services;}
+     const start=reads;
+     if(await MINDEX_SERVICE_LIST_LIVE.refresh()||reads!==start)throw Error('duplicate startup scan');
+   }''')
+   list_signal();b.wait_for_timeout(450);assert b.evaluate('state.services.length===1')
+   b.evaluate('MINDEX_SERVICE_ENTRY.readInitialLists()')
+   b.wait_for_function('state.services.length===2')
    assert b.evaluate('refs.detailPane.firstElementChild===originalPane&&detailRenders===0&&state.selectedServiceId===sid&&refs.songList.scrollTop===100')
    b.evaluate("state.services.find(s=>s.id===other)._worshipSourceRef={retained:'document'};serviceDB.find(s=>s.id===other).title='Remote summary';serviceDB.find(s=>s.id===other).praise_leader='Remote leader';serviceDB.find(s=>s.id===other).service_date='2026-11-08'")
    list_signal();b.wait_for_function("state.services.find(s=>s.id===other).title==='Remote summary'")

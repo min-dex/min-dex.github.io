@@ -73,7 +73,8 @@ try:
     b.get_by_role('button',name='닫기',exact=True).click()
     b.locator('.draft-handoff-dialog').wait_for(state='detached')
     b.evaluate("()=>{state.scriptures[0].body='Original';state.dirty.scripture=false;}")
-    b.on('dialog',lambda d:d.accept());b.evaluate('()=>MINDEX_DRAFT_HANDOFF.open()');b.get_by_role('button',name='이 초안 이어쓰기',exact=True).click()
+    confirm=[True]
+    b.on('dialog',lambda d:d.accept() if confirm[0] else d.dismiss());b.evaluate('()=>MINDEX_DRAFT_HANDOFF.open()');b.get_by_role('button',name='이 초안 이어쓰기',exact=True).click()
     b.wait_for_function("state.scriptures[0].body==='Draft from A'")
     assert b.evaluate('state.dirty.scripture')
     assert a.evaluate('state.scriptures[0].body')=='Draft from A'
@@ -82,6 +83,40 @@ try:
     assert b.get_by_role('button',name='이 초안 이어쓰기',exact=True).count()==0
     # Restoring only changes an editor; no committed document API is available.
     assert all(k[2].startswith(('mindex.handoff.','mindex.editor.')) for k in db), sorted(k[2] for k in db)
+    b.locator('.draft-handoff-dialog button',has_text='닫기').click()
+    b.locator('.draft-handoff-dialog').wait_for(state='detached')
+    b.evaluate("""async()=>{
+      const id='w-recover',svc={id,title:'테스트 예배',date:'2026-12-20',type_id:'wed',_worshipSourceRef:{live:true}};
+      state.module='presenter'; state.selectedServiceId=id;state.services=[svc];state.serviceTypes=[{id:'wed',title:'현재'}];
+      state.serviceItems[id]=[{id:'i',service_id:id,label:'광고',raw_title:'내 현재 입력'}];
+      getServiceItems=id=>state.serviceItems[id];window.render=()=>{};updateSaveState=()=>{};
+      const draft={schema:1,module:'service',id,savedAt:new Date().toISOString(),base:'old',fields:[],
+        value:{service:{...svc,_worshipSourceRef:{}},items:[{id:'i',service_id:id,label:'광고',raw_title:'지난 입력'}],serviceTypes:[]}};
+      await MINDEX_SERVER_STORAGE.setItem('local','mindex.editor.draft.v2:service:'+id+':fixture',JSON.stringify(draft));
+      const host=document.createElement('div');host.innerHTML=renderPresenterSidebarServiceSummary(svc);document.body.append(host);
+    }""")
+    b.set_viewport_size({'width':390,'height':844})
+    b.locator('[data-service-recovery]').click()
+    popup=b.locator('dialog.service-recovery')
+    assert popup.is_visible()
+    assert '지난 입력' in popup.locator('textarea').last.input_value()
+    assert popup.evaluate('el=>el.scrollWidth<=el.clientWidth+1')
+    b.evaluate("state.serviceItems['w-recover'][0].raw_title='추가 입력'")
+    popup.get_by_text('편집창에 덮어쓰기',exact=True).click()
+    assert '바뀌었' in popup.locator('[role=status]').inner_text()
+    popup.get_by_text('닫기',exact=True).click()
+    popup.wait_for(state='detached')
+    b.locator('[data-service-recovery]').click()
+    confirm[0]=False
+    popup.get_by_text('편집창에 덮어쓰기',exact=True).click()
+    assert '취소' in popup.locator('[role=status]').inner_text()
+    assert b.evaluate("state.serviceItems['w-recover'][0].raw_title==='추가 입력'")
+    confirm[0]=True
+    popup.get_by_text('편집창에 덮어쓰기',exact=True).click()
+    popup.wait_for(state='detached',timeout=5000)
+    assert b.evaluate("state.serviceItems['w-recover'][0].raw_title==='지난 입력'&&state.services[0]._worshipSourceRef.live&&state.serviceTypes.length===1&&state.dirty.service")
+    assert b.evaluate("""MINDEX_SERVER_STORAGE.keys('local').some(k=>k.startsWith('mindex.editor.recovery.v1:service:w-recover:')&&JSON.parse(MINDEX_SERVER_STORAGE.getItem('local',k)).current.items[0].raw_title==='추가 입력')""")
+    assert all(k[2]=='mindex.pageTabs.v1' or k[2].startswith(('mindex.handoff.','mindex.editor.')) for k in db)
     print('PASS',engine,'separate profiles, explicit recovery, dirty-edit preservation and no committed-row writes',flush=True)
    finally:browser.close()
 finally:server.shutdown();server.server_close()

@@ -1,6 +1,27 @@
 // Session-local output hold and bounded, read-only service refresh.
 (() => {
-  let hold = null, job = null;
+  let hold = null, job = null, onAir = null;
+  function keepOnAir(id, previous) {
+    const p = state.presenter;
+    if (!previous?.id || !live(id) || !p.slides[p.index]?.id) return;
+    const slide = onAir?.session === p.outputSessionId && onAir.id === id && onAir.target === previous.id
+      ? onAir.slide : previous;
+    onAir = { id, session: p.outputSessionId, slide, target: p.slides[p.index].id };
+  }
+  function preview(slide, p = state.presenter) {
+    return onAir && onAir.session === p.outputSessionId && onAir.id === p.serviceId && onAir.target === slide?.id
+      ? onAir.slide : null;
+  }
+  function preserveFrame(value) {
+    if (!onAir) return value;
+    if (!preview(value.slides[value.index], value)) {
+      onAir = null;
+      return value;
+    }
+    const slides = value.slides.slice();
+    slides[value.index] = onAir.slide;
+    return { ...value, slides, slideAnchor: presenterSlideAnchor(onAir.slide) };
+  }
   const moves = new Set(['next', 'prev', 'first', 'last', 'jump', 'return', 'prepare-next-service']);
   const live = id => presenterControllerIsLive(id);
   const identity = () => [state.client, state.config.url, state.presenter.outputSessionId, state.presenter.outputGeneration];
@@ -15,12 +36,12 @@
     const existing = current(id);
     if (existing) { if (manual) existing.manual = true; return existing; }
     if (!live(id)) return null;
-    hold = { serviceId: id, session: state.presenter.outputSessionId, manual, payload: structuredClone(presenterStatePayload()) };
+    hold = { serviceId: id, session: state.presenter.outputSessionId, manual, payload: structuredClone(preserveFrame(presenterStatePayload())) };
     return hold;
   }
   function payload(value) {
     const frozen = current(value.serviceId);
-    if (!frozen) return value;
+    if (!frozen) return preserveFrame(value);
     return { ...frozen.payload, outputFrozen: true, safetyBlank: value.safetyBlank, safetyBlankMode: value.safetyBlankMode,
       updatedAt: value.updatedAt };
   }
@@ -48,7 +69,7 @@
     return `<div class="svc-presenter-refresh-tools" role="group" aria-label="화면 전환 및 갱신"><button type="button" class="icon-btn svc-presenter-window-button" data-presenter-action="freeze" data-service-id="${escapeAttr(id)}" aria-label="${frozen ? '프리즈 해제' : '프리즈'}" title="화면 전환 잠금 · 영상과 음원은 계속 재생" aria-pressed="${frozen}" ${!live(id) || !slides.length || busy ? 'disabled' : ''}><i data-lucide="pause"></i><span>${frozen ? '프리즈 해제' : '프리즈'}</span></button><button type="button" class="icon-btn svc-presenter-window-button" data-presenter-action="refresh-screen" data-service-id="${escapeAttr(id)}" aria-label="${busy ? '화면 갱신 중' : '화면 갱신'}" aria-busy="${Boolean(busy)}" title="현재 예배 자료 갱신" ${!state.client || window.MindexOfflineWorship?.has(id) || busy ? 'disabled' : ''}><i data-lucide="refresh-cw"></i><span>${busy ? '화면 갱신 중' : '화면 갱신'}</span></button></div>`;
   }
   function action(name, id, options = {}) {
-    if (name === 'stop' && id === state.presenter.serviceId) { hold = null; job = null; return false; }
+    if (name === 'stop' && id === state.presenter.serviceId) { hold = null; job = null; onAir = null; return false; }
     if (name === 'freeze') {
       if (!live(id) || job?.serviceId === id) return true;
       if (current(id)) hold = null; else capture(id, true);
@@ -73,7 +94,7 @@
         timer = setTimeout(() => reject(Error('자료 갱신이 지연됐어요. 기존 화면을 유지했어요.')), 15000);
       })]);
       if (!valid()) throw Error('갱신 중 입력이나 송출 상태가 바뀌었어요. 기존 내용을 유지했어요.');
-      commit(id, staged);applied = true;
+      commit(id, staged);onAir = null;applied = true;
       showToast('화면 갱신을 완료했어요.', 'info');
       return true;
     } catch (error) {
@@ -152,5 +173,5 @@
     } catch { /* Diagnostics must not affect playback. */ }
   }
 
-  globalThis.MindexPresenterRefresh = { measureCommit, action, payload, output, controls, refresh, preserveLiveElement, frozen: id => Boolean(current(id)) };
+  globalThis.MindexPresenterRefresh = { keepOnAir, preview, measureCommit, action, payload, output, controls, refresh, preserveLiveElement, frozen: id => Boolean(current(id)) };
 })();

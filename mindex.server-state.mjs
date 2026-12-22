@@ -1,6 +1,6 @@
 // Server-confirmed persistence. Memory is a read mirror, never durable fallback.
-export function createServerState({rpc,token,scope,wakeHistory,makeId=()=>crypto.randomUUID()}) {
- const rows=new Map(),uncertain=new Map(),running=new Map(),conflicts=new Map();let loaded=false,loading=false,loadBarrier=null;
+export function createServerState({rpc,token,scope,wakeHistory,fresh=false,makeId=()=>crypto.randomUUID()}) {
+ const rows=new Map(),uncertain=new Map(),running=new Map(),conflicts=new Map();let loaded=fresh&&(scope==='device'||scope.startsWith('session:')),loading=false,loadBarrier=null;
  const validate=row=>row&&typeof row.key==='string'&&(row.value===null||typeof row.value==='string')
   &&/^[1-9][0-9]*$/.test(row.revision)&&typeof row.requestId==='string';
  const readArgs={p_token:token,p_scope:scope};

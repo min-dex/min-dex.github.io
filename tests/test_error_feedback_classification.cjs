@@ -54,7 +54,10 @@ for (const staleEnglish of ["Could not load calendar.", "File read failed.",
   "Lyrics are required for XML.", "Lyrics are required for FreeShow .show."]) {
   assert.ok(!app.includes(`\"${staleEnglish}\"`), `stale English feedback: ${staleEnglish}`);
 }
-for (const koreanFeedback of ["교회력을 불러오지 못했습니다.", "파일을 내려받았습니다.", "복사하지 못했습니다."]) {
+assert.ok(app.includes('departmentInputError(e, "교회력 불러오기").message'));
+vm.runInContext(between(app, "function departmentInputError(", "function setCalendarCellSaveState("), context);
+assert.match(context.departmentInputError({}, "교회력 불러오기").message, /교회력 불러오기에 실패했습니다/);
+for (const koreanFeedback of ["파일을 내려받았습니다.", "복사하지 못했습니다."]) {
   assert.ok(app.includes(koreanFeedback), `missing Korean feedback: ${koreanFeedback}`);
 }
 

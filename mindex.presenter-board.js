@@ -225,7 +225,7 @@ function presenterSelectedLaunchIndex(serviceId = state.selectedServiceId) {
 }
 
 function selectPresenterBoardSlide(serviceId, slideIndex, options = {}) {
-  if (state.presenter.outputWindow?.closed) stopPresenterOutput(state.presenter.serviceId);
+  if (state.presenter.outputWindow?.closed) interruptPresenterOutput();
   const index = Number(slideIndex);
   if (!serviceId || !Number.isFinite(index) || index < 0) return;
   const slides = options.slides || presenterSlidesForService(serviceId);

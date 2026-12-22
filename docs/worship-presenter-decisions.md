@@ -1,3 +1,25 @@
+## 연속 송출과 컨트롤러 복귀
+
+설치 앱에서 컨트롤러 렌더러가 비정상 종료되면 같은 창을 다시 로드한다. 반복 장애 시에는
+30초 안에 한 번만 시도한다. 기존 송출 소유권과 연결이 확인되고 예배 자료와 갱신 모듈이 준비된 후
+현재 송출 위치를 복구한다. 앱을 완전히 종료한 후 자동 송출하지 않는다. 기기별로 보관된
+미저장 초안은 송출 종료 후 사용자가 확인해 편집창으로 복구한다.
+
+송출 감시 타이머가 3초 넘게 멈춘 후에는 기존 연결의 첫 신호를 최대 3초간 더 기다린다.
+창이 실제로 닫혔으면 즉시 유실 처리한다. 다음 예배 준비가 성공하고 실제 송출이 전환될 때
+이전 예배에 연결된 음원을 정지한다. 준비 실패·취소·다른 예배 탐색과 독립 배경음악은 유지한다.
+
+## 송출 창 유실과 화면 재연결
+
+컨트롤러가 살아 있는 동안 송출 창이 닫히거나 설치 앱의 송출 프로세스가 종료되면 현재 위치를 보관한다.
+다시 송출 시작 시 최신 자료 확인을 거친다. 새 선택이 우선이며 같은 예배·슬라이드·소스일 때만
+연결 음원과 영상을 이어 간다. 영상은 탐색 중에도 마지막 수신 위치와 재생·일시정지를 구별한다.
+직접 송출 종료 시에는 복구 상태를 폐기하고 준비 화면으로 돌아간다. 독립 배경음악은 유지한다.
+
+설치 앱은 외부 화면 분리 시 송출 창을 숨기고 재생은 계속한다. 같은 display ID가 돌아오면
+기존 창을 새 좌표에 복원한다. 웹은 현재 창을 강제로 옮기지 않고 다음 실행의 화면 선택을 복원한다.
+사용자가 다른 화면을 직접 지정하면 그 선택이 우선한다.
+
 ## 1.3.0 예배 준비와 찬양 콘티 · 2026-12-14
 
 운영 → 찬양 콘티의 예배 유형별 인도자 기본값은 Enter 또는 포커스 이동 시 저장한다.
@@ -3295,7 +3317,7 @@ and operational data are outside this change.
 
 ## 수동 넘김과 음원 재생 · 2026-10-17
 
-송출 중 수동 다음/이전/처음/끝/직접 이동은 자동 싱킹만 해제하고 음원은 계속
+아래 어린이부 동기화 곡 이탈 예외를 제외하고, 송출 중 수동 다음/이전/처음/끝/직접 이동은 자동 싱킹만 해제하고 음원은 계속
 재생한다. 같은 음원의 일시정지·이어 재생과 seek도 해제를 유지한다.
 ‘자동 넘김 재생’을 명시적으로 다시 실행하면 처음부터 재생하며 자동 싱킹을 켠다.
 이는 현재 재생 세션의 상태이며 저장된 타이밍·활성 설정을 바꾸지 않는다.
@@ -4801,7 +4823,7 @@ version. These checks apply to the timer/timeupdate path as well as the existing
 explicit R resume guard. Untagged external/legacy timelines retain their existing
 source-based behavior; local groups require explicit playback ownership.
 
-Manual navigation still suspends auto-sync without pausing, loading or seeking
+Except for leaving a children’s timed group (below), manual navigation suspends auto-sync without pausing, loading or seeking
 the audio. R resumes at the existing media clock. Explicit restart keeps the
 existing media reload, group assignment and serial invalidation; stale play
 completions cannot revive stopped or replaced audio. Pause, fade-stop and global
@@ -6361,3 +6383,101 @@ C~Z 구간은 변주(@)에도 허용하지 않는다. 수정할 수 있도록 �
 DB에서 명시적으로 선택한 곡 ID가 그대로이고 제목 입력이 비어 있는 찬양은
 곡명과 성경 본문 해석을 반복하지 않는다. 직접 가사와 성경 본문 입력은 기존 경로를 따른다.
 항목 검증, 저장 대기열, 복구본, 원자적 저장, 주일 연동, 실패 시 초안 보존은 유지한다.
+
+### 첫 송출의 연결 찬양 조회 · 로컬 검증
+
+예배를 열 때 연결 곡을 불러오고, 송출 시작 시 예배 리비전 확인 → 최신 곡 본문 조회 → 예배 리비전 재확인을 유지한다. 같은 클라이언트에 완전한 native 곡이 있으면 이 검증 직전의 예비 조회에서만 해당 곡을 제외한다. 검증이 끝난 송출 창의 후속 준비에서는 현재 송출에 고정된 같은 ID·리비전의 곡만 다시 읽지 않는다. 송출 중 변경 감지와 알림은 유지한다.
+
+검색 전용 레코드, 리비전이 없는 곡, 검증 대상 밖의 수동·음원 항목, 새로 연결한 곡은 기존 조회를 거친다. 일반 예배 재방문 및 다음 예배 전환에는 이 단축 경로를 사용하지 않는다. 검증 실패·세션 변경 시 송출을 중단하는 기존 보호 조건과 저장 및 초안 처리 방식은 유지한다.
+
+브라우저가 이미 확보한 송출 창이나 연결 신호가 살아 있는 창은 시작 처리 중 컨트롤러를 한 번만 갱신한다. 새 설치 앱 창은 열기 전 대기 표시와 열린 후 갱신을 모두 유지한다. tests/test_worship_read_performance.cjs가 세 경로의 갱신 횟수와 찬양 재조회 조건을 확인한다.
+
+### 세션이 지정된 송출 창의 첫 로딩
+
+HTML이 송출 전용 문서로 판별되고 outputSession 값이 있을 때만 컨트롤러 전용 검색·편집·동기화·관리 모듈과 주보·달력 스타일을 다운로드 목록에서 제외한다. 컨트롤러와 세션이 지정되지 않은 호환 경로는 전체 목록을 유지한다. 남은 자산의 상대 순서, 버전 확인, 재시도, 스타일 대기 및 전송 세션 확인은 그대로 둔다. 화면 준비 전에 복구본을 강제로 표시하지 않는다. tests/smoke_output_restart.py에서 실제 팝업의 요청과 재시작 후 선택 화면을 확인한다.
+
+로컬 Chromium에서 같은 합성 예배 300장(6곡, 가사 292장)을 새 컨텍스트에서 전후 60회씩 교차 측정했다. 모의 데이터 요청 5건에 각 55ms 지연을 적용했고, 첫 문구가 나타난 뒤 두 animation frame까지 측정했다. 송출 창 JS·CSS 리소스 68→47개, 창 탐색 시작부터 표시까지 중앙값 305.8→290.6ms, P95 480.7→431.8ms였다. 예배 열기부터 표시까지 중앙값 769.8→761.4ms, P95 977.0→952.3ms, 1초 초과 3→1회였다. 실제 디스플레이 출력 시간과 운영망 응답은 포함하지 않는다.
+
+### 송출 시작 시 미리보기 보드 재사용
+
+송출 창을 확보한 뒤 컨트롤러에서 같은 예배의 미리보기 보드를 다시 만드는 작업은 송출 창 첫 리소스 요청까지 지연시킬 수 있다. 송출 직전 리비전 및 찬양 본문 검증과 송출용 슬라이드 생성은 유지한다. 검증 전 미리보기와 현재 입력 서명, 보드 키(대기 상태 기준), 각 슬라이드 전체 직렬화 값이 같고 시작할 썸네일이 이미 화면 구조에 있을 때만 기존 보드에 송출 표시와 우측 패널을 갱신한다. 선택된 슬라이드는 aria-current="step"으로 표시한다. 검증본이 다르거나 비교에 실패한 경우, 아직 생성하지 않은 구간에서 시작할 경우에는 기존 보드 생성 경로를 사용한다.
+
+### Selecting the next video during preload
+
+When the next video is selected while its auto preload is still loading, the
+output layer takes ownership of the paused, error-free element at time zero.
+The same handoff applies to a decoded first frame. Keep the original source
+and request, apply the selected slide's mute, controls and autoplay policy,
+and remove the element from warmup ownership before cache cleanup. Metadata-only
+pending loads and failed loads retain the ordinary fallback. Manual selection
+must stay paused. Exercise blocked first-response selection in
+`tests/smoke_video_end_transition.py` on both engines. Children's song cues
+continue to reuse prepared audio and retain explicit restart semantics.
+
+### Media completion and the next item
+
+Natural presenter-audio completion clears playback state and updates transport
+controls without rebuilding the slide board. The operator still selects the next
+item. On children services, leaving a local timing group cuts directly to the
+selected frame instead of hiding the incoming layer for the ordinary entry
+interval. Do not skip authored blanks or change cue timings or intra-song moves.
+
+For ordinary fullscreen video completion, keep the 500 ms outgoing fade over a
+fully visible destination to avoid exposing the stage between two partial
+layers. Preserve the calm dissolve, key, manual, reduced-motion and safety
+policies. Offline regression coverage lives in smoke_children_audio_db.py and
+smoke_video_end_transition.py.
+
+### 어린이부 동기화 곡 이탈과 영상 수동 전환
+
+같은 동기화 그룹 안에서는 수동 이동 후 음원이 계속 재생되며 R로 복귀한다.
+어린이부의 다른 순서로 이동할 때는 이전 그룹이 소유한 동기화 음원을 정지하고
+재생 요청과 플레이어를 해제한다. 같은 파일을 다시 쓰는 다른 그룹도 구분한다.
+별도 BGM, 임시 암전과 실시간 말씀은 이 정지 대상에서 제외한다.
+어린이부 영상에서 다른 화면으로 전환할 때는 다음 자료의 디코딩을 기다리기 전에
+이전 영상을 멈추고 종료 콜백을 해제한다. 준비 중에는 마지막 화면을 유지한다.
+동일 화면 재수신은 재생을 끊지 않는다. 자연 종료 규칙은 유지한다.
+
+### Rapid navigation during children's media playback
+
+Use an immediate transition from a children's locally timed lyric, including
+moves within the same group. Rapid changes must not restart the hidden entry
+interval. Keep manual sync suspension and audio ownership rules unchanged.
+
+If the destination is still decoding and the operator returns to the same
+held video frame, resume the retained decoder only when navigation paused it.
+Do not restart a manually paused, ended, failed or frozen video. A superseded
+image completion must not replace that frame. Cover rapid returns and repeated
+same-group changes in smoke_video_end_transition.py.
+
+Once a replacement has actually taken over and the previous layer is cleared,
+release the paused, unfinished children's clip's source and decoder. Removing
+only the DOM node can leave range requests pending across rapid re-entry.
+Do not unload a held clip during destination loading or interrupt an end fade.
+
+### Exit from a resumed video
+
+For a children's output switching from video to a non-video slide, pause the
+outgoing clip directly. Only a video destination can reuse that decoder and
+needs the early frame identity comparison. Compute the destination key once at
+commit for a normal text slide. Keep the decode gate and release the discarded
+decoder after the swap. Inspect the incoming background and previous surface
+only for calm dissolves. Ordinary transitions must still clear calm classes.
+
+For exit measurements, require a new video frame and an advancing playback
+clock after returning to the clip on both builds. Vary exit timing across the
+display refresh period. Report synchronous work separately from the next
+animation callback, which is a browser timing proxy, not physical display time.
+
+### 송출 도중 네트워크 단절과 복귀
+
+- 기기에 준비한 음원과 영상은 연결 상태가 바뀌어도 현재 플레이어와 순서를 유지한다. 일반 예배에서 아직 받지 않은 원격 파일은 오프라인 재생을 보장하지 않는다.
+- 브라우저가 오프라인이라고 알리면 송출 중 변경 조회를 건너뛴다. 연결 복귀 시 기존 변경 조회를 재개하고, 활성 송출 자료는 유지한다.
+- 송출 창은 연결 복귀 시 기존 선로딩 범위 안에 있는 다음 영상 하나가 준비에 실패했을 때만 다시 읽는다. 데이터 절약 설정과 저속 연결 제한을 지킨다. 현재 영상은 자동 재시작하지 않으며 송출 창 종료 시 복귀 감시도 해제한다.
+- 편집 중인 온라인 예배의 저장 응답을 잃으면 기존 atomic 요청을 같은 ID로 재시도하고 새 입력을 유지한다. 내려받은 예배는 송출 전용이다.
+
+### 송출 중 같은 컨트롤러에서 가사 저장과 순서 이동
+
+- 송출 시작 때 확인한 찬양의 같은 판본과 같은 송폼에 대해 이 컨트롤러에서 저장이 확인된 가사만 다음 화면부터 반영한다. 저장 실패와 응답 대기 중 추가 입력은 송출 자료에 넣지 않는다. 다른 기기에서 온 변경 알림, 판본 변경, 송폼 구조 변경에는 기존 확인 절차를 유지한다.
+- 섹션이나 항목을 옮기면 현재 장의 새 위치를 기준으로 이동한다. 관객 화면과 송출 미리보기는 나갈 때까지 현재 장을 유지한다. 다음 장 이후 다시 돌아오면 저장된 새 가사를 표시한다. 곡 사이의 전환 화면은 그대로 둔다.
+- 이 보호는 수동 프리즈와 별개로 동작하며 이동을 막지 않는다. 송출 종료 또는 명시적 화면 갱신 성공 시 해제한다. 내려받은 예배는 준비한 시점의 자료를 유지한다.

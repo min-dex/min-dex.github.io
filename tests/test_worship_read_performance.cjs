@@ -82,5 +82,68 @@ vm.runInContext('const servicePraiseLookupNamesCache = new WeakMap()',c);
  linked.push({song_id:'added'});
  await c.hydratePresenterServiceData('s');
  assert.deepEqual(requests.slice(2),[linked.slice(0,7).map(i=>i.song_id),['added']],'load additional projected IDs');
+ // Only already complete native records are covered by the separate launch
+ // verification. A later normal visit must still re-read the linked songs.
+ c.state.singleSongClient=c.state.client;
+ c.servicePraiseInputMode=item=>item.mode||'lyrics_db';
+ const full=id=>({id,_singleSongRecord:true,_singleSongRevision:2});
+ c.songById=full;
+ const start=requests.length;
+ await c.hydratePresenterServiceData('s','preflight');
+ assert.equal(requests.length,start);
+ await c.hydratePresenterServiceData('s','live');
+ assert.deepEqual(requests.at(-1),linked.map(x=>x.song_id),'missing live snapshot needs a read');
+ c.MindexPresenterFreshness={song:(id,sid)=>sid==='s'&&id!=='added'?full(id):null};
+ await c.hydratePresenterServiceData('s','live');
+ assert.deepEqual(requests.at(-1),['added'],'new song not covered by verified live set');
+ linked[0].mode='manual_praise';
+ linked[1].mode='audio_praise';
+ c.songById=id=>({...full(id),_searchOnly:id==='song2',_singleSongRevision:id==='song3'?3:2});
+ await c.hydratePresenterServiceData('s','preflight');
+ assert.deepEqual(requests.at(-1),['song0','song1','song2']);
+ await c.hydratePresenterServiceData('s','live');
+ assert.deepEqual(requests.at(-1),['song0','song1','song2','song3','added']);
+ await c.hydratePresenterServiceData('s');
+ assert.deepEqual(requests.at(-1),linked.map(x=>x.song_id));
+ c.state.singleSongClient={};
+ await c.hydratePresenterServiceData('s','preflight');
+ assert.deepEqual(requests.at(-1),linked.map(x=>x.song_id),'do not reuse across clients');
+ assert.equal(requests.length,start+6);
+ const controller=fs.readFileSync(require('node:path').join(__dirname,'../mindex.presenter-controller.js'),'utf8');
+ const media=fs.readFileSync(require('node:path').join(__dirname,'../mindex.presenter-media-state.js'),'utf8');
+ vm.runInContext(require('./helpers/runtime-source.cjs').extractFunction(media,'armPresenterRecovery'),c);
+ vm.runInContext(require('./helpers/runtime-source.cjs').extractFunction(controller,'openPresenterOutput'),c);
+ vm.runInContext(require('./helpers/runtime-source.cjs').extractFunction(controller,'presenterLaunchSlidesMatch'),c);
+ const deck=Array.from({length:300},(_,id)=>({id,text:'a'.repeat(120),media:{start:0}}));
+ const next=structuredClone(deck);
+ assert.ok(c.presenterLaunchSlidesMatch(deck,next));
+ assert.ok(!c.presenterLaunchSlidesMatch(deck,next.slice(1)));
+ next[120].text='a'.repeat(75)+'b'+'a'.repeat(44);
+ assert.ok(!c.presenterLaunchSlidesMatch(deck,next),'middle of long lyrics must invalidate');
+ next[120].text=deck[120].text;
+ next[200].media.start=1;
+ assert.ok(!c.presenterLaunchSlidesMatch(deck,next),'media timing must invalidate');
+ next[200].media.start=0;next[200].loop=next;
+ assert.ok(!c.presenterLaunchSlidesMatch(deck,next),'cannot compare means rebuild');
+ const preview={slides:deck,signature:'fixture'};
+ c.state.presenter={};c.presenterSlideBuildCache=new Map([['s',preview]]);
+ for(const path of ['reserved','heartbeat','new']){
+   const events=[];
+   Object.assign(c,{
+     serviceNavigationBlocked:()=>false,MindexPresenterFreshness:{beforeOpen:async()=>true},
+     preparePresenterService:()=>{},isPresenterOutputWindowOpen:()=>path!=='new',
+     crypto:{randomUUID:()=> 'new-id'},beginPresenterOutputGeneration:()=>1,
+     publishPresenterState:()=>{},startPresenterOutputWindowMonitor:()=>{},schedulePresenterOutputPublish:()=>{},
+     presenterOutputWindowRef:()=>path==='reserved'?{}:null,isPresenterOutputHeartbeatOpen:()=>path==='heartbeat',
+     renderPresenterControlState:(id,navigation,prior)=>{
+       assert.equal(prior,path==='new'?undefined:preview);
+       events.push('render');
+     },hydratePresenterOutputInBackground:()=>events.push('hydrate'),
+     resolvePresenterTargetScreenRect:()=>null,presenterOutputUrl:()=>'/output',isCurrentPresenterOutputGeneration:()=>true,
+     window:{mindexElectron:{openPresenterOutput:async()=>events.push('open')}}
+   });
+   await c.openPresenterOutput('s');
+   assert.deepEqual(events,path==='new'?['render','open','render','hydrate']:['render','hydrate'],path);
+ }
  console.log('PASS view fast path, legacy/offline fallback, lookup cache invalidation, single aggregate read and full document adoption');
 })().catch(e=>{console.error(e);process.exitCode=1});

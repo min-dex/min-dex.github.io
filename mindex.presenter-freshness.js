@@ -44,7 +44,7 @@
     const client = state.client, project = state.config.url, selected = state.selectedServiceId, generation = state.presenter.outputGeneration;
     if (!client) throw Error('DB에 연결한 뒤 송출을 시작해 주세요.');
     if (state.dirty.song || state.dirty.forms) throw Error('편집 중인 찬양을 저장한 뒤 송출을 시작해 주세요.');
-    await hydratePresenterServiceData(serviceId);
+    await hydratePresenterServiceData(serviceId, token && !transition ? "preflight" : "");
     const service = state.services.find(s => s.id === serviceId);
     if (!service) throw Error('예배를 불러오지 못했습니다.');
     const items = getServiceOutputItems(serviceId);
@@ -136,7 +136,7 @@
     return session.songs.get(id) || null;
   }
   async function checkLiveRevision() {
-    if (checking || !session || !live() || session.notified) return;
+    if (navigator.onLine === false || checking || !session || !live() || session.notified) return;
     const current = session, client = state.client, repository = state.singleSongRepository;
     if (!client) return;
     const project = state.config.url, generation = state.presenter.outputGeneration, outputId = state.presenter.outputSessionId;
@@ -179,10 +179,45 @@
     catch { /* Keep current output on network loss; next preparation remains strict. */ }
     finally { checking = false; }
   }
+  // Local save receipts only. Remote invalidations and in-flight drafts stay isolated.
+  function acceptLyrics(saved) {
+    const id = session?.serviceId, original = session?.songs.get(saved.id);
+    if (!original || !presenterControllerIsLive(id) || window.MindexOfflineWorship?.has(id)) return false;
+    if (original._singleSongRevision != null && !(saved._singleSongRevision > original._singleSongRevision)) return false;
+    const next = structuredClone(original);
+    let changed = false;
+    for (const version of next.versions || []) {
+      const forms = saved.versions?.find(v => v.id === version.id)?.forms;
+      if (!forms || forms.length !== version.forms?.length) return false;
+      for (const [i,form] of version.forms.entries()) {
+        const fresh = forms[i];
+        if (form.part_type !== fresh.part_type || form.part_number !== fresh.part_number
+          || (form.id && fresh.id && form.id !== fresh.id)) return false;
+        if (form.lyrics === fresh.lyrics) continue;
+        if (!fresh.lyrics?.trim()) return false;
+        form.lyrics = fresh.lyrics;
+        changed = true;
+      }
+    }
+    if (!changed) return false;
+    next._singleSongRevision = saved._singleSongRevision;
+    const previous = session, presenter = { ...state.presenter };
+    try {
+      session = { ...previous, songs: new Map(previous.songs).set(saved.id, next) };
+      presenterSlideBuildCache.delete(id);
+      refreshPresenterForService(id, { keepOnAir: true, publish: false, renderControls: false });
+      return true;
+    } catch {
+      session = previous;
+      Object.assign(state.presenter, presenter);
+      presenterSlideBuildCache.delete(id);
+      return false;
+    }
+  }
   function adoptRefresh(serviceId, revision, songs) {
     const previous = session;
     session = { serviceId, revision: String(revision), songs: new Map(songs.map(song => [song.id, structuredClone(song)])), notified: false };
     return () => { session = previous; };
   }
-  globalThis.MindexPresenterFreshness = { adoptRefresh, beforeOpen, verify, prepareNext, freshSongs, song, notify, checkLiveRevision };
+  globalThis.MindexPresenterFreshness = { acceptLyrics, adoptRefresh, beforeOpen, verify, prepareNext, freshSongs, song, notify, checkLiveRevision };
 })();

@@ -15,7 +15,7 @@ def main():
             page = browser.new_page()
             page.route('**/*supabase*/**', lambda route: route.abort())
             page.goto(url, wait_until='domcontentloaded')
-            page.wait_for_function("typeof state !== \"undefined\" && typeof compactSearchValue === \"function\" && !document.body.classList.contains('ui-booting') && (typeof restorePresenterControllerSession === 'function' && typeof openServiceInPresenter === 'function')")
+            page.wait_for_function("typeof state !== \"undefined\" && typeof compactSearchValue === \"function\" && !document.body.classList.contains('ui-booting') && !!window.MindexPresenterRefresh && (typeof restorePresenterControllerSession === 'function' && typeof openServiceInPresenter === 'function')")
             result = page.evaluate("""async () => {
               const check = (ok, message) => { if (!ok) throw new Error(message); };
               const live = { id: '__live__', type_id: 'sunday-main', date: '2026-09-13', title: '주일예배 [3부]' };
@@ -26,11 +26,12 @@ def main():
                 heartbeat: isPresenterOutputHeartbeatOpen, build: buildServicePresenterSlides, publish: publishPresenterState,
                 refresh: refreshPresenterOutputConnectionState, render: render, sync: syncBrowserHistory, load: loadServiceItems,
               };
+              const outputSessionId = crypto.randomUUID();
               const restore = (selected) => {
                 state.services = [live, other]; state.serviceItems = { [live.id]: [{ id: 'i' }], [other.id]: [{ id: 'j' }] };
                 state.module = 'presenter'; state.selectedServiceId = selected; state.presenter.viewServiceId = selected || '';
                 state.presenter.serviceId = null;
-                state.presenter.restorePayload = { serviceId: live.id, index: 0, slides: [{ id: 's' }] };
+                state.presenter.restorePayload = { outputSessionId, serviceId: live.id, index: 0, slides: [{ id: 's' }] };
                 return restorePresenterControllerSession();
               };
               try {
@@ -38,6 +39,13 @@ def main():
                 buildServicePresenterSlides = () => [{ id: 's', type: 'title' }];
                 publishPresenterState = () => {}; refreshPresenterOutputConnectionState = () => {};
 
+                check(restore(other.id) === 'none', 'passive tab took over another output');
+                MindexPresenterLifetime.claim(outputSessionId);
+                state.presenter.outputSessionId = outputSessionId;
+                const refresh=window.MindexPresenterRefresh;
+                window.MindexPresenterRefresh=undefined;
+                check(restore(other.id)==='pending' && !state.presenter.serviceId, 'partially restored before runtime ready');
+                window.MindexPresenterRefresh=refresh;
                 // 1a) viewing another service: attach to the live output, keep the view
                 check(restore(other.id) === 'restored', 'restore should reattach');
                 check(state.presenter.serviceId === live.id, 'controller must reattach to the live output');

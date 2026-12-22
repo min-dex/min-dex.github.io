@@ -35,7 +35,91 @@
   if(storage.queue('local',key,JSON.stringify(value))){last.set(key,signature);touched.add(key);window.MINDEX_DRAFT_HANDOFF?.publish(module,id,value,value.value?.song?.title||value.value?.title||value.value?.service?.title||'편집 초안')}
  }
  function schedule(){if(scheduled)return;scheduled=true;queueMicrotask(()=>{scheduled=false;capture()})}
- async function restoreDraft(draft,isActive=()=>true){
+ function serviceCopies(id) {
+  const storage=window.MINDEX_SERVER_STORAGE, prefix=worshipRecoveryLatestSnapshotKey(id);
+  const copies=[],seen=new Set();
+  function add(draft,label){
+   if(draft?.schema!==1||draft.module!=='service'||draft.id!==id||draft.value?.service?.id!==id||!Array.isArray(draft.value.items))return;
+   if(!Array.isArray(draft.value.serviceTypes)||draft.value.items.some(item=>!item||item.service_id&&item.service_id!==id))return;
+   if(!Array.isArray(draft.fields??[])||draft.fields?.some(f=>!f?.data||f.data.serviceId&&f.data.serviceId!==id))return;
+   const signature=content(draft);
+   if(seen.has(signature))return;
+   seen.add(signature);
+   copies.push({draft,label,time:Date.parse(draft.savedAt)||0});
+  }
+  function fromSnapshot(row){
+   if(row?.serviceId!==id||row.service?.id!==id)return;
+   const server=row.reason==='conflict-server-latest';
+   const service=server?normalizeWorshipService(row.service):row.service;
+   const sections=row.sections||[],elements=row.elements||[];
+   if(sections.some(s=>s.service_id!==id)||elements.some(e=>!sections.some(s=>s.id===e.section_id)))return;
+   const items=row.draft?.items??groupWorshipElements(sections,elements)[id];
+   if(!items?.length)return;
+   const fields=(row.draft?.pendingInputs||[]).map(f=>({deferred:true,data:{serviceItemIndex:String(f.index),serviceItemField:f.field},value:f.value}));
+   add({schema:1,module:'service',id,savedAt:row.capturedAt,value:{service,items,serviceTypes:[]},fields,
+    sourceText:row.draft?.sourceText},server?'충돌 당시 서버 저장본':row.draft?'충돌 전 내 입력':'보관된 예배 순서');
+  }
+  for(const key of storage.keys('local')){
+   if(key!==keyFor('service',id)&&!key.startsWith(historyPrefix('service',id))&&key!==prefix&&!key.startsWith(prefix+':'))continue;
+   try{
+    const row=JSON.parse(storage.getItem('local',key));
+    if(key.startsWith(prefix))fromSnapshot(row);else add(row,'편집 초안');
+   }catch{ /* Ignore unreadable copies without altering them. */ }
+  }
+  for(const row of readWorshipRecoverySnapshots().reverse()){
+   try{fromSnapshot(row)}catch{ /* Older snapshots can lack element links. */ }
+  }
+  return copies.sort((a,b)=>b.time-a.time);
+ }
+ function openRecovery(id){
+  if(moduleName()!=='service'||idFor('service')!==id||!id||document.querySelector('.service-recovery'))return;
+  const client=state.client, copies=serviceCopies(id), dialog=document.createElement('dialog');
+  dialog.className='draft-handoff-dialog service-recovery';
+  dialog.setAttribute('aria-labelledby','serviceRecoveryTitle');
+  dialog.innerHTML='<h2 id="serviceRecoveryTitle">예배 복구본</h2><p>현재 입력을 따로 보관한 뒤 이 예배의 편집창만 바꿔요. 확인하고 저장해야 서버에 반영돼요.</p><select aria-label="복구본 선택"></select><div class="recovery-comparison"></div><p role="status"></p><div class="draft-handoff-tools"><button type="button" class="btn secondary">닫기</button><button type="button" class="btn primary">편집창에 덮어쓰기</button></div>';
+  const select=dialog.querySelector('select'),message=dialog.querySelector('[role=status]'),[close,apply]=dialog.querySelectorAll('button');
+  const current=snapshot('service',id), signature=content(current);
+  const active=()=>dialog.open&&state.client===client&&moduleName()==='service'&&idFor('service')===id&&content(snapshot('service',id))===signature;
+  const preview=(title,draft)=>{
+   const label=document.createElement('label'),text=document.createElement('textarea');
+   const items=draft.value.items;
+   label.textContent=title+' · '+items.length+'개 항목';
+   text.readOnly=true;
+   text.value=[draft.value.service.title,draft.value.service.raw_text,...items.map(item=>[item.label,item.raw_title,item.person].filter(Boolean).join(' · ')),draft.sourceText,...(draft.fields||[]).map(f=>f.value)].filter(Boolean).join('\n');
+   label.append(text);return label;
+  };
+  copies.forEach(({label,time},i)=>select.add(new Option(label+' · '+(time?new Date(time).toLocaleString('ko-KR'):'시각 미상'),String(i))));
+  select.onchange=()=>{
+   const draft=copies[select.selectedIndex].draft;
+   dialog.querySelector('.recovery-comparison').replaceChildren(preview('현재 입력',current),preview('선택한 복구본',draft));
+   apply.disabled=content(draft)===signature;
+   message.textContent=apply.disabled?'현재 입력과 같습니다.':'';
+  };
+  if(copies.length)select.onchange();
+  else{select.hidden=apply.hidden=true;message.textContent='이 예배에 보관된 복구본이 없습니다.'}
+  close.onclick=()=>dialog.close();
+  dialog.onclose=()=>dialog.remove();
+  dialog.addEventListener('keydown',e=>e.stopPropagation());
+  apply.onclick=async()=>{
+   if(apply.disabled)return;
+   if(!active()){message.textContent='입력이 바뀌었습니다. 창을 닫고 다시 확인해 주세요.';return}
+   const draft=copies[select.selectedIndex].draft;
+   select.disabled=apply.disabled=true;
+   message.textContent='현재 입력을 보관하고 있습니다…';
+   try{
+    const restored=await restoreDraft(draft,active,true);
+    if(restored){dialog.close();return}
+    if(restored===undefined){message.textContent='취소했습니다. 현재 입력을 유지합니다.';return}
+    message.textContent='덮어쓰지 않았습니다. 저장·송출 상태와 연결을 확인해 주세요.';
+   }finally{select.disabled=apply.disabled=false}
+  };
+  document.body.append(dialog);dialog.showModal();close.focus();
+ }
+ document.addEventListener('click',e=>{
+  const button=e.target.closest?.('[data-service-recovery]');
+  if(button)openRecovery(button.dataset.serviceRecovery);
+ });
+ async function restoreDraft(draft,isActive=()=>true,overwrite=false){
   const module=moduleName(),id=idFor(module);
   if(state.saving||state.serviceMusic?.playing||state.serviceMusic?.pending||isPresenterOutputWindowOpen()){showToast('저장이나 재생을 마친 뒤 임시 저장본을 복구해 주세요.','error');return false;}
   if(draft?.schema!==1||draft.module!==module||draft.id!==id)return false;
@@ -44,7 +128,7 @@
   if((module==='praise'&&(!payload?.song||payload.song.id!==id||!Array.isArray(payload.forms)))||(module==='scripture'&&payload?.id!==id)||(module==='service'&&(payload?.service?.id!==id||!Array.isArray(payload.items)||!Array.isArray(payload.serviceTypes)))||(module==='references'&&!Array.isArray(payload))){showToast('임시 저장본 내용과 연결 대상을 확인하지 못했습니다. 원본은 보존됩니다.','error');return false;}
   const fingerprint=dirtyModuleFingerprint(module),client=state.client,current=snapshot(module,id),signature=content(current);
   let value=structuredClone(draft.value),changed=Boolean(draft.base&&fingerprint!==draft.base),conflicts=[];
-  if(changed){
+  if(changed&&!overwrite){
    try{
     const {mergeEditorDraft}=await import(`./mindex.draft-merge.mjs?v=${encodeURIComponent(window.MINDEX_RELEASE||'draft-merge')}`);
     const merged=mergeEditorDraft(JSON.parse(draft.base),draft.value,dirtyModuleValue(module));
@@ -57,7 +141,7 @@
       : '원본의 새 변경은 유지하고 임시 저장본의 수정만 편집창에 복구할까요? 확인 후 저장하면 반영됩니다.')
    : '임시 저장본을 편집창에 복구할까요? 확인 후 저장하면 반영됩니다.';
   if(!isActive())return false;
-  if(!window.confirm(notice))return;
+  if(!window.confirm(overwrite?'현재 입력을 보관하고 선택한 복구본으로 편집창을 덮어쓸까요? 서버 예배는 직접 저장할 때까지 유지됩니다.':notice))return;
   const unchanged=()=>isActive()&&moduleName()===module&&idFor(module)===id&&state.client===client&&dirtyModuleFingerprint(module)===fingerprint&&content(snapshot(module,id))===signature&&!state.saving&&!state.serviceMusic?.playing&&!state.serviceMusic?.pending&&!isPresenterOutputWindowOpen();
   try{
    const storage=window.MINDEX_SERVER_STORAGE,now=new Date().toISOString();
@@ -83,11 +167,18 @@
    state.scriptures[index]=value;state.dirty.scripture=true;
   }else if(module==='service'){
    const index=state.services.findIndex(row=>row.id===id);if(index<0)return;
+   if(overwrite){
+    const live=state.services[index];
+    value.service={...live,...Object.fromEntries(['title','alias','leader','praiseLeader','worshipLeader','raw_text'].filter(key=>key in value.service).map(key=>[key,value.service[key]]))};
+    delete value.service._worshipSourceTextDraft;
+    value.serviceTypes=state.serviceTypes;
+    state.dirtyServiceStructureIds.add(id);
+   }
    state.services[index]=value.service;state.serviceItems[id]=value.items;state.serviceTypes=value.serviceTypes;
    const sourceText=draft.sourceText??draft.value.service._worshipSourceTextDraft;
    if(sourceText!==undefined)state.services[index]._worshipSourceTextDraft=sourceText;
    state.dirtyServiceElementIds.set(id,new Set(draft.elementIds||[]));
-   for(const typeId of draft.typeIds||[])state.dirtyServiceTypeIds.add(typeId);
+   for(const typeId of overwrite?[]:draft.typeIds||[])state.dirtyServiceTypeIds.add(typeId);
    if(draft.structure)state.dirtyServiceStructureIds.add(id);state.dirty.service=true;
   }else if(module==='references'){state.referenceLinks=value;state.dirty.references=true}
   window.MINDEX_EDITOR_DRAFTS.restoring=true;
@@ -102,7 +193,11 @@
      data.serviceItemIndex=String(index);
     }
     const identity=data=>JSON.stringify(Object.keys(data).filter(key=>key!=='initialValue').sort().map(key=>[key,data[key]]));
-    const node=[...(refs.detailPane?.querySelectorAll('input,textarea,select')||[])].find(node=>field.id?node.id===field.id:identity(node.dataset)===identity(data));
+    const controls=[...(refs.detailPane?.querySelectorAll('input,textarea,select')||[])];
+    const node=module==='service'&&field.deferred
+     ? controls.find(el=>isDeferredServiceTextInput(el)&&(el.dataset.serviceId||id)===id
+       &&el.dataset.serviceItemIndex===data.serviceItemIndex&&el.dataset.serviceItemField===data.serviceItemField)
+     : controls.find(el=>field.id?el.id===field.id:identity(el.dataset)===identity(data));
     if(node){node.value=field.value;if(typeof field.checked==='boolean')node.checked=field.checked;node.dispatchEvent(new Event('input',{bubbles:true}))}
    }
   }finally{window.MINDEX_EDITOR_DRAFTS.restoring=false}

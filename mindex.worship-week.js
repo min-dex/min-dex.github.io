@@ -102,9 +102,9 @@ function isChristmasReplacementMarker(row, services) {
 })(typeof window==='undefined'?globalThis:window);
 
 // App navigation labels; stored titles and output/print naming remain independent.
-function serviceNavigationDetails(service = {}) {
+function serviceNavigationDetails(service = {}, names) {
   const typeId = worshipAppServiceTypeId(service.type_id || service.service_type_id || "");
-  const base = serviceTypeDisplayName(typeId);
+  const base = serviceTypeDisplayName(typeId, names);
   const source = service._worshipSourceRef || service.source_ref || {};
   const raw = normalizeServiceDisplayName(serviceAlias(service));
   const reason = String(source.no_gathering_reason || service.no_gathering_reason || service.weekly_reason || "").trim();
@@ -121,8 +121,8 @@ function serviceNavigationDetails(service = {}) {
 }
 function serviceNavigationName(service = {}) { return serviceNavigationDetails(service).name; }
 // Every upcoming surface uses the service type first, followed by its alias.
-function serviceUpcomingNavigationDetails(service = {}) {
-  const {base, name} = serviceNavigationDetails(service);
+function serviceUpcomingNavigationDetails(service = {}, names) {
+  const {base, name} = serviceNavigationDetails(service, names);
   if (service.date === '2026-12-25' && service.type_id === 'special' && name === '성탄예배') {
     return {title:name, alias:""};
   }
@@ -144,14 +144,14 @@ function renderWorshipSetlistWeekLayout(entries) {
   return `<div class="svc-setlist-week-layout">${row(layout.public,'공예배')}${row(layout.departments,'부서 예배')}${layout.special.length?`<div class="svc-setlist-week-row" aria-label="기타 예배">${layout.special.map(card).join('')}</div>`:''}</div>`;
 }
 
-function serviceNavigationTargetId(service = {}) {
+function serviceNavigationTargetId(service = {}, rows = state.services) {
   const explicit = worshipReplacementServiceId(service);
   if (explicit) return explicit;
   if (!serviceIsNoGathering(service)) return service.id || '';
   const name = String(service.alias || service.service_alias || '').split('대체')[0].trim();
   if (!name || !String(service.alias || service.service_alias || '').includes('대체')) return service.id || '';
   const day = service.date || service.service_date || '';
-  const targets = state.services.filter(candidate => candidate.id !== service.id && !serviceIsNoGathering(candidate)
+  const targets = rows.filter(candidate => candidate.id !== service.id && !serviceIsNoGathering(candidate)
     && [candidate.alias, candidate.service_alias, candidate.title].some(value => String(value || '').trim() === name)
     && worshipServiceOverlapsDates(candidate, day, day));
   targets.sort((a, b) => serviceStartSortMinutes(a) - serviceStartSortMinutes(b) || String(a.id).localeCompare(String(b.id)));
@@ -162,13 +162,13 @@ function resolveServiceNavigationId(id) {
 }
 
 // Explicit duplicate navigation markers never delete records or rewrite history.
-function serviceUpcomingDisplayServices(services) {
+function serviceUpcomingDisplayServices(services, sourceServices = state.services) {
   let all;
   return services.filter(service => {
     const source = service._worshipSourceRef || service.source_ref || {};
-    if (isChristmasReplacementMarker(service, state.services)) return false;
+    if (isChristmasReplacementMarker(service, sourceServices)) return false;
     if (!source.navigation_duplicate_of) return true;
-    all ??= new Map(state.services.map(row => [row.id, row]));
+    all ??= new Map(sourceServices.map(row => [row.id, row]));
     const target = all.get(source.navigation_duplicate_of);
     if (!target || target.id === service.id || target.date !== service.date) return true;
     const types = [service.type_id, target.type_id].map(worshipAppServiceTypeId).sort().join(':');

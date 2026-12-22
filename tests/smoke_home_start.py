@@ -11,6 +11,25 @@ try:
    page.route('**/*',lambda r:r.continue_() if r.request.url.startswith(url.rsplit('/',1)[0]+'/') else r.abort())
    page.goto(url+'?mindexSmokeRaw=1')
    page.wait_for_function("typeof handleNavigationRailClick==='function'&&!document.body.classList.contains('ui-booting')")
+   assert page.evaluate('''()=>{
+    const original=window.MINDEX_SERVER_STORAGE, writes=[];
+    const session={module:'home',praiseFilter:'all',scriptureFilter:'all',serviceFilter:'all',
+     selectedSongId:null,selectedVersionId:null,selectedScriptureId:null,selectedBookCode:null,
+     selectedBibleTranslationId:null,selectedBibleChapter:1,bibleCopyReference:true};
+    const previous=Object.fromEntries(Object.keys(session).map(k=>[k,state[k]]));
+    try {
+     window.MINDEX_SERVER_STORAGE={
+      canSkipEmptyWrite:(scope,key)=>scope==='session'&&!writes.some(([k])=>k===key),
+      queue:(scope,key,value)=>{writes.push([key,value]);return true}
+     };
+     Object.assign(state,session);persistUiState();
+     if(writes.length)return false;
+     state.module='praise';state.selectedSongId='fixture';persistUiState();
+     Object.assign(state,session);persistUiState();
+     return JSON.stringify(writes)===JSON.stringify([[STORAGE.module,'praise'],[STORAGE.selectedSongId,'fixture'],
+       [STORAGE.module,'home'],[STORAGE.selectedSongId,null]]);
+    } finally {window.MINDEX_SERVER_STORAGE=original;Object.assign(state,previous)}
+   }''')
    page.evaluate('''()=>{
     globalThis.MINDEX_SINGLE_SONG_BOOTSTRAP_READY=false;
     state.client={};state.connectionError='';state.serviceError='';state.serviceTypes=[{id:'sunday-main',name:'주일예배 [3부]'}];state.services=[];
@@ -49,6 +68,56 @@ try:
    assert '전체 현황' not in page.locator('.home-start').inner_text()
    assert page.locator('.home-module-value').first.text_content().strip()=='0회이번 주'
    assert '같은 곡 기준' not in page.locator('.home-start').inner_text()
+   # Home cards can show detached rows before song activation, without adopting them.
+   page.evaluate("""async()=>{
+    const original=[fetchCachedSupabasePaged,fetchWorshipServiceListRows,state.serviceTypes,state.services];
+    const api=MINDEX_SERVICE_ENTRY;
+    const select=selectService,atomic=worshipAtomicClient,opened=[];
+    selectService=id=>opened.push(id);worshipAtomicClient=async()=>({});
+    let ticket;
+    try {
+      state.serviceTypes=[];state.services=[];renderHomeStart();
+      const button=document.querySelector('[data-home-module="service"]');
+      button.focus();
+      const rows=['children','young-adult'].map((id,i)=>({id:'test'+i,service_type_id:id,service_date:toLocalDateStr(new Date())}));
+      rows.push({...rows[0],id:'absent',source_ref:{no_gathering:true}});
+      const types=[{id:'children',display_name:'테스트 어린이'},{id:'young-adult',display_name:'테스트 청년'}];
+      fetchCachedSupabasePaged=async()=>types;
+      fetchWorshipServiceListRows=async()=>rows;
+      ticket=api.prepareInitialReads();
+      await new Promise(resolve=>setTimeout(resolve,0));
+      const summary=()=>Array.from(document.querySelectorAll('.home-module')).slice(0,2).map(el=>el.textContent.trim()).join('|');
+      const early=summary();
+      if(!early.includes('2회')||!early.includes('2개 부서')||!early.includes('테스트 어린이'))throw Error('Missing early summary '+early);
+      if(state.services.length||state.serviceTypes.length||document.activeElement!==button)throw Error('Preview adopted rows or lost focus');
+      renderHomeStart();
+      if(summary()!==early)throw Error('Late totals erased preview');
+      const card=id=>refs.songList.querySelector('[data-home-preview] [data-service-id="'+id+'"]');
+      if(!card('test0')?.textContent.includes('테스트 어린이')||card('absent'))throw Error('Preview shortcut mismatch');
+      card('test0').click();card('test1').click();
+      if(opened.length||card('test1').getAttribute('aria-busy')!=='true')throw Error('Early adoption or lost click');
+      const [t,r]=await api.readInitialLists();
+      state.serviceTypes=t.map(normalizeWorshipServiceType);state.services=r.map(normalizeWorshipService);
+      renderHomeStart();
+      if(summary()!==early)throw Error('Preview differs from final summary');
+      ticket.finish();ticket.finish();
+      if(opened.join()!=='test1')throw Error('Latest pick must open exactly once');
+      state.services=[];state.serviceTypes=[];renderHomeStart();
+      ticket=api.prepareInitialReads();
+      await new Promise(resolve=>setTimeout(resolve,0));
+      card('test0').click();api.invalidate();await api.readInitialLists();
+      state.services=r.map(normalizeWorshipService);ticket.finish();
+      if(opened.length!==1)throw Error('Stale navigation after tab switch');
+      state.services=[];state.serviceTypes=[];renderHomeStart();
+      ticket=api.prepareInitialReads();ticket.discard();
+      await new Promise(resolve=>setTimeout(resolve,0));
+      if(summary().includes('2회'))throw Error('Discarded preview rendered');
+    } finally {
+      selectService=select;worshipAtomicClient=atomic;ticket?.discard();
+      [fetchCachedSupabasePaged,fetchWorshipServiceListRows,state.serviceTypes,state.services]=original;
+      renderHomeStart();
+    }
+   }""")
    # Deferred worship hydration cannot replace the whole-app overview.
    page.evaluate("""async()=>{
     const saved=[fetchCachedSupabasePaged,loadCalendarData,ensureUpcomingPublicWorshipServices];

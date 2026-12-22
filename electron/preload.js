@@ -14,6 +14,16 @@ contextBridge.exposeInMainWorld("mindexElectron", {
   scripturePackSearch: (id, query, page, size) => ipcRenderer.invoke("mindex:scripture-pack-search", id, query, page, size),
   openPresenterOutput: (payload) => ipcRenderer.invoke("mindex:open-presenter", payload),
   presenterFrameReady: () => ipcRenderer.invoke('mindex:presenter-frame-ready'),
+  onDisplaysChanged: callback => {
+    const handler = () => callback();
+    ipcRenderer.on('mindex:displays-changed', handler);
+    return () => ipcRenderer.removeListener('mindex:displays-changed', handler);
+  },
+  onPresenterLost: callback => {
+    const handler = (_, session) => callback(session);
+    ipcRenderer.on('mindex:presenter-lost', handler);
+    return () => ipcRenderer.removeListener('mindex:presenter-lost', handler);
+  },
   onPresenterStartFailed: (callback) => {
     const handler = () => callback();
     ipcRenderer.on('mindex:presenter-start-failed', handler);

@@ -26,7 +26,7 @@ async function readWorshipListRowsById(buildQuery, pageSize = SUPABASE_PAGE_SIZE
   const context=()=>JSON.stringify([state.module,state.selectedServiceId,state.selectedServiceTypeId,state.pageTabIndex,state.search]);
   function blocked(){
     return !visible()||departmentRefreshBlocked()||hasDirtyChanges()||state.newServiceForm||state.dirtyServiceTypeIds.size
-      ||serviceDataLoadPromise||activeServiceSavePromise||serviceItemLoadPromises.size||presenterServiceHydrationPromises.size
+      ||serviceDataLoadPromise||window.MINDEX_SERVICE_ENTRY?.hasInitialLists?.()||activeServiceSavePromise||serviceItemLoadPromises.size||presenterServiceHydrationPromises.size
       ||worshipPresenterSlideLoadPromises.size||state.presenterPreparationApplyingServiceIds.size||pendingSundayEditSync.size
       ||document.querySelector('[data-input-status="saving"],[data-input-status="error"],[data-input-status="modified"]');
   }

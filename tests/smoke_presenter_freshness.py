@@ -1,5 +1,103 @@
-"""Read-only DB preflight and live lyric isolation; no native output window."""
+"""Read-only preflight, live isolation and local saves against a memory repository."""
 from smoke_app import launch_chromium, start_local_app_server, sync_playwright
+def check_live_edit(browser, url):
+    context = browser.new_context()
+    context.route('**/*supabase*/**', lambda route: route.abort())
+    page = context.new_page()
+    page.goto(url + '?mindexSmokeRaw=1')
+    page.wait_for_function("window.MindexPresenterFreshness && !document.body.classList.contains('ui-booting')")
+    page.evaluate('''async () => {
+      const uid = () => crypto.randomUUID(), sid = uid();
+      const service = {id:sid,type_id:'children',title:'Fixture',date:'2030-08-04',save_revision:1};
+      const records = Array.from({length:3}, (_,n) => ({
+        ...MindexSingleSong.fromLegacySong({id:uid(),title:'Song '+n,praise_types:['ccm']},
+          {id:uid(),name:'fixture',forms:Array.from({length:4},(_,k)=>({
+            id:uid(),part_type:'Verse',part_number:k+1,lyrics:'Test '+n+' verse '+k,sort_order:k+1
+          }))}, 'SONG-CONT-090'+n+'-0001'),revision:1
+      }));
+      state.client={from(){const q={select:()=>q,eq:()=>q,single:async()=>({data:{id:sid,save_revision:1}})};return q}};
+      installSingleSongSession(records,MindexSingleSong.createRepository({
+        read:async ids=>structuredClone(records.filter(r=>ids.includes(r.id))),
+        commit:async ({record})=>{
+          // A later edit must not leak into the saved deck.
+          state.forms[2].lyrics='UNSAVED';
+          return {...record,revision:record.revision+1};
+        }
+      }));
+      state.singleSongClient=state.client;state.services=[service];state.serviceTypes=[{id:'children',name:'어린이부'}];
+      state.selectedServiceId=sid;state.config.url='fixture';state.config.authRequired=false;
+      state.module='presenter';state.presenter.viewServiceId=sid;state.serviceError=null;songCatalogLoaded=true;
+      const items=records.map((rec,n)=>({id:uid(),service_id:sid,label:'찬양 '+(n+1),sort_order:n+1,
+        song_id:rec.id,raw_title:'Song '+n,memo:serializeServiceItemMemo({
+          elementType:'praise',inputMode:'lyrics_db',formHint:'V1-V2-V3-V4'
+        })}));
+      fetchWorshipRowsForServiceIds=async()=>({sections:[],elements:items});
+      groupWorshipElements=()=>({[sid]:items});projectWorshipServiceItemsFromTemplate=(_,rows)=>rows;
+      preloadServiceItemScriptureReferences=preloadWorshipScriptureReferences=async()=>false;
+      await hydratePresenterServiceData(sid);
+      renderPresenterDetail();
+      await openPresenterOutput(sid,{throwOnError:true});
+    }''')
+    output = context.pages[-1]
+    output.wait_for_selector('#presenterOutputRoot .is-active .presenter-slide', state='attached')
+    output.evaluate('''() => {
+      const render=renderPresenterOutput;
+      renderPresenterOutput=(payload,options)=>{
+        render(payload,options);
+        window.lastRendered=payload.messageId;
+      };
+    }''')
+    page.evaluate('''async () => {
+      const p=state.presenter, sid=p.serviceId;
+      const active=()=>p.outputWindow.document.querySelector('#presenterOutputRoot .is-active .presenter-slide');
+      const check=(v,m)=>{if(!v)throw Error(m)};
+      const wait=async predicate=>{
+        for(let i=0;i<200;i++){if(predicate())return;await new Promise(r=>setTimeout(r,20))}
+        throw Error('Output did not settle: '+active()?.textContent);
+      };
+      const received=()=>wait(()=>p.outputWindow.lastRendered===presenterTransportLatest?.payload.messageId);
+      const move=async (action,text)=>{
+        const index=p.slides.findIndex(s=>s.text===text);
+        runPresenterAction(action,sid,{index});
+        await wait(()=>active()?.textContent.includes(text));
+      };
+      await move('jump','Test 0 verse 1');
+      const first=active(), song=state.songs.find(s=>s.id===state.serviceItems[sid][0].song_id);
+      state.module='praise';state.selectedSongId=song.id;state.selectedVersionId=song.versions[0].id;
+      state.forms=structuredClone(song.versions[0].forms);state.dirty.forms=true;
+      state.forms[1].lyrics='NEW CURRENT';state.forms[2].lyrics='NEW NEXT';
+      await saveAll();
+      check(song._singleSongRevision===2&&state.forms[2].lyrics==='UNSAVED'&&state.dirty.forms,'save or late draft lost');
+      state.module='presenter';
+      publishPresenterState();
+      await received();
+      const preview=presenterLiveStatusPreviewSlide(p.slides,p.index,{active:true,outputOpen:true});
+      check(preview.text==='Test 0 verse 1','preview no longer matches the audience');
+      check(active()===first&&first.textContent.includes('Test 0 verse 1'),'current lyric replaced');
+      await move('next','NEW NEXT');
+      await move('prev','NEW CURRENT');
+      await move('jump','Test 0 verse 3');
+      const last=active();
+      runServiceItemAction('up',2);
+      check(state.serviceItems[sid][1].raw_title==='Song 2','move failed');
+      await received();
+      check(active()===last,'order change replaced current output');
+      runPresenterAction('next',sid);
+      await wait(()=>active()!==last);
+      check(!active().textContent.trim(),'missing song separator');
+      await move('next','Test 2 verse 0');
+      await move('jump','Test 0 verse 3');
+      const moving=active(), oldIndex=p.index;
+      runServiceItemAction('down',0);
+      await received();
+      check(p.index>oldIndex&&active()===moving,'moving the active song lost its anchor');
+      runPresenterAction('next',sid);
+      await wait(()=>active()!==moving);
+      await move('next','Test 1 verse 0');
+    }''')
+    context.close()
+
+
 server,url=start_local_app_server()
 try:
  with sync_playwright() as pw:
@@ -61,6 +159,11 @@ try:
     };
     live=true;MindexPresenterFreshness.adoptRefresh(sid,'2',frozen);
     const beforeNotice=notices.length;
+    Object.defineProperty(navigator,'onLine',{configurable:true,value:false});
+    try {
+      await MindexPresenterFreshness.checkLiveRevision();
+      check(!probes&&notices.length===beforeNotice,'offline poll attempted a live request');
+    } finally {delete navigator.onLine;}
     await MindexPresenterFreshness.checkLiveRevision();
     check(probes===1&&notices.length===beforeNotice,'unchanged live poll');
     response={worshipChanged:false,praise:{missing:[],changed:[{...native[1],revision:4}]}};
@@ -80,5 +183,6 @@ try:
     check(notices.length===beforeNotice+2,'stale live response notified a new session');
     return {failureBlocks:true,freshRead:true,liveFrozen:true,notice:true,restartFresh:true,legacyBlocked:true,duplicateAndNavigationGuard:true,conditionalPraise:true};
    }'''.replace('()=>url','()=>location.href'))
-   print(engine,'PASS',result,flush=True);b.close()
+   check_live_edit(b,url)
+   print(engine,'PASS',result,'live lyric save, draft isolation and reorder',flush=True);b.close()
 finally:server.shutdown();server.server_close()

@@ -20,11 +20,12 @@ const {webcrypto}=require('node:crypto');
   .replace(/await import\(`\.\/mindex\.server-state\.mjs\?v=\$\{[^\n]+\}`\)/,'({createServerState:stateFactory})')
   .replace(/await import\(`\.\/mindex\.legacy-state\.mjs\?v=\$\{[^\n]+\}`\)/,'migrationModule');
  vm.runInNewContext(source,sandbox);
- const bridge=window.MINDEX_SERVER_STORAGE,db=new Map(),writes=[];
+ const bridge=window.MINDEX_SERVER_STORAGE,db=new Map(),writes=[],reads=[];
  let release,block=false,fail=false,lose=false,failArchive=false;const faults=new Map();
  db.set('shared:mindex.ui.presenterThumbScale',{key:'mindex.ui.presenterThumbScale',value:'2',revision:'1',requestId:'old-shared-scale'});
  const client={rpc:async(name,args)=>{
   const scope=args.p_scope;
+  if(name==='mindex_state_read_v1')reads.push(scope);
   if(name==='mindex_state_read_v1')return {data:[...db].filter(([k])=>k.startsWith(scope+':')).map(([,v])=>v)};
   if(name==='mindex_state_read_delta_v1')return {data:[...db].filter(([k,row])=>k.startsWith(scope+':')&&args.p_revisions[row.key]!==row.revision).map(([,v])=>v)};
   writes.push({...args});if(block){block=false;await new Promise(resolve=>release=resolve)}
@@ -41,6 +42,14 @@ const {webcrypto}=require('node:crypto');
  assert.throws(()=>bridge.journal.getItem('mindex.atomic.pending.v1:s'),/NOT_READY/);
  assert.equal(bridge.queue('local','mindex.music.fadeStop','dark'),false);
  await Promise.all([bridge.initialize(client,'fixture'),bridge.initialize(client,'fixture')]);
+ assert.deepEqual(reads.splice(0),['shared']);
+ const originalSession=sessionStorage.getItem('mindex.server.session:fixture');
+ sessionStorage.removeItem('mindex.server.session:fixture');
+ await bridge.initialize({...client},'fixture');
+ assert.deepEqual(reads.splice(0),['shared','device']);
+ assert.notEqual(sessionStorage.getItem('mindex.server.session:fixture'),originalSession);
+ await bridge.initialize(client,'fixture');
+ assert.deepEqual(reads.splice(0),['shared','device','session:'+sessionStorage.getItem('mindex.server.session:fixture')]);
  assert.equal(localStorage.values.size,1);assert.equal(sessionStorage.values.size,1);
  block=true;
  const first=bridge.setItem('local','mindex.music.fadeStop','dark');

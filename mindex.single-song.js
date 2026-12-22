@@ -26,6 +26,7 @@
       && Number.isFinite(audio.duration) && audio.duration > 0 && !!audio.audioFingerprint;
   }
   function recordForWrite(record) {
+    if (record.searchOnly) fail('FULL_SONG_REQUIRED');
     const next = copy(record);
     next.content.praise_types = praiseTypes(next.content, next.metadata);
     delete next.metadata.praise_types;
@@ -33,6 +34,7 @@
   }
   function fromLegacySong(song, version, id) {
     if (!code(id) || !song?.id || !version?.id) fail('INVALID_SINGLE_SONG_MAPPING');
+    if (song._searchOnly) fail('FULL_SONG_REQUIRED');
     const metadata = copy(song), content = copy(version);
     delete metadata.id; delete metadata.versions;
     content.praise_types = praiseTypes(content, metadata);
@@ -76,7 +78,24 @@
     }
     return groups;
   }
+  // Only network-decoded search rows are JSON trees. Avoid one structuredClone
+  // per song on startup; edited records and disk snapshots use the normal path.
+  const networkSearchRows = new WeakSet();
+  function detachSearchRow(value, depth = 0) {
+    if (value === null || typeof value !== 'object') return value;
+    if (depth >= 12) return copy(value);
+    if (Array.isArray(value)) return value.map(item => detachSearchRow(item,depth+1));
+    const result = {...value};
+    for (const key of Object.keys(result)) {
+      if (result[key] !== null && typeof result[key] === 'object') result[key] = detachSearchRow(result[key],depth+1);
+    }
+    return result;
+  }
   function createCatalog(records) {
+    return indexPrivateRows(Array.from(records, row=>copy(row)));
+  }
+  // Only this closure can share private rows. Public getters still detach all data.
+  function indexPrivateRows(records) {
     const byId = new Map(), versions = new Map(), songs = new Map(), aliases = new Map();
     function add(map, id, record) {
       if (!id) return;
@@ -85,7 +104,7 @@
     }
     for (const input of records) {
       if (!code(input.id) || byId.has(input.id) || !input.content || !input.metadata) fail('INVALID_SINGLE_SONG_RECORD');
-      const r = copy(input); byId.set(r.id, r);
+      const r = input; byId.set(r.id, r);
       add(versions, r.legacy?.versionId, r);
       add(songs, r.legacy?.songId, r); add(songs, r.legacy?.canonicalId, r);
     }
@@ -120,15 +139,18 @@
     function get(id) {
       id = canonical(id);
       if (!byId.has(id)) fail('SONG_REFERENCE_MISSING');
-      return copy(byId.get(id));
+      const row = byId.get(id);
+      return networkSearchRows.has(row) ? detachSearchRow(row) : copy(row);
     }
     function appSong(id) {
+      // get() already detached the entire graph, including both relation lists.
       const r = get(id);
+      const types = praiseTypes(r.content, r.metadata);
       id = r.id;
-      return { ...r.metadata, praise_types: praiseTypes(r.content, r.metadata), id, _singleSongRecord: true, _singleSongRevision: r.revision,
-        same_song_ids: copy(r.relations?.same_song || []),
-        related_song_ids: copy(r.relations?.related || r.metadata.related_song_ids || []),
-        versions: [{ ...r.content, praise_types: praiseTypes(r.content, r.metadata), id, _singleSongRecord: true, _legacyTimingKey: r.legacy?.timingKey || null, _legacyVersionId: r.legacy?.versionId || null }] };
+      return { ...r.metadata, ...(r.searchOnly ? {_searchOnly:true} : {}), praise_types: types, id, _singleSongRecord: true, _singleSongRevision: r.revision,
+        same_song_ids: r.relations?.same_song || [],
+        related_song_ids: r.relations?.related || r.metadata.related_song_ids || [],
+        versions: [{ ...r.content, praise_types: types.slice(), id, _singleSongRecord: true, _legacyTimingKey: r.legacy?.timingKey || null, _legacyVersionId: r.legacy?.versionId || null }] };
     }
     function singleItem(input) {
       const item = copy(input);
@@ -160,13 +182,31 @@
       delete fields.versionId;
       return fields;
     }
+    function withRecords(rows, deleted = []) {
+      const next = new Map(byId);
+      for (const id of deleted) next.delete(id);
+      for (const row of rows) {
+        const old = next.get(row.id);
+        if (!Number.isSafeInteger(row.revision) || row.revision < 0) fail('SONG_REVISION_MISSING');
+        if (old && (row.revision < old.revision ||
+            (row.revision === old.revision && row.searchOnly && !old.searchOnly))) continue;
+        for (const alias of row.previousIds || []) next.delete(alias);
+        next.set(row.id, copy(row));
+      }
+      return indexPrivateRows(next.values());
+    }
     // Compare canonical IDs only. A renamed ID must still rebuild the alias index.
+    const keepDetail = row => {
+      const full = byId.get(row.id);
+      return row.searchOnly && full && !full.searchOnly && full.revision === row.revision ? copy(full) : row;
+    };
     const matchesRecord = row => {
       const current = byId.get(row.id);
       return Number.isSafeInteger(row.revision) && current?.revision === row.revision
         && JSON.stringify(current) === JSON.stringify(row);
     };
-    return Object.freeze({ get, resolve, appSong, singleItem, legacyElement, nativeElement, sourceFields, matchesRecord,
+    return Object.freeze({ get, resolve, appSong, singleItem, legacyElement, nativeElement, sourceFields, matchesRecord, keepDetail, withRecords,
+      sameRevision: row => Number.isSafeInteger(row.revision) && byId.get(row.id)?.revision === row.revision,
       displayCount: () => {
         const rows = [...byId.values()].map(r => ({id:r.id, _singleSongRecord:true,
           metadata:r.metadata.metadata || {}, same_song_ids:r.relations?.same_song || []}));
@@ -262,17 +302,38 @@
     });
   }
   // A cached snapshot is usable only after a fresh server manifest confirms it.
-  const activationSnapshots = new WeakMap(), activationReads = new WeakMap();
-  async function loadActivation(client, {persistent = false, cacheScope = ''} = {}) {
+  const fullReads = new WeakMap(), fullSnapshots = new WeakMap();
+  const searchReads = new WeakMap(), searchSnapshots = new WeakMap();
+  const searchScope = scope => 'praise-search-v1:'+scope;
+  // Only the public bootstrap may consume this detached, single-use result.
+  const startingCatalogs = new WeakMap();
+  function primeCatalog(client) {
+    if (!client?.rpc || startingCatalogs.has(client)) return;
+    const entry = {completed:null};
+    entry.request = loadActivation(client,{persistent:true,cacheScope:'public',searchOnly:true,catalogOnly:true})
+      .finally(() => { entry.completed = Date.now(); });
+    entry.request.catch(() => {}); // Storage may fail before the consumer starts.
+    startingCatalogs.set(client,entry);
+  }
+  // Share validation only within one activation. Never expose the private rows.
+  const validatedCatalogs = new WeakMap();
+  async function loadActivation(client, {persistent = false, cacheScope = '', searchOnly = false, catalogOnly = false} = {}) {
+    if (persistent && cacheScope === 'public' && searchOnly && catalogOnly) {
+      const early = startingCatalogs.get(client);
+      startingCatalogs.delete(client);
+      if (early && (early.completed === null || Date.now()-early.completed < 1000)) return early.request;
+    }
+    const activationReads = searchOnly ? searchReads : fullReads;
+    const activationSnapshots = searchOnly ? searchSnapshots : fullSnapshots;
     if (!activationReads.has(client)) {
-      const pending = readActivation(client, activationSnapshots.get(client), persistent === true, cacheScope).then(prepared => {
+      const pending = readActivation(client, activationSnapshots.get(client), persistent === true, cacheScope, searchOnly).then(prepared => {
         if (prepared.phase === 'native') activationSnapshots.set(client, {
           // Prepared rows are private to this loader. Only detached copies leave it.
           status: copy(prepared.status), records: prepared.records,
         });
         else activationSnapshots.delete(client);
         if (persistent === true) {
-          if (prepared.phase === 'native' && !prepared.fromReadCache) void root.MindexCatalogCache?.write(client,prepared,{scope:cacheScope});
+          if (prepared.phase === 'native' && !prepared.fromReadCache) void root.MindexCatalogCache?.write(client,prepared,{defer:catalogOnly && searchOnly,scope:prepared.records.some(row=>row.searchOnly) ? searchScope(cacheScope) : cacheScope});
           else if (prepared.phase !== 'native') void root.MindexCatalogCache?.remove(client,{scope:cacheScope});
         }
         return prepared;
@@ -286,14 +347,48 @@
     const pending = activationReads.get(client);
     try {
       const prepared = await pending;
+      // Bootstrap needs a lookup, never the mutable transport rows. Keep the
+      // verified snapshot private; get/appSong detach each editable result.
+      if (catalogOnly && prepared.phase === 'native') {
+        return {phase:prepared.phase, status:copy(prepared.status),
+          catalog:validatedCatalogs.get(prepared) ?? indexPrivateRows(prepared.records), repository:createRpcRepository(client)};
+      }
       // Concurrent consumers must never share mutable records or a repository.
       return {...prepared, records: copy(prepared.records),
         ...(prepared.status ? {status: copy(prepared.status), repository: createRpcRepository(client)} : {})};
     } finally { if (activationReads.get(client) === pending) activationReads.delete(client); }
   }
+  class CatalogUnavailable extends Error {
+    constructor() { super('찬양 목록을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.'); }
+  }
+  async function catalogRequest(client, name, args) {
+    try { return await client.rpc(name,args); }
+    catch (error) {
+      if (error?.name === 'AbortError' || error instanceof TypeError) throw new CatalogUnavailable();
+      throw error;
+    }
+  }
   // Read-only bootstrap. A missing rollout RPC is the only legacy fallback.
-  async function readActivation(client, cached, persistent, cacheScope = '') {
-    const statusResponse = await client.rpc('get_praise_storage_status_v1');
+  async function readActivation(client, cached, persistent, cacheScope = '', searchOnly = false) {
+    let statusResponse, bootIndex;
+    // Overlap discovery with the status RPC. A slow/unsupported database
+    // listing must never hold up normal reads or count as an empty cache.
+    let cold = false;
+    const probe = !cached && persistent && searchOnly && cacheScope === 'public' &&
+      typeof root.MindexCatalogCache?.isCold === 'function'
+      ? Promise.resolve().then(() => root.MindexCatalogCache.isCold())
+          .then(empty => { cold = empty === true; return cold; }, () => false)
+      : null;
+    if (probe && root.MINDEX_LOCAL_CATALOG_BOOT === true
+        && ['127.0.0.1','localhost','[::1]'].includes(root.location?.hostname)
+        && await probe) {
+      const boot = await catalogRequest(client,'get_praise_catalog_boot_v1',{});
+      if (!boot.error) {
+        statusResponse = {data:boot.data?.status};
+        bootIndex = boot.data?.index;
+      } else if (boot.error.code !== 'PGRST202') throw new CatalogUnavailable();
+    }
+    statusResponse ||= await client.rpc('get_praise_storage_status_v1');
     if (statusResponse.error) {
       if (statusResponse.error.code === 'PGRST202' && /get_praise_storage_status_v1/.test(statusResponse.error.message || '')) return {phase:'legacy',records:[]};
       fail('PRAISE_STORAGE_STATUS_UNAVAILABLE');
@@ -308,10 +403,15 @@
       && cached.status.recordCount === status.recordCount) {
       return {phase:'native', records:cached.records, status,fromReadCache:true};
     }
+    const lightweight = searchOnly && status.catalogIndex === 1 && status.recordCount > 400;
     let previous = cached?.status.epoch === status.epoch ? cached : null;
-    if (!previous && persistent && root.MindexCatalogCache) {
-      let snapshot;
-      try { snapshot = await root.MindexCatalogCache.read(client, status, {allowPrevious:status.catalogIndex === 1,scope:cacheScope}); }
+    if (!previous && !bootIndex && !cold && persistent && root.MindexCatalogCache) {
+      let snapshot, diskScope = cacheScope;
+      try {
+        if (lightweight) snapshot = await root.MindexCatalogCache.read(client,status,{allowPrevious:true,scope:searchScope(cacheScope)});
+        if (snapshot) diskScope = searchScope(cacheScope);
+        snapshot ||= await root.MindexCatalogCache.read(client,status,{allowPrevious:status.catalogIndex === 1,scope:cacheScope});
+      }
       catch { /* Disk failure falls back to a server read. */ }
       if (snapshot) {
         try {
@@ -320,36 +420,85 @@
             || saved.epoch !== status.epoch || !Array.isArray(snapshot.records)
             || snapshot.records.length !== saved.recordCount
             || snapshot.records.some((r,i) => !code(r.id) || (i && r.id <= snapshot.records[i-1].id))) fail('INVALID_CATALOG_MANIFEST');
-          createCatalog(snapshot.records);
+          indexPrivateRows(snapshot.records);
           if (saved.manifest === status.manifest && saved.recordCount === status.recordCount) {
             return {phase:'native',records:snapshot.records,status,fromReadCache:true};
           }
           previous = snapshot;
-        } catch { void root.MindexCatalogCache.remove(client,{scope:cacheScope}); }
+        } catch { void root.MindexCatalogCache.remove(client,{scope:diskScope}); }
       }
     }
-    let records;
+    let records, catalog;
     if (status.catalogIndex === 1) {
       try {
-        const indexed = await readIndexedCatalog(client, status, previous);
-        createCatalog(indexed);
+        const indexed = await readIndexedCatalog(client, status, previous, lightweight, bootIndex);
+        catalog = indexPrivateRows(indexed);
         records = indexed;
-      } catch { /* Incomplete indexed reads never enter the visible catalog. */ }
+      } catch (error) {
+        // A busy/unavailable server must not be retried via the much larger range API.
+        if (error instanceof CatalogUnavailable) throw error;
+      }
     }
     if (!records) {
       records = status.recordCount <= 400 ? await readCatalogRange(client, status, null, null)
         : await readParallelCatalog(client, status);
-      createCatalog(records);
+      catalog = indexPrivateRows(records);
     }
     if (records.length !== status.recordCount || records.some((r,i) => i && r.id <= records[i-1].id)) fail('INVALID_CATALOG_PAGE');
     const final = await client.rpc('get_praise_storage_status_v1');
     if (final.error || final.data?.phase !== 'native' || final.data.epoch !== status.epoch || final.data.manifest !== status.manifest || final.data.recordCount !== records.length) fail('PRAISE_STORAGE_CHANGED');
-    return {phase:'native',records,status,repository:createRpcRepository(client)};
+    const prepared = {phase:'native',records,status,repository:createRpcRepository(client)};
+    validatedCatalogs.set(prepared,catalog);
+    return prepared;
   }
-  async function readIndexedCatalog(client, status, previous) {
-    const result = await client.rpc('get_praise_catalog_index_v1', {
+  // Compact search parts carry stable slide identity and searchable lyrics.
+  // Never promote the projection itself to editable content.
+  function expandBriefRow(row) {
+    if (!Array.isArray(row) || row.length !== 9) fail('INVALID_SEARCH_CATALOG');
+    const [id,revision,m,legacy,relations,previousIds,v,audio,parts] = row;
+    if (!Array.isArray(m) || m.length !== 8 || !Array.isArray(v) || v.length !== 8
+        || !Array.isArray(parts) || !Array.isArray(previousIds)) fail('INVALID_SEARCH_CATALOG');
+    const metadata = {title:m[0],subtitle:m[1],original_title:m[2],hymn_no:m[3],
+      scripture:m[4],praise_types:m[5],metadata:m[6],related_song_ids:m[7]};
+    const content = {name:v[0],curated_version_name:v[1],version_label:v[2],raw_section_name:v[3],
+      output_title:v[4],hymn_no:v[5],praise_types:v[6],metadata:v[7]};
+    const forms = parts.map((part,sort_order) => {
+      if (!Array.isArray(part) || part.length !== 7) fail('INVALID_SEARCH_CATALOG');
+      const [id,part_type,part_number,part_variant,label,lyrics,review_status] = part;
+      return {id,part_type,part_number,part_variant,label,lyrics,review_status,sort_order};
+    });
+    if (audio != null && (typeof audio !== 'object' || Array.isArray(audio))) fail('INVALID_SEARCH_CATALOG');
+    content.forms = forms;
+    if (audio) { content.audio_set = audio; content._briefAudio = true; }
+    const record = {id,revision,searchOnly:true,metadata,legacy,relations,previousIds,content};
+    return record;
+  }
+  // The six columns preserve the original JSON fields and part order.
+  // The caller still checks every ID, revision and the final manifest.
+  function expandSearchColumns(data, count) {
+    // Unusual legacy rows (e.g. a missing lyric) keep their exact shape.
+    if (Array.isArray(data?.rows)) return data.rows;
+    if (!Array.isArray(data) || data.length !== 6 ||
+        !data.every(column => Array.isArray(column) && column.length === count)) fail('INVALID_SEARCH_CATALOG');
+    const [rows,metadata,contents,parts,ids,lyrics] = data;
+    const object = value => value && typeof value === 'object' && !Array.isArray(value);
+    return rows.map((row,i) => {
+      if (!object(row) || !object(metadata[i]) || !object(contents[i]) ||
+          !Array.isArray(parts[i]) || !Array.isArray(ids[i]) || !Array.isArray(lyrics[i]) ||
+          parts[i].length !== ids[i].length || parts[i].length !== lyrics[i].length) fail('INVALID_SEARCH_CATALOG');
+      const forms = parts[i].map((part,j) => {
+        if (!object(part) || typeof ids[i][j] !== 'string' || typeof lyrics[i][j] !== 'string') fail('INVALID_SEARCH_CATALOG');
+        return {...part,id:ids[i][j],lyrics:lyrics[i][j]};
+      });
+      return {...row,metadata:metadata[i],content:{...contents[i],forms}};
+    });
+  }
+  async function readIndexedCatalog(client, status, previous, lightweight, bootIndex) {
+    const result = bootIndex ? {data:bootIndex} : await catalogRequest(client,'get_praise_catalog_index_v1', {
       expected_epoch:status.epoch, expected_manifest:status.manifest,
     });
+    if (result.error && [0,401,403,429,500,502,503,504].includes(result.status)
+        && result.error.code !== 'PGRST202') throw new CatalogUnavailable();
     const index = result.data;
     if (result.error || index?.epoch !== status.epoch || index.manifest !== status.manifest
       || !Array.isArray(index.entries) || index.entries.length !== status.recordCount) fail('INVALID_CATALOG_INDEX');
@@ -367,37 +516,127 @@
     for (const row of previous?.records || []) {
       if (revisions.get(row.id) === row.revision && revisions.has(row.id)) rows.set(row.id,row);
     }
+    let columns = lightweight && index.searchColumns === 1;
+    let brief = lightweight && index.brief === 1;
     const missing = [...revisions.keys()].filter(id => !rows.has(id));
-    let batchSize = 200;
-    async function readBatch(ids) {
-      const response = await client.rpc('get_praise_catalog_records_v1', {ids,expected_epoch:status.epoch});
+    // Only the first lightweight read can use extra lanes. Return their
+    // unfinished IDs to the queue before retrying at a reduced limit.
+    const lanes = lightweight && !previous ? 5 : 3, deferred = [];
+    let batchSize = 200, limited = false, stopped = false;
+    const retry = [];
+    async function readBatch(ids, extra = false, repeated = false) {
+      if (stopped) return;
+      const args = {ids,expected_epoch:status.epoch};
+      let response;
+      if (lightweight) {
+        const started = Date.now();
+        if (brief) {
+          response = await catalogRequest(client,'get_praise_catalog_brief_v1',args);
+          if (response.error?.code === 'PGRST202') {
+            brief = false;
+            response = null;
+          } else if (!response.error && Array.isArray(response.data)) {
+            response = {...response,data:response.data.map(expandBriefRow)};
+          }
+        }
+        if (!response && columns) {
+          response = await catalogRequest(client,'get_praise_catalog_columns_v1',args);
+          if (response.error?.code === 'PGRST202') {
+            columns = false;
+            response = null;
+          } else if (!response.error) {
+            response = {...response,data:expandSearchColumns(response.data,ids.length)};
+          }
+        }
+        response ||= await catalogRequest(client,'get_praise_catalog_search_v1', args);
+        // Keep at most three workers refilling the queue on a slow connection.
+        if (Date.now() - started >= 250) limited = true;
+        if (response.error?.code === 'PGRST202') {
+          lightweight = false;
+          response = null;
+        } else if (!response.error && (!Array.isArray(response.data) || response.data.some(row =>
+          row?.searchOnly !== true || !Array.isArray(row.content?.forms)))) fail('INVALID_SEARCH_CATALOG');
+      }
+      if (stopped) return;
+      if (extra && !response) { deferred.push(...ids); return; }
+      response ||= await catalogRequest(client,'get_praise_catalog_records_v1', args);
       if (response.error?.code === '57014' && ids.length > 25) {
         // A cancellation is a signal for the other workers as well.
         batchSize = Math.min(batchSize, ids.length > 50 ? 50 : 25);
+        if (extra) { deferred.push(...ids); return; }
         for (let offset = 0; offset < ids.length;) {
           const size = batchSize;
-          await readBatch(ids.slice(offset,offset+size));
+          await readBatch(ids.slice(offset,offset+size), false, repeated);
           offset += size;
         }
         return;
       }
+      if (response.error) {
+        if ([0,401,403,429].includes(response.status) || response.error.code === '57014') throw new CatalogUnavailable();
+        if ([500,502,503,504].includes(response.status)) {
+          if (repeated) throw new CatalogUnavailable();
+          limited = true;
+          if (retry.length >= 2) throw new CatalogUnavailable();
+          retry.push(ids);
+          return;
+        }
+      }
       const fetched = response.data;
       if (response.error || !Array.isArray(fetched) || fetched.length !== ids.length
         || fetched.some((row,i) => row?.id !== ids[i] || row.revision !== revisions.get(ids[i]))) fail('PRAISE_STORAGE_CHANGED');
-      for (const row of fetched) rows.set(row.id,row);
+      for (const row of fetched) {
+        if (row.searchOnly === true) networkSearchRows.add(row);
+        rows.set(row.id,row);
+      }
     }
-    let next = 0, stopped = false;
-    async function worker() {
+    let next = 0;
+    async function worker(_, lane) {
       try {
         while (!stopped && next < missing.length) {
+          const extra = lane >= 3;
+          if (extra && (!lightweight || limited || batchSize < 200)) return;
           const start = next;
-          next += batchSize;
-          await readBatch(missing.slice(start,next));
+          // Divide the cold or slow tail across remaining requests without adding a round trip.
+          const left = missing.length - start;
+          const size = (limited || lanes > 3) && lightweight && batchSize === 200 && left <= 600
+            ? Math.ceil(left / Math.ceil(left / batchSize)) : batchSize;
+          next = Math.min(start + size, missing.length);
+          await readBatch(missing.slice(start,next), extra);
         }
       } catch (error) { stopped = true; throw error; }
     }
-    const results = await Promise.allSettled(Array.from({length:Math.min(3,Math.ceil(missing.length/batchSize))},worker));
-    for (const result of results) if (result.status === 'rejected') throw result.reason;
+    async function drain(limit) {
+      const count = Math.min(limit,Math.ceil((missing.length-next)/batchSize));
+      // Let one cold request establish CORS permission before ramping up.
+      const lead = count > 3 ? new Promise(resolve => setTimeout(resolve,25)) : null;
+      const workers = Array.from({length:Math.min(3,count)},(_,lane) =>
+        lead && lane ? lead.then(() => worker(null,lane)) : worker(null,lane));
+      if (lead) {
+        const pause = lead.then(() => new Promise(resolve => setTimeout(resolve,35)));
+        for (let lane=3;lane<count;lane++) workers.push(pause.then(() => worker(null,lane)));
+      }
+      const results = await Promise.allSettled(workers);
+      const blocked = results.find(result => result.reason instanceof CatalogUnavailable);
+      if (blocked) throw blocked.reason;
+      for (const result of results) if (result.status === 'rejected') throw result.reason;
+    }
+    await drain(lanes);
+    if (deferred.length) {
+      missing.push(...deferred);
+      await drain(3);
+    }
+    if (retry.length) {
+      // One delayed, sequential retry of failed IDs only. Do not amplify an outage.
+      if (!rows.size) throw new CatalogUnavailable();
+      await new Promise(resolve => setTimeout(resolve, 200));
+      for (const ids of retry) {
+        for (let offset = 0; offset < ids.length;) {
+          const size = batchSize;
+          await readBatch(ids.slice(offset,offset+size), false, true);
+          offset += size;
+        }
+      }
+    }
     return [...revisions.keys()].map(id => rows.get(id));
   }
   async function readParallelCatalog(client, status) {
@@ -479,7 +718,7 @@
     for (const line of lines) { if (/^\[/.test(line)) flush(); block.push(line); }
     flush(); return {text:out.join(eol),pending};
   }
-  const api = Object.freeze({isId:code,praiseTypes,hasAudio,recordForWrite,isSelectableSong,groupSongs,fromLegacySong,createCatalog,createRepository,createRpcRepository,loadActivation,rewriteStructured,rewriteSource,parseMemo});
+  const api = Object.freeze({isId:code,praiseTypes,hasAudio,recordForWrite,isSelectableSong,groupSongs,fromLegacySong,createCatalog,createRepository,createRpcRepository,primeCatalog,loadActivation,rewriteStructured,rewriteSource,parseMemo});
   root.MindexSingleSong=api;
   if (typeof module!=='undefined' && module.exports) module.exports=api;
 })(typeof globalThis!=='undefined' ? globalThis : this);

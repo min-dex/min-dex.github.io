@@ -85,6 +85,8 @@ await client.read('service');
 await assert.rejects(client.commit(input),/Network lost/);
 const pending=client.pending('service');assert.ok(pending);
 mode='ok';
+await assert.rejects(client.commit({...input,document:{sourceText:'Newer draft'}}, undefined, true),/PENDING_REQUEST_REQUIRES_RESOLUTION/);
+assert.equal(calls.length,1);assert.deepEqual(client.pending('service'),pending);
 await assert.rejects(client.commit({...input,document:{sourceText:'Newer draft'}}),/RETRY_COMMITTED/);
 assert.deepEqual(calls[1],calls[0]);assert.equal(client.pending('service'),null);
 await assert.rejects(client.commit(input),/RELOAD_REQUIRED/);

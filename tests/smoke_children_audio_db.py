@@ -360,7 +360,44 @@ try:
     print(engine,page.evaluate('JSON.stringify({trace:mediaTrace,playing:state.serviceMusic.playing,pending:state.serviceMusic.pending,ready:state.serviceMusic.audio.readyState,network:state.serviceMusic.audio.networkState,source:state.serviceMusic.sourceKey,service:state.presenter.serviceId,toast:document.querySelector("#toast")?.textContent})'),flush=True)
     raise
    page.evaluate("if(state.serviceMusic.autoSyncSuspended)throw Error('explicit restart did not re-enable sync')")
-   page.evaluate(r'''()=>{
+   page.evaluate(r'''async()=>{
+    const music=state.serviceMusic, previous=state.presenter.index;
+    const render=renderPresenterControlState, update=updateServiceMusicTransportControls;
+    let boards=0,controls=0;
+    renderPresenterControlState=()=>{boards++};
+    updateServiceMusicTransportControls=()=>{controls++;update()};
+    try {
+     if(music.mode!=='presenter-audio')throw Error('expected timed audio');
+     music.audio.pause();
+     music.audio.dispatchEvent(new Event('ended'));
+     if(boards||!controls||state.presenter.index!==previous||music.playing||music.pending||music.sourceKey)
+      throw Error('completion must only reset transport and hold last lyric');
+    } finally {renderPresenterControlState=render;updateServiceMusicTransportControls=update}
+    await MindexSongTiming.play(state.selectedServiceId,'children-db-item');
+    if(!music.playing)throw Error('restart after completion failed');
+    const p=state.presenter, service=state.services.find(s=>s.id===p.serviceId);
+    const type=service.type_id, start=p.index, deck=p.slides, oldSerial=music.playSerial, outgoing=music.audio;
+    try {
+     service.type_id='children';
+     const current=deck[start], sync=current.syncTimeline;
+     p.slides=[current,{...current,id:'other',syncTimeline:{...sync,groupId:'other'}}];
+     p.index=0;
+     suspendServiceMusicAutoSync();
+     const check=()=>syncServiceMusicWithPresenterContext(p.serviceId,{render:false});
+     check();
+     if(music.audio.paused||!music.autoSyncSuspended)throw Error('same song interrupted');
+     p.index=1;p.safetyBlank=true;check();p.safetyBlank=false;
+     if(music.audio.paused)throw Error('temporary blank interrupted audio');
+     music.mode='manual';check();music.mode='presenter-audio';
+     if(music.audio.paused)throw Error('manual BGM interrupted');
+     check();
+     if(!outgoing.paused||music.audio||music.sourceKey||music.pending||music.playing||music.timingGroupId)
+      throw Error('same file in another song occurrence kept playing');
+     confirmServiceMusicPlayback({paused:false,ended:false},oldSerial);
+     if(music.playing)throw Error('late play revived previous group');
+    } finally {service.type_id=type;p.slides=deck;p.index=start;p.safetyBlank=false}
+    await MindexSongTiming.play(state.selectedServiceId,'children-db-item');
+    if(!music.playing)throw Error('restart after manual exit failed');
     stopPresenterOutput(state.selectedServiceId);if(state.serviceMusic.playing)throw Error('output stop left sync audio playing');
     const serial=state.serviceMusic.playSerial;state.serviceMusic.pending=true;
     state.serviceMusic.audio.dispatchEvent(new Event('ended'));

@@ -5,6 +5,56 @@
   const pending = new Map(), seen = new Set();
   let channel, busy = false, probing = false;
   const schedule = createLiveRefreshScheduler(pending, flush);
+  // Only retry an explicit local save. A remote invalidation never creates a write.
+  let retrySave, retryTimer, edits = 0;
+  document.addEventListener('input', event => {
+    if (event.target.closest?.('[data-service-item-field],[data-service-source-text]')) edits++;
+  }, true);
+  function scheduleSave(delay = 200) {
+    clearTimeout(retryTimer);
+    if (retrySave && navigator.onLine !== false) retryTimer = setTimeout(resumeSave, delay);
+  }
+  async function resumeSave() {
+    if (!retrySave || navigator.onLine === false) return;
+    if (state.saving) return scheduleSave();
+    const task = retrySave;
+    // The device journal can take longer to reconnect than the online event.
+    try { await window.MINDEX_SERVER_STORAGE?.retry?.({automatic:true}); }
+    catch { /* The normal save path still requires confirmed preparation. */ }
+    if (task !== retrySave || navigator.onLine === false) return;
+    retrySave = null;
+    if (!task.current()) {
+      showToast('편집 내용이나 예배가 변경되어 자동 저장을 멈췄습니다. 입력을 확인하고 다시 저장해 주세요.', 'info');
+      return;
+    }
+    const {id, item, options} = task;
+    const next = {...options, silent:true, throwOnError:false, renderAfterSave:false, reconnectAttempt:true};
+    try {
+      if (item) await saveServiceItemPatch(id, -1, {...next, _itemId:item});
+      else await saveService(id, next);
+    } catch (error) { showToast(serviceSaveErrorMessage(error), 'error'); }
+  }
+  function watchSave(options) {
+    retrySave = null;
+    clearTimeout(retryTimer);
+    const {feedbackServiceId:id, feedbackItemId:item} = options;
+    if (!id || id !== state.selectedServiceId || options.bulletinNews || options.reconnectAttempt) return;
+    const client = state.client, project = state.config.url, revision = edits;
+    const service = state.services.find(row => row.id === id);
+    const active = () => state.client === client && state.config.url === project && state.selectedServiceId === id
+      && !state.dirtyServiceTypeIds.size && service && state.services.includes(service) && edits === revision && !serviceHasPendingTextEdits(id);
+    return error => {
+      const cause = error?.message === 'JOURNAL_NOT_CONFIRMED' ? error.cause : error;
+      if (!/Failed to fetch|Failed to send a request|NetworkError|Load failed|Network request failed|fetch failed|offline/i.test(cause?.message || '')
+          || !active()) return false;
+      const signature = () => JSON.stringify([serviceSaveMetadataSignature(service),state.serviceItems[id]]);
+      const draft = signature();
+      retrySave = {id,item,options,current:() => active() && signature() === draft};
+      scheduleSave(1200);
+      return true;
+    };
+  }
+  window.addEventListener('online', () => scheduleSave());
   function receive(message) {
     if (!message || message.project !== state.config.url || typeof message.id !== 'string'
       || typeof message.serviceId !== 'string' || !message.serviceId || seen.has(message.id)) return;
@@ -74,5 +124,5 @@
   window.addEventListener('online', wake);
   document.addEventListener('visibilitychange', wake);
   setInterval(() => { void reconcile(); }, 60000);
-  window.MINDEX_WORSHIP_LIVE = { publish, receive, reconcile };
+  window.MINDEX_WORSHIP_LIVE = { publish, receive, reconcile, watchSave };
 })();
