@@ -48,13 +48,15 @@ try:
    assert page.evaluate('state.praiseFilter')=='review'
    page.evaluate('''()=>{
     const root=document.querySelector('.service-sidebar-presenter-context');
-    const button=root.querySelector('button');
+    const button=root.querySelector('button[data-presenter-action]');
     if(button.dataset.presenterAction!=='open'||!button.getAttribute('aria-label').includes('송출'))throw Error('start action/label');
     if(button.getBoundingClientRect().right>root.getBoundingClientRect().right)throw Error('card overflow');
     if(button.textContent.trim())throw Error('visible launch text remains');
     const copy=root.querySelector('.service-sidebar-presenter-meta');
     const children=[...copy.children];
-    if(!children[0].matches('strong')||!children[1].matches('.service-sidebar-presenter-date')||!children[2].matches('.service-date-status'))throw Error('text order');
+    if(!children[0].matches('strong')||!children[1].matches('.service-sidebar-presenter-date')||!children[2].matches('.service-recovery-line')||!children[2].querySelector('.service-date-status'))throw Error('text order');
+    const recovery=children[2].querySelector('button[data-service-recovery]');
+    if(recovery?.dataset.serviceRecovery!==sidebarFixtureService.id||recovery.textContent.trim()!=='복구본')throw Error('recovery action/label');
     const rect=copy.getBoundingClientRect(),btn=button.getBoundingClientRect();
     if(Math.abs(rect.top-btn.top)>1)throw Error('button not aligned to top');
     if(children.some((e,i)=>i&&e.getBoundingClientRect().top<children[i-1].getBoundingClientRect().bottom))throw Error('text not stacked');
