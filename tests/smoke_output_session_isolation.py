@@ -69,7 +69,14 @@ try:
      # Native close is separate from the app stop path: leave fullscreen first.
      out.evaluate('async()=>{await presenterOutputFullscreenTask?.catch(()=>{});if(document.fullscreenElement)await document.exitFullscreen()}')
      page.evaluate('lastOutputRef.close()');page.wait_for_function('lastOutputRef.closed');page.wait_for_function('!!state.presenter.outputStopAt');page.wait_for_timeout(250)
-     # WebKit can retain a closed popup Page handle; Window.closed is authoritative.
+     # Unexpected close keeps a checkpoint. Explicit Stop still clears it.
+     assert page.evaluate("i=>state.presenter.index===i && state.presenter.interruption?.slideId===fixtureSlides[i].id && !state.presenter.outputWindow && musicStops===0 && state.serviceMusic.playing",arg=expected)
+     with page.expect_popup() as resumed:page.click('#open')
+     resumed.value.wait_for_selector('#presenterOutputRoot')
+     page.wait_for_function('i=>readPresenterStoredPayload()?.index===i && !!state.presenter.outputClientId',arg=expected)
+     assert page.evaluate('i=>state.presenter.index===i',arg=expected)
+     page.click('#stop')
+     assert page.evaluate('!state.presenter.interruption && !state.presenter.outputWindow')
      assert page.evaluate("state.presenter.index===0 && presenterSelectedLaunchIndex(svc.id)===null && state.presenter.pptxProgress===null && musicStops===0 && state.serviceMusic.playing")
      print(engine,'PASS actual popup start',expected,'stop clears selection, background music preserved',flush=True)
     # A delayed explicit slide launch must not reopen output after stop.
