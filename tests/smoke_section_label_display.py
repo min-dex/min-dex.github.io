@@ -13,6 +13,25 @@ try:
               const check=(v,m)=>{if(!v)throw Error(m)};
               const service={id:'label-fixture',type_id:'friday',date:'2026-09-18'};
               state.services=[service];state.selectedServiceId=service.id;
+              const act={id:'act',label:'공연 1',assignee:'테스트 팀',raw_title:'테스트 곡',
+                _worshipSectionKey:'special_song',_worshipSectionId:'stage',_worshipSectionTitle:'공연',
+                _worshipSectionTemplateModified:true,
+                memo:serializeServiceItemMemo({elementType:'praise',inputMode:'manual_praise',slides:['테스트 한 줄','[간주]']})};
+              const section=presenterSectionForServiceItem(act,0,act.raw_title,null,null);
+              const group=groupServiceSidebarOutlineItems([act])[0];
+              const custom={...act,_worshipSectionKey:'source-stage'};
+              const slides=buildPresenterCustomSlides(custom,{sectionKey:'source-stage'},0);
+              const hidden={...act,memo:serializeServiceItemMemo({elementType:'image',inputMode:'asset',templateSuppressed:true})};
+              const problems=[];
+              if(serviceSidebarSectionTitle(group,act)!=='공연'||serviceSourceSectionTitle(act)!=='공연'||
+                 createPresenterSlideGroup(section,0).title!=='공연') problems.push('section title');
+              if(!slides.some(s=>s.type==='lyrics'&&s.layout==='lower_bar_text')||!slides.some(s=>s.type==='blank')) problems.push('manual lyrics');
+              if(serviceSourceItemIsUserDiscretionary(hidden,service)) problems.push('suppressed image');
+              check(!problems.length,problems.join(', '));
+              check(serviceSourceSectionTitle({...act,_worshipSectionTemplateModified:false})==='특송','canonical fallback');
+              const sequence=buildPresenterSlidesForServiceItem(act,service,0);
+              check(sequence[0].assignee===act.assignee&&sequence[1].type==='song-title','special song introduction');
+              check(buildPresenterCustomSlides({...custom,memo:serializeServiceItemMemo({elementType:'body',slides:['본문']})},{},0)[0].layout==='center_text','body layout');
               const items=[{id:'prayer-song',service_id:service.id,label:'기도찬양 1',_origIndex:0,_worshipSectionKey:'prayer',memo:''}];
               state.serviceItems[service.id]=items;
               const hierarchySections=[{key:'prayer',elements:[{label:'기도찬양 1'},{label:'기도찬양 2'}]}];

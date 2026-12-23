@@ -13199,12 +13199,27 @@ async function uploadPresenterReferenceMediaFile(input) {
   });
 }
 
+function singlePresenterImageUrl(asset) {
+  if (asset?.kind !== "image" || asset.original || asset.pptx || asset.slides?.length > 1) return "";
+  return asset.slides?.[0]?.url || asset.url || "";
+}
+
 async function uploadServiceItemAssetFile(input) {
   const file = input?.files?.[0];
   const serviceId = input?.dataset?.serviceId || state.selectedServiceId;
   const index = Number(input?.dataset?.serviceItemIndex);
   const item = getServiceItems(serviceId)[index];
   const memo = parseServiceItemMemo(item?.memo);
+  if (input?.dataset?.replaceImageId) {
+    if (!file) return;
+    if (item?.id !== input.dataset.replaceImageId || !singlePresenterImageUrl(memo.asset)
+        || input.files.length !== 1 || presenterReferenceMediaKindForFile(file) !== "image") {
+      input.value = "";
+      showToast("교체할 이미지 한 장을 다시 선택해 주세요.", "error");
+      return false;
+    }
+    return addAndUploadPresenterReferenceMedia(input, item);
+  }
   if (serviceAssetKindForUploadTarget(item, memo) === "imported_deck" || isDeckAssetFile(file)) {
     return importServiceItemDeckAssetFile(input);
   }
@@ -13339,8 +13354,12 @@ async function uploadPresenterReferenceMediaAsset({ file, imageFiles = null, ser
     }
     const url = uploadedSlides[0].url;
     // Upload yields to other renders; mutate the current projection, not a stale object.
-    targetItem = getServiceItems(serviceId).find(candidate => candidate.id === targetItem.id);
+    const uploadItemId = targetItem.id;
+    targetItem = getServiceItems(serviceId).find(candidate => candidate.id === uploadItemId);
     if (!targetItem) throw new Error("저장할 예배 항목을 다시 찾지 못했습니다.");
+    if (slideMode === "replace" && targetItem.memo !== previousMemo) {
+      throw new Error("업로드 중 이미지 항목이 변경됐습니다. 확인 후 다시 선택해 주세요.");
+    }
     previousMemo = targetItem.memo;
     previousModified = targetItem._worshipElementTemplateModified;
     memo = parseServiceItemMemo(previousMemo);
@@ -13358,10 +13377,12 @@ async function uploadPresenterReferenceMediaAsset({ file, imageFiles = null, ser
         ...previousSlides,
         ...uploadedSlides.map((slide, index) => ({ ...slide, order: previousSlides.length + index + 1 })),
       ];
+      const previousFileName = previousAsset.slides?.[0]?.name || previousAsset.url.split("/").pop();
+      const updateFileName = slideMode === "replace" && previousAsset.name === previousFileName;
       memo.asset = {
         ...previousAsset,
         kind,
-        name: previousAsset.name || file.name,
+        name: updateFileName ? file.name : previousAsset.name || file.name,
         url: slides[0].url,
         slides,
       };
@@ -13454,10 +13475,11 @@ async function addAndUploadPresenterReferenceMedia(input, initialItem = null) {
   try {
     if (files.every(file => presenterReferenceMediaKindForFile(file) === "image")) {
       if (!targetItem) targetItem = addPresenterReferenceMedia(serviceId, sectionKey, { focus: false, render: false });
+      const replace = Boolean(input.dataset?.replaceImageId);
       const uploaded = targetItem && await uploadPresenterReferenceMediaAsset({
-        file: files[0], imageFiles: files, serviceId, item: targetItem, silentSuccess: true, slideMode: "append",
+        file: files[0], imageFiles: files, serviceId, item: targetItem, silentSuccess: true, slideMode: replace ? "replace" : "append",
       });
-      if (uploaded) showToast(`이미지 ${files.length}장을 추가했습니다.`);
+      if (uploaded) showToast(replace ? "이미지를 교체했습니다." : `이미지 ${files.length}장을 추가했습니다.`);
       else if (!initialItem && targetItem) {
         const current = getServiceItems(serviceId).find(candidate => candidate.id === targetItem.id);
         if (current && !hasServiceAssetContent(parseServiceItemMemo(current.memo).asset)) {
@@ -24792,7 +24814,7 @@ function serviceOutlineStartLabel(slideIndex) {
 function serviceSidebarSectionTitle(group, fallbackItem = null) {
   const sectionKey = String(group?.sectionKey || fallbackItem?._worshipSectionKey || "").trim();
   const rawTitle = String(group?.sectionTitle || fallbackItem?.label || "").trim() || serviceSidebarItemTitle(fallbackItem) || "섹션";
-  return serviceSectionDisplayTitle(sectionKey, rawTitle);
+  return serviceSectionDisplayTitle(sectionKey, rawTitle, Boolean(fallbackItem?._worshipSectionTemplateModified && fallbackItem?._worshipSectionTitle));
 }
 
 function isServiceSidebarSectionMarkerItem(item, group = {}) {
@@ -26211,7 +26233,7 @@ function buildServiceSourceText(service, options = {}) {
 
 function serviceSourceItemIsUserDiscretionary(item = {}, service = null) {
   const memo = parseServiceItemMemo(item.memo);
-  if (serviceItemPresentationHidden(item, memo)) return false;
+  if (memo.templateSuppressed || serviceItemPresentationHidden(item, memo)) return false;
   // Explicit portable sections remain editable through source, even if the
   // presenter has no specialized inline editor for their body/plain-text type.
   if (String(item._worshipSectionKey || item.section_key || "").startsWith("source-")) return true;
@@ -26221,7 +26243,7 @@ function serviceSourceItemIsUserDiscretionary(item = {}, service = null) {
 }
 
 function serviceSourceSectionTitle(item = {}) {
-  return serviceSectionDisplayTitle(item._worshipSectionKey || item.section_key || "", item._worshipSectionTitle || "");
+  return serviceSectionDisplayTitle(item._worshipSectionKey || item.section_key || "", item._worshipSectionTitle || "", item._worshipSectionTemplateModified);
 }
 
 function serviceSourceItemLines(item = {}, service = null, memo = parseServiceItemMemo(item.memo)) {
@@ -29482,12 +29504,17 @@ function renderPresenterAssetUpload(item, index, memo, serviceId) {
     return renderPresenterDeckOriginalActions(asset, serviceId, item.id, replace);
   }
   const acceptsMultiple = reference || kind === "image";
+  const replaceImage = item.id && singlePresenterImageUrl(asset) ? `<label class="svc-reference-media-upload svc-editor-action">
+    <input type="file" accept="image/*" data-service-item-asset-file data-replace-image-id="${escapeAttr(item.id)}"
+      data-service-id="${escapeAttr(serviceId)}" data-service-item-index="${index}" />
+    <i data-lucide="refresh-cw"></i><span>이미지 교체</span>
+  </label>` : "";
   return `${asset.original || asset.pptx ? "" : `<label class="svc-reference-media-upload svc-editor-action">
     <input type="file" ${acceptsMultiple ? "multiple" : ""} accept="${escapeAttr(memo.mediaPlacement ? "image/*" : reference ? PRESENTER_REFERENCE_MEDIA_ACCEPT : serviceAssetFileAcceptForKind(kind))}"
       ${reference ? "data-presenter-reference-media-file" : "data-service-item-asset-file"}
       data-service-id="${escapeAttr(serviceId)}" data-service-item-index="${index}" />
     <i data-lucide="upload"></i><span>${isOfferingVideoItem(item, memo) ? (asset.url ? "영상 교체" : "영상 추가") : kind === "image" ? "이미지 추가" : "파일 선택"}</span>
-  </label>`}${renderPresenterDeckOriginalActions(asset, serviceId, item.id)}${asset.pptx || asset.original ? renderPresenterDeckFileChooser(serviceId, "자료 교체", "", index) : ""}`;
+  </label>`}${replaceImage}${renderPresenterDeckOriginalActions(asset, serviceId, item.id)}${asset.pptx || asset.original ? renderPresenterDeckFileChooser(serviceId, "자료 교체", "", index) : ""}`;
 }
 
 function renderPresenterAssetNameInput(name, index, serviceId, label, className = "", placeholder = label) {

@@ -822,10 +822,12 @@ function isPresenterScriptureReadingSource(source = {}) {
 
 function buildPresenterCustomSlides(item, section, index) {
   if (isScriptureBodyServiceItem(item)) return [];
-  const slides = parseServiceItemMemo(item?.memo).slides;
+  const memo = parseServiceItemMemo(item?.memo);
+  const slides = memo.slides;
   if (!slides.length) return [];
   const label = item.label || "";
-  const songLikeItem = isSongServiceLabel(label) || isPresenterSpecialSongItem(item, section);
+  const songLikeItem = serviceMemoElementType(memo) === "praise"
+    || isSongServiceLabel(label) || isPresenterSpecialSongItem(item, section);
   const lyricSlides = slides.map((block, blockIndex) => {
     const parsed = parsePresenterCustomSlideBlock(block);
     return {
@@ -1356,6 +1358,7 @@ function presenterSectionForServiceItem(item, index, displayText, song = null, v
     sectionKey: item?._worshipSectionKey || "",
     sectionLabel,
     sectionHeading: sectionLabel,
+    ...(item?._worshipSectionTemplateModified && item._worshipSectionTitle ? { sectionTitleModified: true } : {}),
     sectionFormHint: formHint,
     sectionRole: isMainPraiseServiceItem(item, { allowUnlabeled: true }) ? "main-praise" : "",
     sectionTitle: sectionLabel,

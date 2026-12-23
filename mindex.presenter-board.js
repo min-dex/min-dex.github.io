@@ -611,7 +611,7 @@ function presenterBoardSectionGroupId(slide = {}, slideIndex = 0) {
 function createPresenterSlideGroup(slide, slideIndex, options = {}) {
   const mainPraise = options.kind === "main-praise";
   const explicitSectionTitle = slide.sectionHeading || slide.sectionTitle || slide.sectionLabel || "";
-  const sourceSectionTitle = serviceSectionDisplayTitle(slide.sectionKey, explicitSectionTitle)
+  const sourceSectionTitle = serviceSectionDisplayTitle(slide.sectionKey, explicitSectionTitle, slide.sectionTitleModified)
     || presenterBoardSectionTitleForSlide(slide)
     || explicitSectionTitle;
   const label = mainPraise ? "찬양" : sourceSectionTitle;
@@ -665,8 +665,9 @@ function serviceCanonicalSectionTitle(sectionKey = "") {
   return canonicalByKey[String(sectionKey || "").trim()] || "";
 }
 
-function serviceSectionDisplayTitle(sectionKey = "", title = "") {
+function serviceSectionDisplayTitle(sectionKey = "", title = "", modified = false) {
   const rawTitle = String(title || "").trim();
+  if (sectionKey === "special_song" && modified && rawTitle) return rawTitle;
   const canonical = serviceCanonicalSectionTitle(sectionKey);
   return sectionKey === "community_confession" && rawTitle === "나래파송" ? rawTitle : canonical || rawTitle;
 }

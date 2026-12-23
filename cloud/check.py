@@ -188,6 +188,7 @@ SMOKES = (
     "smoke_presenter_output_latency.py",
     "smoke_controller_slide_blocks.py",
     "smoke_section_label_display.py",
+    "smoke_image_upload_roundtrip.py",
     "smoke_future_outline_consistency.py",
     "smoke_empty_presenter_inputs.py",
     "smoke_legacy_title_restore.py",
