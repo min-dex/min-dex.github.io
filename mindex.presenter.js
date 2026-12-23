@@ -826,8 +826,7 @@ function buildPresenterCustomSlides(item, section, index) {
   const slides = memo.slides;
   if (!slides.length) return [];
   const label = item.label || "";
-  const songLikeItem = serviceMemoElementType(memo) === "praise"
-    || isSongServiceLabel(label) || isPresenterSpecialSongItem(item, section);
+  const songLikeItem = serviceMemoElementType(memo) === "praise" || isSongServiceLabel(label) || isPresenterSpecialSongItem(item, section);
   const lyricSlides = slides.map((block, blockIndex) => {
     const parsed = parsePresenterCustomSlideBlock(block);
     return {
