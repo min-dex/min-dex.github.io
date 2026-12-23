@@ -2037,7 +2037,7 @@ function presenterFixedTitleText(item = {}) {
 function resolvePresenterServiceItemContentState(item = {}, memo = emptyServiceItemMemo(), song = null, service = null) {
   const elementType = serviceMemoElementType(memo);
   const inputMode = serviceMemoInputMode(memo, item);
-  const praiseInputMode = serviceOfferingMode(item, memo) !== "video" && (isSongServiceLabel(item?.label) || isSpecialSongServiceItem(item))
+  const praiseInputMode = serviceItemSupportsHeaderAudio(item, memo)
     ? servicePraiseInputMode(item, memo, service)
     : "";
   const requiresSongSelection = serviceItemRequiresSongSelection(item, service);

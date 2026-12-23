@@ -13529,15 +13529,18 @@ async function addAndUploadPresenterReferenceMedia(input, initialItem = null) {
   }
 }
 
-function serviceItemSupportsHeaderAudio(item = {}) {
-  return serviceOfferingMode(item) !== "video" && (isSongServiceLabel(item?.label) || isSpecialSongServiceItem(item));
+function serviceItemSupportsHeaderAudio(item = {}, memo = parseServiceItemMemo(item?.memo)) {
+  return serviceOfferingMode(item, memo) !== "video"
+    && (serviceMemoElementType(memo) === "praise" || isSongServiceLabel(item?.label) || isSpecialSongServiceItem(item));
 }
 
 async function uploadServiceItemAudioAsset(input) {
   const file = input?.files?.[0];
   const serviceId = input?.dataset?.serviceId || state.selectedServiceId;
   const index = Number(input?.dataset?.serviceItemIndex);
-  const item = getServiceItems(serviceId)[index];
+  const elementId = input?.dataset?.audioItemId;
+  const items = getServiceItems(serviceId);
+  const item = elementId ? items.find(row => row.id === elementId) : items[index];
   if (!file || !item || !serviceItemSupportsHeaderAudio(item)) {
     showToast("찬양/특송 항목에만 음원을 붙일 수 있습니다.", "error");
     if (input) input.value = "";
@@ -13560,20 +13563,25 @@ async function uploadServiceItemAudioAsset(input) {
   }
 
   input.disabled = true;
+  const originalMemo = item.memo;
+  const storage = state.client.storage.from(PRESENTER_MEDIA_STORAGE_BUCKET);
   let uploadedPath = "";
+  let saveAttempted = false;
   try {
     const path = presenterReferenceMediaUploadPath(serviceId, item, file);
-    uploadedPath = path;
-    const { error } = await state.client.storage
-      .from(PRESENTER_MEDIA_STORAGE_BUCKET)
+    const { error } = await storage
       .upload(path, file, { cacheControl: PRESENTER_MEDIA_CACHE_CONTROL, contentType: file.type || undefined, upsert: false });
     if (error) throw error;
-    const { data } = state.client.storage.from(PRESENTER_MEDIA_STORAGE_BUCKET).getPublicUrl(path);
+    uploadedPath = path;
+    const { data } = storage.getPublicUrl(path);
     const url = String(data?.publicUrl || "").trim();
     if (!url) throw new Error("업로드한 음원의 공개 주소를 만들지 못했습니다.");
 
-    const targetItem = currentServiceItemForMutation(serviceId, item);
+    const targetItem = getServiceItems(serviceId).find(candidate => candidate.id === item.id);
     if (!targetItem) throw new Error("찬양 항목을 다시 찾지 못했습니다.");
+    if (targetItem.memo !== originalMemo || !serviceItemSupportsHeaderAudio(targetItem)) {
+      throw new Error("업로드 중 항목이 변경됐습니다. 내용을 확인한 뒤 음원을 다시 선택해 주세요.");
+    }
     const memo = parseServiceItemMemo(targetItem.memo);
     memo.audioAsset = { kind: "audio", name: file.name, url };
     targetItem.memo = serializeServiceItemMemo(memo);
@@ -13582,15 +13590,17 @@ async function uploadServiceItemAudioAsset(input) {
     markServiceElementDirty(serviceId, targetItem);
     const targetIndex = getServiceItems(serviceId).findIndex((candidate) => candidate.id === targetItem.id);
     if (targetIndex < 0) throw new Error("저장할 예배 항목을 다시 찾지 못했습니다.");
-    await saveServiceItemMutation(serviceId, targetIndex, { silent: true, renderAfterSave: false, throwOnError: true });
+    saveAttempted = true;
+    const saved = await saveServiceItemMutation(serviceId, targetIndex, { silent: true, renderAfterSave: false, throwOnError: true });
+    if (!saved) throw new Error("음원 연결을 저장하지 못했습니다. 입력을 유지했으니 다시 저장해 주세요.");
     renderCurrentServiceModuleDetail();
     renderServiceList();
     showToast("음원을 등록했습니다. 입력창 아래에서 관리할 수 있어요.");
     return true;
   } catch (error) {
-    if (uploadedPath && state.client?.storage?.from) {
+    if (uploadedPath && !saveAttempted) {
       try {
-        await state.client.storage.from(PRESENTER_MEDIA_STORAGE_BUCKET).remove([uploadedPath]);
+        await storage.remove([uploadedPath]);
       } catch (cleanupError) {
         console.warn("Failed to clean up uploaded service audio after save failure.", cleanupError);
       }
@@ -13616,7 +13626,8 @@ async function clearServiceItemAudioAsset(serviceId = state.selectedServiceId, i
   state.dirty.service = true;
   markServiceElementDirty(serviceId, item);
   refreshPresenterForService(serviceId);
-  await saveServiceItemMutation(serviceId, index, { silent: true, renderAfterSave: false, throwOnError: true });
+  const saved = await saveServiceItemMutation(serviceId, index, { silent: true, renderAfterSave: false });
+  if (!saved) return showToast("음원 연결 해제를 저장하지 못했습니다.", "error");
   renderCurrentServiceModuleDetail();
   renderServiceList();
   showToast("음원 연결을 해제했습니다.");

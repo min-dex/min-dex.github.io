@@ -39,5 +39,39 @@ try:
      audioManagerSubgroup.slides.forEach(({slide})=>{slide.serviceTimingPage=true;slide.serviceTimingAudioSource='';});audioManagerRender();if(document.querySelector('.svc-audio-manager'))throw Error('stale service profile resurrected disconnected audio');
      return 'PASS children profile accessible; stale service profile cannot resurrect disconnected audio';
     }'''),flush=True)
+    print(engine,page.evaluate('''async()=>{
+     const item=audioManagerItem,sid=item.service_id;
+     const check=(v,m)=>{if(!v)throw Error(m)};
+     item.label='공연';item._worshipSectionKey='source-stage';
+     item.memo=serializeServiceItemMemo({elementType:'praise',inputMode:'manual_praise',slides:['테스트']});
+     audioManagerRender();
+     const picker=document.querySelector('[data-service-item-audio-file]');
+     check(picker?.dataset.audioItemId===item.id,'custom performance has no audio picker');
+     const sibling={...item,id:'sibling'},before=sibling.memo;
+     getServiceItems=()=>[sibling,item];
+     let scenario='success',removed=0,attempts=0;
+     state.client={storage:{from:()=>({
+       upload:async()=>{if(scenario==='race')item.memo=before;return {error:null}},
+       getPublicUrl:path=>({data:{publicUrl:'https://example.invalid/'+path}}),
+       remove:async()=>{removed++}
+     })}};
+     const notices=[];showToast=(message,type)=>notices.push([message,type]);
+     markServiceElementDirty=()=>{};renderCurrentServiceModuleDetail=()=>{};renderServiceList=()=>{};
+     saveServiceItemMutation=async(serviceId,index)=>{
+       attempts++;check(index===1&&serviceId===sid,'stale item index');
+       if(scenario==='unknown')throw Error('lost response');
+       return scenario!=='blocked';
+     };
+     const upload=()=>uploadServiceItemAudioAsset({files:[new File(['fixture'],scenario+'.wav',{type:'audio/wav'})],dataset:{...picker.dataset}});
+     check(await upload(),'upload failed');audioManagerRender();
+     const row=document.querySelector('[data-input-audio-controls]');
+     check(row?.dataset.elementId===item.id&&row.dataset.source.endsWith('success.wav')&&row.querySelector('.svc-music-toggle')&&row.querySelector('[data-input-audio-stop]'),'transport not bound');
+     for(scenario of ['blocked','unknown']){
+       check(!await upload()&&notices.at(-1)[1]==='error','false success');
+       check(!removed&&parseServiceItemMemo(item.memo).audioAsset.name===scenario+'.wav','retry URL lost');
+     }
+     scenario='race';check(!await upload()&&removed===1&&item.memo===before&&attempts===3&&sibling.memo===before,'concurrent change lost');
+     return 'PASS performance picker, reordered rows, player binding, blocked and uncertain saves, concurrent edit';
+    }'''),flush=True)
    finally:b.close()
 finally:server.shutdown();server.server_close()

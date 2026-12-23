@@ -6489,3 +6489,9 @@ animation callback, which is a browser timing proxy, not physical display time.
 - 원문을 새로 구성할 때 templateSuppressed 항목을 제외한다. 복구용 저장 행과 과거 문서는 지우지 않는다.
 - 이미지 한 장에는 이미지 교체를 제공한다. 이미지 추가는 기존 순서 뒤에 붙인다. 교체는 한 파일만 받고 업로드 중 대상 메모가 바뀌면 저장하지 않는다. 여러 장이나 원본 덱에는 교체 버튼을 노출하지 않는다.
 - 회귀 검증은 smoke_section_label_display.py와 smoke_image_upload_roundtrip.py에 있다.
+
+## 2026-12-24 · 공연 음원 등록과 재생창
+
+- 예배 항목의 명시적 praise 유형도 음원 등록 및 재생창을 지원한다. 이름에 찬양·특송이 없어도 되고 봉헌 영상은 제외한다.
+- 파일 선택 후 순서가 바뀌어도 항목 ID로 찾는다. 업로드 중 입력이 바뀌면 기존 편집을 보존하고 새로 올린 미연결 파일만 정리한다.
+- 저장이 거부되거나 응답이 유실되면 등록 완료로 표시하지 않는다. 저장을 시도한 뒤에는 재시도용 연결과 파일을 보존한다. smoke_audio_manager.py에서 확인한다.

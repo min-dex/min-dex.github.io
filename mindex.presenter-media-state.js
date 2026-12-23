@@ -537,7 +537,7 @@ function renderPresenterBoardItemAudioControls(serviceId, context = {}, options 
             data-service-id="${escapeAttr(serviceId)}" data-service-item-index="${context.index}"
           aria-label="음원 연결 해제" title="음원 연결 해제"><i data-lucide="x"></i></button>` : ""}
         ${childrenAudio ? "" : `<label class="svc-board-subgroup-audio-upload svc-editor-action" title="${source ? "음원 교체" : "음원 추가"}">
-          <input type="file" accept="${SERVICE_ITEM_AUDIO_ACCEPT}" data-service-item-audio-file
+          <input type="file" accept="${SERVICE_ITEM_AUDIO_ACCEPT}" data-service-item-audio-file data-audio-item-id="${escapeAttr(context.item.id)}"
             data-service-id="${escapeAttr(serviceId)}" data-service-item-index="${context.index}" />
           <span>${source ? "교체" : "음원"}</span>
         </label>`}

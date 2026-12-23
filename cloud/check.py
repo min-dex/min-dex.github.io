@@ -175,6 +175,7 @@ CSS_NODE_TESTS = (
 SMOKES = (
     "smoke_broadcast_resolution.py",
     "smoke_audio_presence.py",
+    "smoke_audio_manager.py",
     "smoke_praise_groups.py",
     "smoke_single_song.py",
     "smoke_praise_selection.py",
