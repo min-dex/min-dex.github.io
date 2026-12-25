@@ -181,3 +181,6 @@ records above for the retained repair evidence and Git reference.
 
 - [배포 다운로드·시간 기록 계약](release-observability.md): 작은 checkout 후 검증
   재사용, FIFO·인증·수정·CI·공개 확인의 지속 시간 기록과 비교 기준.
+
+### 매뉴얼 탐색
+예배·민덱스 매뉴얼은 현재 탭의 분류·제목·본문을 검색한다. 일치한 항목은 원래 번호와 순서를 유지하고, 본문의 ↑ 목차는 해당 링크로 돌아간다. 버전 일람은 주요 변경을 최신순으로 보여 주고 바로가기는 접어 둔다. 내용 변경 시 `node tools/build_manual_docs.cjs`로 세 문서를 갱신한다.

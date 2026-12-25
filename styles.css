@@ -1234,10 +1234,36 @@ body[data-module="calendar"] .detail-pane { overflow: hidden; }
   cursor: default;
   opacity: .42;
 }
+.manuals-shell [hidden] { display: none; }
+.manuals-head > div:first-child > span { color: var(--ink); }
+.manual-search { width: min(100%, 320px); }
+.manual-search input {
+  width: 100%; min-width: 0; padding: 9px 12px; color: var(--ink);
+  border: 1px solid var(--line); border-radius: 8px; background: var(--ui-surface-panel);
+}
+.manual-search [role=status]:empty { display: none; }
+.manuals-head .manual-search [role=status] { font: inherit; color: var(--ink-2); }
+.version-jump summary { cursor: pointer; color: var(--ink-2); line-height: 26px; }
+.version-jump .manuals-index { padding: 10px 0 0; border: 0; }
+.version-jump .manuals-index-title, .version-jump strong, .version-jump a span { display: none; }
+.version-history .manual-section { grid-template-columns: 145px minmax(0,1fr); gap: 16px; padding: 19px 0; }
+.version-history .manual-section:first-of-type {
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+  border-left: 3px solid var(--accent); padding-inline: 16px;
+}
+.version-history .manual-section:not(:first-of-type) { padding-inline: 19px; }
+.version-history .manual-checklist li { display: block; border: 0; padding: 0; word-break: keep-all; }
+.version-history .manual-checklist li::before { content: none; }
+.version-history .manual-checklist { gap: 5px; }
+@container manual (max-width: 650px) {
+  .manuals-head { flex-direction: column; gap: 10px; }
+  .manual-search, .version-jump { width: 100%; }
+  .version-history .manual-section { grid-template-columns: 1fr; gap: 6px; }
+}
 .manuals-shell {
   display: grid;
-  width: min(100%, 1180px);
-  gap: 20px; container: manual / inline-size;
+  width: min(100%, 1000px);
+  gap: 16px; container: manual / inline-size;
   padding: 0 0 30px;
 }
 .sr-only {
@@ -1371,6 +1397,11 @@ body[data-module="calendar"] .detail-pane { overflow: hidden; }
   padding: 25px 0;
   scroll-margin-top: 20px;
 }
+.manual-return {
+  background: transparent; border: 0; color: var(--ink-3); padding: 6px 0;
+  font-size: var(--ui-meta-size); cursor: pointer;
+}
+.manual-return:hover, .manual-return:focus-visible { color: var(--ink); text-decoration: underline; }
 .manual-section-head {
   display: flex;
   align-items: baseline;

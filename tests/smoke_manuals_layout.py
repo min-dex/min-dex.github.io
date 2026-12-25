@@ -90,7 +90,7 @@ try:
               check(refs.detailPane.querySelectorAll('.manual-sources a[href^="https://www.notion.so/"]').length===2,'original source links missing');
               const choose=id=>refs.detailPane.querySelector('[data-manual="'+id+'"]').click();
               choose('versions');
-              for (const name of ['1.0.0 Dawn','1.1.0 Morning','1.2.0 Advent','1.3.0']) check(refs.detailPane.textContent.includes(name),name);
+              for (const name of ['1.0.0 Dawn','1.1.0 Morning','1.2.0 Advent','1.3.0','1.4.0','1.4.1']) check(refs.detailPane.textContent.includes(name),name);
               check(!refs.detailPane.textContent.includes('Christmas'),'retired title');
               choose('mindex');
               check(refs.detailPane.textContent.includes('오프라인 준비'),'offline manual');
@@ -112,11 +112,31 @@ try:
                     for theme in ('light','dark'):
                         page.evaluate('(t)=>applyTheme(t)',theme)
                         assert page.locator('.manuals-shell').evaluate('e=>e.scrollWidth<=e.clientWidth+2')
+                    if topic == 'versions':
+                        assert not page.locator('.manuals-index').is_visible()
+                        page.locator('#detailPane').screenshot(path=f'/tmp/mindex-versions-{engine}-{width}.png')
+                        assert page.locator('.version-history h4').first.inner_text() == '1.4.1'
+                    else:
+                        search=page.locator('.manual-search input')
+                        total=page.locator('.manual-section').count()
+                        search.fill('Offertory' if topic=='operations' else '자동 넘김')
+                        assert 0 < page.locator('.manual-section:visible').count() == page.locator('.manuals-index a:visible').count() < total
+                        first=page.locator('.manuals-index a:visible').first
+                        first.press('Enter')
+                        page.locator('.manual-return:visible').first.click()
+                        assert first.evaluate('e=>document.activeElement===e')
+                        search.fill('no-match-12345')
+                        assert not page.locator('.manual-section:visible').count()
+                        assert '검색 결과가 없습니다' in page.locator('.manual-search [role=status]').inner_text()
+                        search.fill('')
+                        assert page.locator('.manual-section:visible').count()==total
                     if topic != 'operations':
                         links=page.locator('.manuals-index a')
                         count=links.count()
                         assert count==page.locator('.manual-section').count()>0
                         for i in range(count):
+                            if topic=='versions':
+                                page.locator('.version-jump summary').click()
                             link=links.nth(i)
                             target=link.get_attribute('href')
                             link.press('Enter')

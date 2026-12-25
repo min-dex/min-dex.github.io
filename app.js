@@ -17435,20 +17435,10 @@ function renderManualsDetail() {
     refreshIcons(refs.detailPane);
     return;
   }
+  const versions = active.id === "versions";
   const getSectionId = (index) => `manual-${escapeAttr(active.id)}-${index + 1}`;
   const categories = [...new Set(active.sections.map(section => section.category || active.title))];
-  refs.detailPane.innerHTML = `
-    <div class="manuals-shell">
-      <nav class="manual-switch" aria-label="매뉴얼 선택">
-        ${manuals.map(item => `<button type="button" class="btn secondary" data-manual="${escapeAttr(item.id)}" aria-pressed="${active === item}">${escapeHtml(item.title)}</button>`).join("")}
-      </nav>
-      <header class="manuals-head">
-        <div>
-          <span>${escapeHtml(active.eyebrow)}</span>
-          ${active.summary ? `<p>${escapeHtml(active.summary)}</p>` : ""}
-        </div>
-      </header>
-      ${active.notice ? `<aside class="manuals-notice"><strong>현장 기준</strong><p>${escapeHtml(active.notice)}</p></aside>` : ""}
+  const manualIndex = `
       <nav class="manuals-index" aria-label="${escapeAttr(active.title)} 목차">
         <span class="manuals-index-title">목차</span>
         <div class="manuals-index-groups">
@@ -17458,8 +17448,26 @@ function renderManualsDetail() {
           return `<a href="#${sectionId}"><span>${String(index + 1).padStart(2, "0")}</span>${escapeHtml(section.title)}</a>`;
         }).join("")}</div></div>`).join("")}
         </div>
+      </nav>`;
+  refs.detailPane.innerHTML = `
+    <div class="manuals-shell">
+      <nav class="manual-switch" aria-label="매뉴얼 선택">
+        ${manuals.map(item => `<button type="button" class="btn secondary" data-manual="${escapeAttr(item.id)}" aria-pressed="${active === item}">${escapeHtml(item.title)}</button>`).join("")}
       </nav>
-      <article class="manual-guide" aria-labelledby="manualGuideTitle">
+      <header class="manuals-head">
+        <div>
+          <span>${versions ? "주요 업데이트" : escapeHtml(active.eyebrow)}</span>
+          ${!versions && active.summary ? `<p>${escapeHtml(active.summary)}</p>` : ""}
+        </div>
+        ${versions ? `<details class="version-jump"><summary>버전 바로가기</summary>${manualIndex}</details>` : `
+          <div class="manual-search">
+            <input type="search" aria-label="현재 매뉴얼에서 검색" placeholder="제목과 본문 검색" />
+            <span role="status"></span>
+          </div>`}
+      </header>
+      ${active.notice ? `<aside class="manuals-notice"><strong>현장 기준</strong><p>${escapeHtml(active.notice)}</p></aside>` : ""}
+      ${versions ? "" : manualIndex}
+      <article class="manual-guide${versions ? " version-history" : ""}" aria-labelledby="manualGuideTitle">
         <h3 id="manualGuideTitle" class="sr-only">${escapeHtml(active.title)}</h3>
         <div class="manual-guide-grid">
           ${active.sections.map((section, index) => {
@@ -17467,11 +17475,14 @@ function renderManualsDetail() {
             const category = section.category || active.title;
             const startsCategory = index === 0 || category !== (active.sections[index - 1].category || active.title);
             return `
-            ${startsCategory ? `<h3 class="manual-category-title">${escapeHtml(category)}</h3>` : ""}
+            ${startsCategory && !versions ? `<h3 class="manual-category-title">${escapeHtml(category)}</h3>` : ""}
             <section id="${sectionId}" class="manual-section${section.layout ? ` manual-section--${escapeAttr(section.layout)}` : ""}" aria-labelledby="${sectionId}-title">
               <header class="manual-section-head">
-                <span>${String(index + 1).padStart(2, "0")}</span>
-                <h4 id="${sectionId}-title">${escapeHtml(section.title)}</h4>
+                ${versions ? "" : `<span>${String(index + 1).padStart(2, "0")}</span>`}
+                <div>
+                  <h4 id="${sectionId}-title">${escapeHtml(section.title)}</h4>
+                  ${versions ? "" : '<button type="button" class="manual-return">↑ 목차</button>'}
+                </div>
               </header>
               <div class="manual-section-content">
                 ${renderManualSectionContent(section)}
@@ -17494,12 +17505,48 @@ function renderManualsDetail() {
       refs.detailPane.querySelector('[data-manual][aria-pressed="true"]')?.focus({preventScroll:true});
     });
   });
+  const search = refs.detailPane.querySelector(".manual-search input");
+  if (search) {
+    const pane = refs.detailPane;
+    const sections = [...pane.querySelectorAll(".manual-section")];
+    const links = pane.querySelectorAll(".manuals-index a");
+    const headings = pane.querySelectorAll(".manual-category-title");
+    pane.querySelectorAll(".manual-return").forEach((button, i) => {
+      button.addEventListener("click", () => {
+        links[i].focus({ preventScroll: true });
+        links[i].scrollIntoView({ block: "center", behavior: "instant" });
+      });
+    });
+    const normalize = text => text.normalize("NFC").toLowerCase().replace(/\s+/g, "");
+    const texts = sections.map((section, i) => normalize(active.sections[i].category + section.textContent));
+    search.addEventListener("input", () => {
+      const query = normalize(search.value);
+      const matches = new Set();
+      let count = 0;
+      sections.forEach((section, i) => {
+        const found = texts[i].includes(query);
+        section.hidden = links[i].hidden = !found;
+        if (found) {
+          matches.add(active.sections[i].category);
+          count++;
+        }
+      });
+      pane.querySelectorAll(".manuals-index-group").forEach((group, i) => {
+        group.hidden = headings[i].hidden = !matches.has(headings[i].textContent);
+      });
+      pane.querySelector(".manuals-index").hidden = !count;
+      pane.querySelector(".manual-search [role=status]").textContent =
+        query ? (count ? `${count}개 항목` : "검색 결과가 없습니다. 다른 단어를 입력해 보세요.") : "";
+    });
+  }
   refs.detailPane.querySelectorAll('.manuals-index a').forEach((link) => {
     link.addEventListener("click", (event) => {
       event.preventDefault();
       const section = refs.detailPane.querySelector(link.getAttribute("href"));
       if (!section) return;
       const pane = refs.detailPane;
+      const jump = link.closest(".version-jump");
+      if (jump) jump.open = false;
       const top = pane.scrollTop + section.getBoundingClientRect().top - pane.getBoundingClientRect().top - pane.clientTop - 20;
       const heading = section.querySelector("h4");
       heading?.setAttribute("tabindex", "-1");
