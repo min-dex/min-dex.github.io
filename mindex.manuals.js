@@ -700,3 +700,62 @@ window.MINDEX_MANUALS = Object.freeze([
     ]
   }
 ]);
+
+window.bindMindexManualNavigation = function (pane, active, selectManual) {
+  pane.querySelectorAll('[data-manual]').forEach(button => {
+    button.addEventListener('click', () => {
+      if (active.id === button.dataset.manual) return;
+      selectManual(button.dataset.manual);
+      pane.scrollTop = 0;
+      pane.querySelector('[data-manual][aria-pressed="true"]')?.focus({preventScroll:true});
+    });
+  });
+  const search = pane.querySelector(".manual-search input");
+  if (search) {
+    const sections = [...pane.querySelectorAll(".manual-section")];
+    const links = pane.querySelectorAll(".manuals-index a");
+    const headings = pane.querySelectorAll(".manual-category-title");
+    pane.querySelectorAll(".manual-return").forEach((button, i) => {
+      button.addEventListener("click", () => {
+        links[i].focus({ preventScroll: true });
+        links[i].scrollIntoView({ block: "center", behavior: "instant" });
+      });
+    });
+    const normalize = text => text.normalize("NFC").toLowerCase().replace(/\s+/g, "");
+    const texts = sections.map((section, i) => normalize(active.sections[i].category + section.textContent));
+    search.addEventListener("input", () => {
+      const query = normalize(search.value);
+      const matches = new Set();
+      let count = 0;
+      sections.forEach((section, i) => {
+        const found = texts[i].includes(query);
+        section.hidden = links[i].hidden = !found;
+        if (found) {
+          matches.add(active.sections[i].category);
+          count++;
+        }
+      });
+      pane.querySelectorAll(".manuals-index-group").forEach((group, i) => {
+        group.hidden = headings[i].hidden = !matches.has(headings[i].textContent);
+      });
+      pane.querySelector(".manuals-index").hidden = !count;
+      pane.querySelector(".manual-search [role=status]").textContent =
+        query ? (count ? `${count}개 항목` : "검색 결과가 없습니다. 다른 단어를 입력해 보세요.") : "";
+    });
+  }
+  pane.querySelectorAll('.manuals-index a').forEach((link) => {
+    link.addEventListener("click", (event) => {
+      event.preventDefault();
+      const section = pane.querySelector(link.getAttribute("href"));
+      if (!section) return;
+      const jump = link.closest(".version-jump");
+      if (jump) jump.open = false;
+      const top = pane.scrollTop + section.getBoundingClientRect().top - pane.getBoundingClientRect().top - pane.clientTop - 20;
+      const heading = section.querySelector("h4");
+      heading?.setAttribute("tabindex", "-1");
+      heading?.focus({ preventScroll: true });
+      // Fragment navigation would replace the app's hash route. Scroll only the manual pane.
+      pane.scrollTo({ top, behavior: "instant" });
+    });
+  });
+};

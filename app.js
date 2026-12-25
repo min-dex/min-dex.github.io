@@ -17496,64 +17496,9 @@ function renderManualsDetail() {
       ${active.sources?.length ? `<footer class="manual-sources"><strong>원본 Notion</strong><span>정리 기준: ${escapeHtml(active.reviewedAt || "확인 필요")}</span>${active.sources.filter(source => /^https:\/\//.test(source.url)).map(source => `<a href="${escapeAttr(source.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(source.title)}</a>`).join("")}</footer>` : ""}
     </div>
   `;
-  refs.detailPane.querySelectorAll('[data-manual]').forEach(button => {
-    button.addEventListener('click', () => {
-      if (active.id === button.dataset.manual) return;
-      state.manualId = button.dataset.manual;
-      renderManualsDetail();
-      refs.detailPane.scrollTop = 0;
-      refs.detailPane.querySelector('[data-manual][aria-pressed="true"]')?.focus({preventScroll:true});
-    });
-  });
-  const search = refs.detailPane.querySelector(".manual-search input");
-  if (search) {
-    const pane = refs.detailPane;
-    const sections = [...pane.querySelectorAll(".manual-section")];
-    const links = pane.querySelectorAll(".manuals-index a");
-    const headings = pane.querySelectorAll(".manual-category-title");
-    pane.querySelectorAll(".manual-return").forEach((button, i) => {
-      button.addEventListener("click", () => {
-        links[i].focus({ preventScroll: true });
-        links[i].scrollIntoView({ block: "center", behavior: "instant" });
-      });
-    });
-    const normalize = text => text.normalize("NFC").toLowerCase().replace(/\s+/g, "");
-    const texts = sections.map((section, i) => normalize(active.sections[i].category + section.textContent));
-    search.addEventListener("input", () => {
-      const query = normalize(search.value);
-      const matches = new Set();
-      let count = 0;
-      sections.forEach((section, i) => {
-        const found = texts[i].includes(query);
-        section.hidden = links[i].hidden = !found;
-        if (found) {
-          matches.add(active.sections[i].category);
-          count++;
-        }
-      });
-      pane.querySelectorAll(".manuals-index-group").forEach((group, i) => {
-        group.hidden = headings[i].hidden = !matches.has(headings[i].textContent);
-      });
-      pane.querySelector(".manuals-index").hidden = !count;
-      pane.querySelector(".manual-search [role=status]").textContent =
-        query ? (count ? `${count}개 항목` : "검색 결과가 없습니다. 다른 단어를 입력해 보세요.") : "";
-    });
-  }
-  refs.detailPane.querySelectorAll('.manuals-index a').forEach((link) => {
-    link.addEventListener("click", (event) => {
-      event.preventDefault();
-      const section = refs.detailPane.querySelector(link.getAttribute("href"));
-      if (!section) return;
-      const pane = refs.detailPane;
-      const jump = link.closest(".version-jump");
-      if (jump) jump.open = false;
-      const top = pane.scrollTop + section.getBoundingClientRect().top - pane.getBoundingClientRect().top - pane.clientTop - 20;
-      const heading = section.querySelector("h4");
-      heading?.setAttribute("tabindex", "-1");
-      heading?.focus({ preventScroll: true });
-      // Fragment navigation would replace the app's hash route. Scroll only the manual pane.
-      pane.scrollTo({ top, behavior: "instant" });
-    });
+  window.bindMindexManualNavigation(refs.detailPane, active, id => {
+    state.manualId = id;
+    renderManualsDetail();
   });
   refreshIcons(refs.detailPane);
 }
