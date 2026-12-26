@@ -61,6 +61,10 @@ try:
    page.locator('#outputList button').filter(has_text='첫째 예배').click()
    page.wait_for_function("!document.querySelector('[data-action=next]').disabled")
    page.click('[data-action=next]');page.wait_for_function('hosts[0].index===1')
+   for key,expected in (('ArrowLeft',0),('PageDown',1)):
+    page.wait_for_function("!document.querySelector('[data-action=prev]').disabled")
+    page.keyboard.press(key)
+    page.wait_for_function(f'hosts[0].index==={expected}')
    assert page.evaluate('hosts[1].index')==0
    assert page.locator('#stopOutput').count()==0
    assert page.locator('#disconnect').inner_text()=='원격 연결 종료'

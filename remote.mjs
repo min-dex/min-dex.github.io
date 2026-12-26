@@ -328,6 +328,41 @@ async function disconnectController(){
 }
 $('disconnect').onclick=disconnectController;
 $('backOutputs').onclick=disconnectController;
+const stepKeys=new Map([['ArrowLeft','prev'],['PageUp','prev'],['ArrowRight','next'],['PageDown','next']]);
+function stepButton(action){
+ if(!session?.usable||document.hidden||['standby','starting'].includes(view?.outputState))return;
+ const button=document.querySelector('.slide-stepper [data-action="'+action+'"]');
+ if(button&&!button.disabled&&button.getClientRects().length)return button;
+}
+document.addEventListener('keydown',event=>{
+ const action=stepKeys.get(event.key);
+ if(!action||event.defaultPrevented||event.isComposing||event.keyCode===229||
+    event.ctrlKey||event.altKey||event.metaKey||event.shiftKey)return;
+ if(event.target.closest?.('input,textarea,select,[role="textbox"],[role="slider"],[role="combobox"],dialog')||
+    event.target.isContentEditable||document.querySelector('dialog[open]'))return;
+ const button=stepButton(action);
+ if(!button)return;
+ event.preventDefault();
+ if(!event.repeat)button.click();
+});
+
+// Only a deliberate horizontal touch on the live preview can step the output.
+const livePreview=$('current');
+let swipe=null;
+livePreview.addEventListener('pointerdown',event=>{
+ swipe=null;
+ if(event.pointerType!=='touch'||!event.isPrimary||!session?.usable)return;
+ swipe={id:event.pointerId,x:event.clientX,y:event.clientY,time:event.timeStamp,session,index:view?.index,key:view?.catalogKey};
+});
+livePreview.addEventListener('pointercancel',()=>{swipe=null;});
+livePreview.addEventListener('pointerup',event=>{
+ const start=swipe;
+ swipe=null;
+ if(!start||start.id!==event.pointerId||start.session!==session||start.index!==view?.index||
+    start.key!==view?.catalogKey||event.timeStamp-start.time>800)return;
+ const dx=event.clientX-start.x,dy=event.clientY-start.y;
+ if(Math.abs(dx)>=60&&Math.abs(dx)>2*Math.abs(dy))stepButton(dx<0?'next':'prev')?.click();
+});
 for(const button of document.querySelectorAll('[data-action]'))button.onclick=async()=>{
  if(button.dataset.action==='output-stop'&&!confirm('송출을 종료할까요?'))return;
  feedbackAction=button.dataset.action;const feedback=$(['scripture-show','sermon-title'].includes(feedbackAction)?'scriptureFeedback':'result');

@@ -62,6 +62,24 @@ try:
     assert 0<=box['y'] and box['y']+box['height']<=845 and box['height']>=44
     b.click()
    assert page.evaluate('commands.length')==2
+   for key in ('ArrowRight','ArrowLeft','PageDown','PageUp'):
+    page.keyboard.press(key)
+   assert page.evaluate('commands.slice(2).map(c=>c.action)')==['next','prev','next','prev']
+   page.keyboard.press('Shift+ArrowLeft')
+   page.evaluate("""()=>{for(const options of [{repeat:true},{isComposing:true}])document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,...options}))}""")
+   page.locator('#slidesQuery').focus()
+   page.keyboard.press('ArrowLeft');page.keyboard.press('PageDown')
+   page.locator('#slidesQuery').blur()
+   assert page.evaluate('commands.length')==6
+   page.evaluate("""()=>{window.swipeTest=(dx,dy)=>{
+    const fire=(type,x,y)=>document.querySelector('#current').dispatchEvent(new PointerEvent(type,{pointerType:'touch',isPrimary:true,pointerId:1,clientX:x,clientY:y}));
+    fire('pointerdown',150,80);fire('pointerup',150+dx,80+dy);
+   };swipeTest(-90,5);swipeTest(80,0);swipeTest(20,0);swipeTest(-70,90)}""")
+   assert page.evaluate('commands.slice(6).map(c=>c.action)')==['next','prev']
+   page.evaluate("setRemoteState({...currentState,allowed:['next']});swipeTest(80,0)")
+   page.keyboard.press('ArrowLeft')
+   assert page.evaluate('commands.length')==8
+   page.evaluate("setRemoteState({...currentState,index:1,allowed:['prev','next','jump']})")
    page.set_viewport_size({'width':900,'height':844});assert page.locator('#phonePosition').is_hidden() and page.locator('#position').is_visible()
    page.set_viewport_size({'width':390,'height':844})
    for output_state in ('standby','starting'):
