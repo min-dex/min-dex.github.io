@@ -90,7 +90,7 @@ try:
               check(refs.detailPane.querySelectorAll('.manual-sources a[href^="https://www.notion.so/"]').length===2,'original source links missing');
               const choose=id=>refs.detailPane.querySelector('[data-manual="'+id+'"]').click();
               choose('versions');
-              for (const name of ['1.0.0 Dawn','1.1.0 Morning','1.2.0 Advent','1.3.0','1.4.0','1.4.1']) check(refs.detailPane.textContent.includes(name),name);
+              for (const name of ['1.0.0 Dawn','1.1.0 Morning','1.2.0 Advent','1.3.0','1.4.0','1.4.1','1.4.2']) check(refs.detailPane.textContent.includes(name),name);
               check(!refs.detailPane.textContent.includes('Christmas'),'retired title');
               choose('mindex');
               check(refs.detailPane.textContent.includes('오프라인 준비'),'offline manual');
@@ -115,7 +115,7 @@ try:
                     if topic == 'versions':
                         assert not page.locator('.manuals-index').is_visible()
                         page.locator('#detailPane').screenshot(path=f'/tmp/mindex-versions-{engine}-{width}.png')
-                        assert page.locator('.version-history h4').first.inner_text() == '1.4.1'
+                        assert page.locator('.version-history h4').first.inner_text() == '1.4.2'
                     else:
                         search=page.locator('.manual-search input')
                         total=page.locator('.manual-section').count()
