@@ -580,7 +580,7 @@ function isPresenterMainPraiseSlide(slide = {}) {
     slide.elementLabel,
     slide.label,
   ].filter(Boolean).join(" "));
-  if (/(특송|송영|결단|봉헌|파송|폐회)/.test(context)) return false;
+  if (/(특송|칸타타|송영|결단|봉헌|파송|폐회)/.test(context)) return false;
   return isMainPraiseLabel(slide.sectionLabel);
 }
 
@@ -646,7 +646,7 @@ function serviceCanonicalSectionTitle(sectionKey = "") {
     hymn_praise: "찬송",
     prayer: "대표기도",
     scripture_reading: "성경봉독",
-    special_song: "특송",
+    special_song: "특별찬양", cantata: "특별찬양",
     sermon: "설교",
     response_song: "결단",
     pre_scripture_praise: "찬양",
@@ -746,7 +746,7 @@ function presenterTitleAssigneeTitleIsGeneric(title = "", label = "") {
     "대표기도",
     "봉헌기도",
     "성경봉독",
-    "특송",
+    "특송", "칸타타",
     "축도",
     "교회소식",
     "광고",
@@ -1017,6 +1017,7 @@ function renderPresenterBoardItemActions(serviceId, context, structureActions = 
     ? renderPresenterAssetUpload(context.item, context.index, inputContext.memo, serviceId) : "";
   return `
     <div class="svc-board-subgroup-flow" data-service-item-actions data-service-id="${escapeAttr(serviceId)}" data-service-item-index="${escapeAttr(String(context.index))}">
+      ${renderPresenterSharedLink(context.item, context.service)}
       ${serviceItemConnectedPraise(context.item)?.groupId ? `<button class="reference-new-btn secondary svc-medley-unlink" type="button" data-service-medley-unlink="${escapeAttr(context.item.id)}" data-service-id="${escapeAttr(serviceId)}" title="곡과 순서를 유지하고 메들리 묶음 해제">메들리 해제</button>` : ""}
       ${fileControls}
       ${photoTiming ? `<button class="btn secondary svc-editor-action" type="button" data-song-timing-open data-song-timing-focus="photos"

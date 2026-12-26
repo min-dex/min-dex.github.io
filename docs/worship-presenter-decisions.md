@@ -435,6 +435,10 @@ synchronization and guarded setter live with media transport state in
 
 ## Sunday Edit Synchronization (2026-09-12)
 
+- Controller arrows show same-date save targets, not a successful write. Loaded peers
+  must have one eligible element. Unopened peers use the service rules without fetching.
+  The third hymn receives praise 3 only. All-generations readings and sermons stay separate.
+
 - Each service displays and edits its own persisted values. Empty values do not
   borrow sibling content or hide their editor.
 - Confirmed edits synchronize after source save: praise 1-3 between Sunday 1/2,
@@ -6148,9 +6152,8 @@ streaming/recording capabilities. See youtube-desktop-candidate.md.
 
 ## 청년부 봉헌·파송 기본 찬양 · 2026-11-27
 
-- 2026-11-29부터 새로 만드는 청년부 예배는 봉헌찬양을 `내게 있는 향유 옥합`, 파송찬양을 `주의 진리 위해 십자가 군기`로 시작한다.
-- 안내된 조는 각각 D, G다. Mindex는 곡 DB의 검토된 판본만 연결하며 조 표기를 별도 데이터로 만들지 않는다. 현재 봉헌곡은 정확한 제목의 검토 레코드가 없으므로 기본 제목만 표시하고 빈 곡·판본·가사·송폼을 만들지 않는다.
-- 송폼은 연습 후 정하므로 템플릿이 임의 송폼을 넣지 않는다. 기존 예배와 직접 선택한 곡·판본·송폼은 변경하지 않는다.
+- 2026-11-29부터 청년부 봉헌찬양은 ‘옥합을 깨뜨려’ `V-C1`, 파송찬양은 새찬송가 358장 ‘주의 진리 위해 십자가 군기’ `V1-V2-C-V3-V4-CC`를 기본으로 한다.
+- 소급 범위는 청년부에서 해당 곡이 연결된 봉헌·파송 항목으로 한정한다. 이전 기본곡과 공용 곡 DB는 유지한다.
 
 ## 컨트롤러·출력 재연결과 화면 순서 · 2026-11-28
 
@@ -6481,3 +6484,9 @@ animation callback, which is a browser timing proxy, not physical display time.
 - 송출 시작 때 확인한 찬양의 같은 판본과 같은 송폼에 대해 이 컨트롤러에서 저장이 확인된 가사만 다음 화면부터 반영한다. 저장 실패와 응답 대기 중 추가 입력은 송출 자료에 넣지 않는다. 다른 기기에서 온 변경 알림, 판본 변경, 송폼 구조 변경에는 기존 확인 절차를 유지한다.
 - 섹션이나 항목을 옮기면 현재 장의 새 위치를 기준으로 이동한다. 관객 화면과 송출 미리보기는 나갈 때까지 현재 장을 유지한다. 다음 장 이후 다시 돌아오면 저장된 새 가사를 표시한다. 곡 사이의 전환 화면은 그대로 둔다.
 - 이 보호는 수동 프리즈와 별개로 동작하며 이동을 막지 않는다. 송출 종료 또는 명시적 화면 갱신 성공 시 해제한다. 내려받은 예배는 준비한 시점의 자료를 유지한다.
+
+## 특별찬양과 신정 예외 · 2026-12-26
+
+- 2027년 1월 1일 신정에는 정기 집회를 만들지 않는다. 1월 8일에 온세대 월삭예배를 드리고 이후 주차 계산은 유지한다.
+- 특별찬양 섹션의 기본 항목은 특송이다. 특송·칸타타 전환은 같은 항목의 이름만 바꾸고 곡, 담당자, 송폼, 미디어, 순서를 유지한다. 봉헌특송은 별도다.
+- 성탄예배의 기존 cantata 섹션도 특별찬양으로 표시하고 기존 도입 항목과 개별 곡은 유지한다.

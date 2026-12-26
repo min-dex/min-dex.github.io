@@ -98,6 +98,12 @@ function handleServiceManagementDetailClick(event) {
     );
     return true;
   }
+  const special = event.target.closest("[data-special-song-label]");
+  if (special) {
+    const {serviceId, serviceItemId, specialSongLabel} = special.dataset;
+    void setServiceOfferingSpecial(serviceId, serviceItemId, null, { specialLabel: specialSongLabel });
+    return true;
+  }
   const offeringToggle = event.target.closest("[data-service-offering-toggle]");
   if (offeringToggle) {
     const directVideo = offeringToggle.dataset.serviceOfferingToggle === "video";
@@ -1023,7 +1029,7 @@ function parseKnownPresenterPreparationLine(text = "") {
     new RegExp(`^(찬양)\\s*(\\d+)(?=\\s|${separator}|$)\\s*(?:${separator}\\s*)?(.*)$`),
     new RegExp(`^(기도\\s*찬양)\\s*(\\d+)(?=\\s|${separator}|$)\\s*(?:${separator}\\s*)?(.*)$`),
     new RegExp(`^(공동기도)\\s*(\\d+)(?=\\s|${separator}|$)\\s*(?:${separator}\\s*)?(.*)$`),
-    new RegExp(`^(기도\\s*찬양|찬송가|찬송|(?:대표\\s*)?기도|성경\\s*봉독\\s*본문|성경\\s*봉독|성경\\s*본문|설교\\s*본문|설교\\s*제목|인용\\s*구절|봉헌\\s*특송|특송|입례\\s*찬양|봉헌\\s*찬양|봉헌\\s*찬송|봉헌\\s*기도|결단\\s*찬양|결단\\s*기도|파송\\s*찬양|파송\\s*찬송|폐회\\s*찬송|축도|송영|말씀|본문|설교)(?=\\s|${separator}|$)\\s*(?:${separator}\\s*)?(.*)$`),
+    new RegExp(`^(기도\\s*찬양|찬송가|찬송|(?:대표\\s*)?기도|성경\\s*봉독\\s*본문|성경\\s*봉독|성경\\s*본문|설교\\s*본문|설교\\s*제목|인용\\s*구절|봉헌\\s*특송|특송|칸타타|입례\\s*찬양|봉헌\\s*찬양|봉헌\\s*찬송|봉헌\\s*기도|결단\\s*찬양|결단\\s*기도|파송\\s*찬양|파송\\s*찬송|폐회\\s*찬송|축도|송영|말씀|본문|설교)(?=\\s|${separator}|$)\\s*(?:${separator}\\s*)?(.*)$`),
   ];
   for (const pattern of patterns) {
     const match = raw.match(pattern);
@@ -1921,6 +1927,17 @@ function syncServiceVersionFormErrors(field) {
   }
 }
 
+function canChooseSpecialSongLabel(item) {
+  return ["special_song", "cantata"].includes(item?._worshipSectionKey)
+    && ["특송", "칸타타"].includes(item.label);
+}
+
+function renderSpecialSongChoices(item, service) {
+  return `<div class="service-offering-modes" role="group" aria-label="특별찬양 종류">${["특송", "칸타타"].map(label =>
+    `<button class="btn ghost" type="button" aria-pressed="${label === item.label}" data-special-song-label="${label}"
+      data-service-id="${escapeAttr(service.id)}" data-service-item-id="${escapeAttr(item.id)}">${label}</button>`).join("")}</div>`;
+}
+
 const SERVICE_OFFERING_MODE_LABELS = { hymn: "봉헌찬송", special: "봉헌특송", video: "봉헌찬양" };
 
 function serviceOfferingMode(item, memo) {
@@ -2730,4 +2747,14 @@ async function saveSetlistDefaultLeader(input, id, draft, drafts) {
   } finally {
     draft.saving = false;
   }
+}
+
+function renderServiceOfferingSpecialToggle(item, service) {
+  if (!serviceItemCanToggleOfferingSpecial(item)) return "";
+  const selected = offeringPraiseKind(item);
+  return `<div class="service-offering-modes" role="group" aria-label="봉헌찬양 설정">${Object.entries(SERVICE_OFFERING_MODE_LABELS)
+    .filter(([mode]) => mode !== "video")
+    .map(([mode, label]) => `<button class="btn ghost" type="button" aria-pressed="${selected === mode}"
+      data-service-offering-toggle="${mode}" data-service-id="${escapeAttr(service.id)}"
+      data-service-item-id="${escapeAttr(item.id)}">${mode === "hymn" && item.label === "봉헌찬양" ? item.label : label}</button>`).join("")}</div>`;
 }

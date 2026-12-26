@@ -983,6 +983,47 @@ function renderPresenterSongPosition(slide, options = {}) {
   return heading + `<div class="presenter-lyric-song-steps" aria-label="현재 송폼"><span aria-current="step">${escapeHtml(display)}</span></div>`;
 }
 
+const presenterSundayParts = { "sunday-first": "1부", "sunday-second": "2부", "sunday-main": "3부" };
+
+function presenterSundayServices(service) {
+  if (!service?.date || !presenterSundayParts[worshipAppServiceTypeId(service.type_id)]) return [];
+  return state.services.filter(peer => peer.date === service.date && presenterSundayParts[worshipAppServiceTypeId(peer.type_id)]);
+}
+
+function renderPresenterSharedLink(item, service) {
+  if (!service?.date || !item) return "";
+  const key = sundaySharedContentKey(item, service);
+  if (!key) return "";
+  const type = worshipAppServiceTypeId(service.type_id);
+  const word = ["scripture-reading", "sermon-title", "sermon-scripture", "sermon-citation"].includes(key);
+  const separate = '<span class="svc-board-shared-link">온세대 별도 편집</span>';
+  if (!sundayEditSyncEligible(item, service)) {
+    return word && isAllGenerationsWorshipService(service) && !worshipServiceParticipatesInSharedSundayContent(service, item) ? separate : "";
+  }
+  const incoming = key === "main-praise:3" && type === "sunday-main";
+  const types = incoming ? ["sunday-first", "sunday-second"] : sundaySharedContentTypesForItem(item, service);
+  const links = [];
+  for (const peer of presenterSundayServices(service)) {
+    const other = worshipAppServiceTypeId(peer.type_id);
+    if (peer.id === service.id || type === other || !types.includes(other)) continue;
+    if (!worshipServiceParticipatesInSharedSundayContent(peer, item)) {
+      if (word) return separate;
+      continue;
+    }
+    const outgoing = key === "main-praise:3" && other === "sunday-main";
+    let label = incoming ? "찬양 3" : outgoing ? "찬송" : item.label;
+    if (state.loadedWorshipServiceIds.has(peer.id)) {
+      const matches = (state.serviceItems[peer.id] || []).filter(row => sundaySharedContentKey(row, peer) === key);
+      if (matches.length !== 1 || !sundayEditSyncEligible(matches[0], peer)) continue;
+      label = matches[0].label;
+    }
+    links.push((incoming ? "←" : outgoing ? "→" : "↔") + " " + presenterSundayParts[other] + " " + label);
+  }
+  if (!links.length) return "";
+  const hint = "변경 저장 시 연동 대상 · ↔ 양방향 · → 보내기 · ← 받기";
+  return `<span class="svc-board-shared-link" title="${hint}">연동 ${escapeHtml(links.join(" · "))}</span>`;
+}
+
 function presenterControlBoardKey(service, slides = [], active = false, chromakey = true, live = presenterControllerIsLive(service?.id)) {
   const theme = presenterOutputTheme(service?.type_id);
   const slideKey = slides.map((slide, index) => [
@@ -1007,6 +1048,8 @@ function presenterControlBoardKey(service, slides = [], active = false, chromake
   return JSON.stringify([
     service?.id || "",
     theme,
+    presenterSundayServices(service).map(peer => [peer.id, peer.type_id, isAllGenerationsWorshipService(peer),
+      state.loadedWorshipServiceIds.has(peer.id), peer.revision]),
     chromakey ? "chroma" : "clean",
     "normal",
     active ? "active" : "preview",

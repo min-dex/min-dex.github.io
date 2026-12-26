@@ -17,6 +17,9 @@ for (const [date,start] of [['2026-12-30','19:10'],['2027-01-06','19:30'],['2027
 const janWed=autoUpcomingPublicServiceTargets(new Date(2027,0,4,12)).find(t=>t.typeId==='wednesday');
 assert.equal(janWed.date,'2027-01-06');
 assert.equal(janWed.sourceRef.start_time,'19:30');
+assert.equal(autoFridayServiceTarget('2027-01-01'),null);
+assert.ok(!autoUpcomingPublicServiceTargets(new Date(2026,11,28,12)).some(t=>t.date==='2027-01-01'));
+assert.equal(autoFridayServiceTarget('2027-01-08').typeId,'monthly');
 const christmasTargets=autoUpcomingPublicServiceTargets(new Date(2026,11,21,12)).filter(t=>t.date==='2026-12-25');
 assert.equal(christmasTargets.length,1);
 const christmas=christmasTargets[0];
@@ -64,7 +67,7 @@ const dawn={id:crypto.randomUUID(),type_id:'holy-week-dawn',title:'감사 특별
 assert.equal(serviceStartSortMinutes(dawn),295);
 assert.equal(serviceStartSortMinutes({...dawn,_worshipSourceRef:{start_time:'04:40'}}),280);
 const steps=serviceOrderTemplate(dawn.type_id,{service:dawn}).filter(s=>s.sectionKey!=='ready'&&s.sectionKey!=='closing_visual');
-assert.equal(steps.map(s=>s.label).join('|'),'찬양|대표기도|특송|광고|성경봉독|설교|자율기도');
+assert.equal(steps.map(s=>s.label).join('|'),'찬양|대표기도|특별찬양|광고|성경봉독|설교|자율기도');
 const authored=[1,2].map(n=>normalizeServiceItem({id:crypto.randomUUID(),service_id:dawn.id,label:'찬양 '+n,raw_title:'작성된 찬양 '+n,_worshipSectionKey:'praise',_worshipSectionId:'10000000-0000-4000-8000-000000000020',_worshipSectionTitle:'찬양',_worshipElementOrder:n,_worshipElementTemplateModified:true,memo:serializeServiceItemMemo({elementType:'praise',inputMode:'audio_praise',slides:['사용자 가사 '+n],formPreset:{forms:['V2','C','C'],strength:'manual'}})},n-1));
 state.services=[dawn];const authoredBefore=JSON.stringify(authored),visible=projectWorshipServiceItemsFromTemplate(dawn,authored);
 assert.equal(JSON.stringify(authored),authoredBefore,'Default order must not rewrite authored praise');
