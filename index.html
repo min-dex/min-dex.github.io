@@ -493,7 +493,7 @@
           } catch (_) {}
         }
         void (async () => {
-          if (location.protocol === 'file:' && window.mindexElectron?.platform === 'win32') {
+          if (location.protocol === 'file:' && ['win32', 'darwin'].includes(window.mindexElectron?.platform)) {
             uiContent = await window.mindexElectron.getUiContent?.();
           }
           preloadAssets(fallbackVersion);
