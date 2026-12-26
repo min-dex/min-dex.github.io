@@ -726,3 +726,46 @@ warmups. No recovery rows remained. Temporary tables were removed.
 
 The write overhead applies on tracked head changes even if readers revert.
 To retire the clock, disable all clock readers before removing the triggers.
+
+### Private worship and praise polling · 2026-12-27 KST
+
+Mindex read-stage 4623735c-02c1-4128-84de-d0ef01123bb4 adds read-only methods
+for worshipHead, revision, pollRevisions and praiseStatus. Prior read stage
+1af9a57f-6ab5-443c-8fb1-9cf632a3adcb. The compatibility bridge was exercised
+in a temporary remote preview. No application routes or write services changed.
+
+The isolate stores at most 64 metadata entries. Each reuse checks the existing
+bulletin clock epoch and tick against D1. A miss fetches the stamp and result
+in one D1 batch. Any tracked change invalidates cached entries, including edits
+to unrelated bulletins. Never share an epoch across independently writable
+replicas or restore it with an earlier tick while cached values may survive.
+The status manifest is still the hash of the ordered id/revision list. On cold
+start this needs a full scan plus one clock row. Live IDs use primary key
+lookups, five per compound query. Only changed songs need a body. Service
+revision polling preserves imported zero on the first snapshot and reports
+the committed revision after later edits. See test.mjs for local regression
+checks including missing, removed, edited and reinserted rows.
+
+The comparison used Worker adapter elapsed time including D1 waits, excluding
+fixture selection, the outer preview connection, and rendering. Before and
+after order alternated. Rank 19 of 20 completed pairs is P95 after four
+warmups. The status, conditional worship RPC and save measurements precede
+the final lookup refinement, which did not change their implementation.
+Saves used identical isolated synthetic schemas with the previous bulletin
+clock installed on both. Both copies matched across 52 revision payloads,
+including seeds and retry checks. Temporary tables removed.
+
+| ICN operation | Reads before → after | Writes each | Median ms | P95 ms |
+|---|---:|---:|---:|---:|
+| Editor id,save_revision | 676 → 1 | 0 | 1521 → 149.5 | 2369 → 165 |
+| Worship if changed | 1 → 1 | 0 | 171 → 161 | 177 → 164 |
+| Praise status | 1907 → 1 | 0 | 203 → 162 | 206 → 166 |
+| Live 8 songs | 9 → 1 | 0 | 1325 → 147 | 1472 → 151 |
+| Live 43 songs | 44 → 1 | 0 | 6533.5 → 146.5 | 6631 → 152 |
+| Worship save | 11 → 11 | 8 | 398 → 396 | 404 → 400 |
+| Praise save | 11 → 11 | 8 | 395 → 396 | 404 → 400 |
+
+One editor comparison request returned HTTP 503 without per-side timings.
+A fresh preview warmed up before resuming at pair 16. First misses cost
+3 rows for editor, 1908 for status and 10/45 for live 8/43. These are
+repeated unchanged checks, not cold launch or production app timings.

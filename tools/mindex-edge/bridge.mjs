@@ -78,15 +78,17 @@ async function worship(api,q,create){
  const r=await save(api,'worship',id,n,q.requestId,a,a.service.title||'','preview',q);
  return {aggregate:r.replayed?(await api.read('worship',id)).body:a,committedRevision:a.revision,replayed:r.replayed};
 }
-async function songDelta(api,known){
- const missing=[],changed=[],revisions=[];
- for(const id of Object.keys(known).sort()){
-  const n=await api.revision('praise',id);
+async function songDelta(api,known,polled){
+ const ids=Object.keys(known).sort();
+ if(!polled&&ids.length<=200&&typeof api.pollRevisions==='function')polled=await api.pollRevisions(null,ids);
+ const missing=[],pending=[],revisions=[];
+ for(const [i,id] of ids.entries()){
+  const n=polled?polled.songs[i]:await api.revision('praise',id);
   if(n===null){missing.push(id);continue}
   revisions.push([id,n]);
-  if(String(n)!==String(known[id]))changed.push((await api.read('praise',id,n)).body);
+  if(String(n)!==String(known[id]))pending.push({id,revision:n});
  }
- return {missing,changed,revisions};
+ return {missing,changed:await bodies(api,'praise',pending),revisions};
 }
 const pick=(obj,keys)=>Object.fromEntries(keys.split(' ').filter(k=>Object.hasOwn(obj,k)).map(k=>[k,obj[k]]));
 async function bulletinSource(api,p){
@@ -395,6 +397,13 @@ async function rpc(api,name,p){
   return {changed,missing};
  }
  case 'get_presenter_live_changes_v1':{
+  const ids=Object.keys(p.known_praise||{}).sort();
+  if(ids.length&&ids.length<=200&&typeof api.pollRevisions==='function'){
+   const polled=await api.pollRevisions(p.sid,ids);
+   if(!polled.service||String(polled.service)!==p.known_revision)return {worshipChanged:true};
+   const {changed,missing}=await songDelta(api,p.known_praise,polled);
+   return {worshipChanged:false,praise:{changed,missing}};
+  }
   const rev=await api.revision('worship',p.sid);
   if(!rev||String(rev)!==p.known_revision)return {worshipChanged:true};
   return {worshipChanged:false,praise:await rpc(api,'get_live_praise_delta_v1',{known:p.known_praise})};
@@ -402,6 +411,13 @@ async function rpc(api,name,p){
  case 'create_worship_service_v1':case 'save_worship_service_v1':
   return worship(api,p.req,name.startsWith('create'));
  case 'get_worship_service_v1':case 'get_worship_service_if_changed_v1':{
+  if(name==='get_worship_service_if_changed_v1'&&typeof api.revision==='function'){
+   const rev=await api.revision('worship',p.sid);
+   if(rev===null)return {status:'missing'};
+   if(String(rev)===String(p.known_revision))return {status:'unchanged'};
+   const [aggregate]=await bodies(api,'worship',[{id:p.sid,revision:rev}]);
+   return {status:'changed',aggregate};
+  }
   const a=(await api.read('worship',p.sid))?.body??null;
   if(name==='get_worship_service_v1')return a;
   return !a?{status:'missing'}:a.revision===String(p.known_revision)?{status:'unchanged'}:{status:'changed',aggregate:a};
@@ -476,6 +492,7 @@ async function rpc(api,name,p){
  }
  case 'get_praise_catalog_boot_v1':case 'get_praise_catalog_index_v1':
  case 'get_praise_storage_status_v1':case 'get_single_praise_catalog_page_v1':{
+  if(name==='get_praise_storage_status_v1'&&typeof api.praiseStatus==='function')return api.praiseStatus();
   const all=typeof api.praiseIndex==='function'?await api.praiseIndex():(await heads(api,'praise')).map(({id,revision})=>({id,revision})).sort((a,b)=>a.id<b.id?-1:1),epoch='local',manifest=hash(all);
   const status={protocol:1,phase:all.length?'native':'legacy',recordCount:all.length,epoch,manifest,catalogIndex:1};
   if(name==='get_praise_storage_status_v1')return status;
@@ -570,7 +587,12 @@ async function table(api,name,method,params,p){
  if(method==='GET'&&['mindex_reference_links','mindex_scriptures','mindex_sunday_calendar','mindex_worship_templates','mindex_worship_template_items','mindex_worship_services_list','mindex_worship_services','mindex_worship_service_types','mindex_bible_translations','mindex_scripture_books'].includes(name)){
   check([...params.keys()].every(k=>['select','order','offset','limit','id','is_active','date'].includes(k)),'UNSUPPORTED_FILTER');
   let rows;
-  if(name==='mindex_reference_links'||name==='mindex_scriptures')rows=await api.catalog(name);
+  if(name==='mindex_worship_services'&&eq('id')&&params.get('select')==='id,save_revision'&&
+     [...params.keys()].every(k=>['select','id','limit','offset','order'].includes(k))&&typeof api.worshipHead==='function'){
+   const row=await api.worshipHead(eq('id'));
+   rows=row?[row]:[];
+  }
+  else if(name==='mindex_reference_links'||name==='mindex_scriptures')rows=await api.catalog(name);
   else if(name==='mindex_sunday_calendar'||name.startsWith('mindex_worship_template')){
    const kind=name==='mindex_sunday_calendar'?'calendar':'template';
    const matches=(await heads(api,kind)).filter(h=>kind==='calendar'||h.label===name);

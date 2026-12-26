@@ -26,6 +26,26 @@ function unpack(row) {
   return Array.isArray(value)?value:{...meta,...value};
 }
 const snapshot = 'revision, saved_at, sha256, hex(payload) AS packed';
+// Cache only metadata. A hit must match the same D1 clock installation and
+// committed tick. A cold read binds its result and clock in a single D1 batch.
+const polls=new Map();
+async function poll(db,enabled,name,queries,project){
+  if(!enabled)return project(await db.batch(queries));
+  const clock=db.prepare('SELECT epoch,tick FROM bulletin_clock WHERE slot=1').bind();
+  const prior=polls.get(name);
+  if(prior){
+    const {results:[row]}=await clock.all();
+    if(!row)throw Error('MISSING_BULLETIN_CLOCK');
+    if(row.epoch===prior.epoch && row.tick===prior.tick)return prior.value;
+  }
+  const [stamp,...data]=await db.batch([clock,...queries]);
+  const row=stamp.results[0];
+  if(!row)throw Error('MISSING_BULLETIN_CLOCK');
+  const value=project(data);
+  if(polls.size>=64)polls.delete(polls.keys().next().value);
+  polls.set(name,{epoch:row.epoch,tick:row.tick,value});
+  return value;
+}
 export function api({APP,BIBLE,HISTORY,BULLETIN_CLOCK,ROLLBACK_CAPTURE,worshipReplay=false}) {
   return {
     // Own bulletin is not part of its source history. Read the row and dependency
@@ -85,6 +105,41 @@ export function api({APP,BIBLE,HISTORY,BULLETIN_CLOCK,ROLLBACK_CAPTURE,worshipRe
       }
       await APP.batch(batch);
       return true;
+    },
+    async worshipHead(id){
+      // Keep legacy source revision zero distinct from D1's first snapshot.
+      const q=APP.prepare("SELECT h.revision,CASE WHEN h.revision=1 THEN hex(r.payload) END packed,r.sha256 FROM heads h JOIN revisions r USING(kind,id,revision) WHERE h.kind='worship' AND h.id=?").bind(key(id));
+      return poll(APP,BULLETIN_CLOCK==='1','worship:'+id,[q],([{results:[row]}])=>{
+        if(!row)return null;
+        const legacy=row.revision===1 && unpack(row)?.body?.service?.save_revision===0;
+        return {id,save_revision:legacy?0:row.revision};
+      });
+    },
+    async praiseStatus(){
+      const q=APP.prepare("SELECT id,revision FROM heads WHERE kind='praise' ORDER BY id").bind();
+      return poll(APP,BULLETIN_CLOCK==='1','status',[q],([{results}])=>({
+        protocol:1,phase:results.length?'native':'legacy',recordCount:results.length,
+        epoch:'local',manifest:digest(JSON.stringify(results)),catalogIndex:1
+      }));
+    },
+    async pollRevisions(sid,ids){
+      requireInput(Array.isArray(ids)&&ids.length<=200);
+      ids.forEach(key);
+      const queries=[];
+      if(sid!==null)queries.push(APP.prepare("SELECT revision FROM heads WHERE kind='worship' AND id=?").bind(key(sid)));
+      // Each branch is one primary-key read. IN builds a temporary index
+      // that D1 meters as another read per key. Keep all parts in one snapshot.
+      for(let i=0;i<ids.length;i+=5){
+        const part=ids.slice(i,i+5);
+        const lookup="SELECT id,revision FROM heads WHERE kind='praise' AND id=?";
+        queries.push(APP.prepare(part.map(()=>lookup).join(' UNION ALL ')).bind(...part));
+      }
+      if(!queries.length)return {service:null,songs:[]};
+      return poll(APP,BULLETIN_CLOCK==='1',JSON.stringify([sid,ids]),queries,data=>{
+        const service=sid===null?null:data.shift().results[0]?.revision??null;
+        const map=new Map(data.flatMap(r=>r.results.map(x=>[x.id,x.revision])));
+        return {service,songs:ids.map(id=>map.get(id)??null)};
+      });
     },
     async praiseIndex(){
       return (await APP.prepare("SELECT id,revision FROM heads WHERE kind='praise' ORDER BY id").all()).results;
