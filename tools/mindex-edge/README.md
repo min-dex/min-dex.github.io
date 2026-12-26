@@ -697,3 +697,32 @@ see the current tick. The dependency token remains an opaque SHA-256.
 A missing clock fails the read. Disable the flag before removing triggers.
 The old path may cause one extra refresh on switching. Run `node test.mjs`
 with local Miniflare to compare reads and writes and exercise retries.
+
+### Private read-stage bulletin clock · 2026-12-27 KST
+
+The Mindex staging APP replica has the singleton and three triggers.
+Private mindex-read-stage version 1af9a57f-6ab5-443c-8fb1-9cf632a3adcb
+enables BULLETIN_CLOCK and exposes bulletinEditor only over the service
+binding. The previous version was ca62477e-3a67-4102-9324-ff915c6a46da.
+No public route, production traffic switch or write-stage deployment.
+The deployed editor row matched the scan result. Both service-binding modes
+returned the same token as the instrumented clock path.
+
+Wrangler remote preview ran the adapter against ICN D1. Order alternated,
+with four warmup pairs and 40 measured pairs per operation. Elapsed times
+cover the Worker adapter including D1 waits. SQL times sum D1 statement
+timings within each operation. P95 uses rank 38. The dependency-only poll
+used a synthetic ID against all staging heads, including 1,906 songs.
+Saves used bulletinPatch on two identical isolated schema copies in the
+parity lab. All 46 revision payloads per copy matched, including seeds and
+warmups. No recovery rows remained. Temporary tables were removed.
+
+| Operation | Rows read/written | Median/P95 ms | SQL median/P95 ms |
+|---|---:|---:|---:|
+| Poll, scan | 2285/0 | 201/292 | 1.923/2.473 |
+| Poll, clock | 1/0 | 145/148 | 0.083/0.112 |
+| Save, scan | 12/7 | 363.5/367 | 0.641/0.854 |
+| Save, clock | 14/8 | 365/368 | 0.768/1.044 |
+
+The write overhead applies on tracked head changes even if readers revert.
+To retire the clock, disable all clock readers before removing the triggers.
