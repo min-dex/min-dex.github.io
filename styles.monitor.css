@@ -72,3 +72,7 @@
 .monitor-panel :is([data-show-codes], [data-check-pin], [data-name-retry]) { min-height: var(--control-h, 35px); }
 
 body[data-theme="light"] .remote-brand-mark { background: center / contain no-repeat url("./assets/favicon.svg?v=epiphany"); -webkit-mask: none; mask: none; }
+@keyframes data-refresh-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: no-preference) {
+  #refreshDataBtn[aria-busy="true"] svg { animation: data-refresh-spin .85s linear infinite; }
+}

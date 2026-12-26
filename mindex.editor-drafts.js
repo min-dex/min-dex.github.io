@@ -71,14 +71,17 @@
   }
   return copies.sort((a,b)=>b.time-a.time);
  }
- function openRecovery(id){
+ function openRecovery(id,menu){
   if(moduleName()!=='service'||idFor('service')!==id||!id||document.querySelector('.service-recovery'))return;
-  const client=state.client, copies=serviceCopies(id), dialog=document.createElement('dialog');
+  const current=snapshot('service',id), signature=content(current);
+  const copies=serviceCopies(id).filter(({draft})=>content(draft)!==signature);
+  menu.querySelector('[role=status]').textContent=copies.length?'':'현재 입력과 다른 복구본이 없습니다.';
+  if(!copies.length)return;
+  const client=state.client, dialog=document.createElement('dialog');
   dialog.className='draft-handoff-dialog service-recovery';
   dialog.setAttribute('aria-labelledby','serviceRecoveryTitle');
   dialog.innerHTML='<h2 id="serviceRecoveryTitle">예배 복구본</h2><p>현재 입력을 따로 보관한 뒤 이 예배의 편집창만 바꿔요. 확인하고 저장해야 서버에 반영돼요.</p><select aria-label="복구본 선택"></select><div class="recovery-comparison"></div><p role="status"></p><div class="draft-handoff-tools"><button type="button" class="btn secondary">닫기</button><button type="button" class="btn primary">편집창에 덮어쓰기</button></div>';
   const select=dialog.querySelector('select'),message=dialog.querySelector('[role=status]'),[close,apply]=dialog.querySelectorAll('button');
-  const current=snapshot('service',id), signature=content(current);
   const active=()=>dialog.open&&state.client===client&&moduleName()==='service'&&idFor('service')===id&&content(snapshot('service',id))===signature;
   const preview=(title,draft)=>{
    const label=document.createElement('label'),text=document.createElement('textarea');
@@ -95,8 +98,7 @@
    apply.disabled=content(draft)===signature;
    message.textContent=apply.disabled?'현재 입력과 같습니다.':'';
   };
-  if(copies.length)select.onchange();
-  else{select.hidden=apply.hidden=true;message.textContent='이 예배에 보관된 복구본이 없습니다.'}
+  select.onchange();
   close.onclick=()=>dialog.close();
   dialog.onclose=()=>dialog.remove();
   dialog.addEventListener('keydown',e=>e.stopPropagation());
@@ -117,7 +119,8 @@
  }
  document.addEventListener('click',e=>{
   const button=e.target.closest?.('[data-service-recovery]');
-  if(button)openRecovery(button.dataset.serviceRecovery);
+  const menu=button?.closest('details.service-more');
+  if(menu?.open&&e.isTrusted)openRecovery(button.dataset.serviceRecovery,menu);
  });
  async function restoreDraft(draft,isActive=()=>true,overwrite=false){
   const module=moduleName(),id=idFor(module);

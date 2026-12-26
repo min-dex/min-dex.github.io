@@ -1,0 +1,24 @@
+{
+  "name": "mindex-contract-lab-141",
+  "account_id": "b69a97186296f577c292b0cfce481aea",
+  "main": "lab.mjs",
+  "compatibility_date": "2026-03-01",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "workers_dev": false,
+  "preview_urls": false,
+  "d1_databases": [
+    {
+      "binding": "APP",
+      "database_name": "mindex-contract-lab-141",
+      "database_id": "28ef374a-6cd0-4d5c-b4a0-85caac7531f1"
+    }
+  ],
+  "services": [
+    {
+      "binding": "RELAY",
+      "service": "mindex-ws-contract-141"
+    }
+  ]
+}

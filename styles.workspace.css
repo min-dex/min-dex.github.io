@@ -5036,7 +5036,7 @@ body[data-theme="dark"] :is(.topbar-brand[aria-current="page"], .module-switcher
 .svc-board-subgroup-controls:has(.svc-announcement-editor){padding:5px 0;background:transparent;border-radius:0}
 
 /* Local song timing editor; keeps the presenter board and worship input intact. */
-.song-timing-dialog { box-sizing: border-box; width: min(750px, 90vw); max-height: 85vh; overflow: auto; padding: 20px; background: var(--ui-surface-panel); color: var(--ink); border: 1px solid var(--line); border-radius: var(--r); }
+.song-timing-dialog { --timing-inset: 20px; box-sizing: border-box; width: min(750px, 90vw); max-height: 85vh; overflow: auto; padding: var(--timing-inset); background: var(--ui-surface-panel); color: var(--ink); border: 1px solid var(--line); border-radius: var(--r); }
 .song-timing-dialog::backdrop { background: #0008; }
 .song-timing-dialog h2 { font-size: 22px; }
 .song-timing-dialog p { font-size: 12px; margin: 10px 0; }
@@ -5166,7 +5166,30 @@ body[data-theme="dark"] :is(.topbar-brand[aria-current="page"], .module-switcher
 .svc-board-subgroup-control-item > .svc-presenter-input-field--assignee,
 .svc-board-subgroup-control-item > .svc-presenter-input-field--scripture { grid-template-columns:minmax(0,1fr); }
 .song-timing-photo { display:block; width:120px; max-width:100%; height:68px; object-fit:contain; margin-bottom:5px; background:var(--bg); }
-.song-timing-record { position:sticky; top:0; z-index:1; display:flex; flex-wrap:wrap; align-items:center; gap:10px; background: var(--ui-surface-panel); padding:10px 0; font-size:12px; }
+.song-timing-record {
+  position: sticky;
+  top: calc(-1 * var(--timing-inset));
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-inline: calc(-1 * var(--timing-inset));
+  padding: 10px var(--timing-inset);
+  background: var(--ui-surface-panel);
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+}
+@media (max-width: 460px) {
+  .song-timing-dialog .song-timing-row-controls {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .song-timing-dialog .song-timing-row-controls :is(input, button) {
+    min-width: 0;
+    width: 100%;
+  }
+}
 @media (max-width:600px) { .song-timing-actions { flex-wrap:wrap; } .song-timing-row { flex-wrap:wrap; } }
 
 .song-timing-seek { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:10px; width:100%; font-size:12px; }
@@ -5363,7 +5386,28 @@ html.ui-theme-switching:not(.presenter-output-document) *::after {
 .song-timing-beats label { display:flex; align-items:center; gap:5px; font-size:12px; }
 .song-timing-beats input[type=number] { width:90px; }
 .song-timing-beats p { flex-basis:100%; margin:0; }
-.song-timing-row { flex-wrap:wrap; }
+/* Keep the caption and its timing controls visibly paired without moving the buttons. */
+.song-timing-row {
+  flex-wrap: wrap;
+  padding: 8px 10px 10px;
+  margin-inline: -10px;
+  border-radius: var(--r);
+  scroll-margin-block: 80px 8px;
+}
+.song-timing-row input, .song-timing-record [data-timing-next-label] {
+  font-variant-numeric: tabular-nums;
+}
+@media (hover: hover) {
+  .song-timing-row:hover { background: var(--ui-surface-field); }
+}
+.song-timing-row:focus-within {
+  background: var(--accent-soft);
+  box-shadow: inset 3px 0 var(--accent);
+}
+.song-timing-dialog .song-timing-row :is(input, button):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 .song-timing-row label { flex-basis:240px; }
 .song-timing-dialog input[type=number] { min-height:30px; box-sizing:border-box; padding:5px; border:1px solid var(--line); border-radius:5px; color:var(--ink); background:var(--ui-surface-panel); }
 
@@ -6389,6 +6433,8 @@ body[data-module="presenter"] .song-list:has(.service-sidebar-section--presenter
 .svc-export-progress {position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:10000;display:flex;align-items:center;gap:15px;background:var(--bg);color:var(--ink);padding:12px 18px;border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow)}
 
 .service-recovery-line { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+.service-more summary { cursor:pointer; color:var(--ink-2); font-size:var(--ui-label-size); }
+.service-more [role="status"]:not(:empty) { display:block; font-size:var(--ui-label-size); }
 .service-recovery-line button { padding:0; border:0; background:none; color:var(--ink-2); font:inherit; font-size:var(--ui-label-size); text-decoration:underline; text-underline-offset:3px; }
 .service-recovery select {width:100%;margin:6px 0 16px}
 .service-recovery [hidden]{display:none}
@@ -6398,3 +6444,4 @@ body[data-module="presenter"] .song-list:has(.service-sidebar-section--presenter
 .service-recovery .draft-handoff-tools {justify-content:flex-end}
 
 body[data-theme="light"] .topbar-brand-icon { background: center / contain no-repeat url("./assets/favicon.svg?v=epiphany"); -webkit-mask: none; mask: none; }
+.service-more:not([open]) > :not(summary) { display:none; }

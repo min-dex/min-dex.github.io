@@ -35,10 +35,10 @@ try:
     runServiceMusicAction=async action=>{remoteCalls.push(action);state.serviceMusic.playing=action==='toggle'?!state.serviceMusic.playing:false;};
     MindexSongTiming.resumeAutoSync=()=>{remoteCalls.push('resume');state.serviceMusic.autoSyncSuspended=false;return true;};
    }''')
-   host.click('#remotePanelBtn');host.wait_for_function("document.querySelector('[data-remote-code]').textContent.length>0")
+   host.click('#monitorPanelBtn');host.click('#remotePanelBtn');host.wait_for_function("document.querySelector('[data-remote-code]').textContent.length>0")
    assert host.locator('.remote-panel').is_visible()
    assert host.locator('#remotePanelBtn [data-remote-button-label]').count()==0
-   assert host.locator('#remotePanelBtn').get_attribute('aria-label')=='원격 조작'
+   assert host.locator('#remotePanelBtn').get_attribute('aria-label')=='원격 연결'
    assert host.locator('[data-remote-close] svg.lucide-x').count()==1
    assert host.locator('.remote-panel').evaluate('e=>getComputedStyle(e).borderRadius')=='5px'
    assert host.locator('[data-remote-start]').count()==0

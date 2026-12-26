@@ -32,7 +32,7 @@ try:
               check(JSON.stringify(categories)===JSON.stringify(['예배 이해·부서별 순서','준비·진행·마무리']),'manual category order');
               const find=title=>sections.find(s=>s.querySelector('h4').textContent===title);
               const expected={
-                "어린이부 예배": [
+                "꿈꾸는 어린이부 예배": [
                   "사도신경 Apostles’ Creed (신앙고백)",
                   "찬양 Praise (4 songs)",
                   "예배의 부름 Call to Worship (전례문)",
@@ -75,23 +75,25 @@ try:
                 check(JSON.stringify([...section.querySelectorAll('.manual-order > li > strong')].map(e=>e.textContent))===JSON.stringify(order),title+' source order changed');
                 check(section.textContent.includes('봉헌찬양')&&section.textContent.includes('봉헌기도'),'offering substeps missing');
               }
-              check(!refs.detailPane.textContent.includes('귀여운')&&!refs.detailPane.textContent.includes('꿈꾸는'),'department adjectives retained');
+              check(!refs.detailPane.textContent.includes('귀여운') ,'obsolete preschool name retained');
+              const schedule=find('예배 시간과 장소');
+              for(const name of ['쑥쑥 유치부','꿈꾸는 어린이부','TOV 청소년부','RIA 청년부']) check(schedule.textContent.includes(name),name+' missing from schedule');
               check(find('예배의 구성과 네 가지 흐름').textContent.includes('Classic Components')&&find('예배의 구성과 네 가지 흐름').textContent.includes('Fourfold Order of Worship'),'worship order English headings missing');
-              const children=find('어린이부 예배'),youth=find('TOV 청소년부 예배'),youngAdult=find('RIA 청년부 예배');
+              const children=find('꿈꾸는 어린이부 예배'),youth=find('TOV 청소년부 예배'),youngAdult=find('RIA 청년부 예배');
               check(children.textContent.includes('결단기도 Prayer of Commitment'),'children response prayer missing');
               for(const section of [children,youth,youngAdult]){
                 check(section.textContent.includes('Offertory Song')&&section.textContent.includes('Prayer of Dedication')&&section.textContent.includes('Fellowship'),'nested English names missing');
               }
               check(youth.textContent.includes('Corporate Prayer')&&youth.textContent.includes('Prayer of Commitment'),'youth nested names missing');
               check(youngAdult.textContent.includes('Corporate Prayer')&&youngAdult.textContent.includes('Song of Response')&&youngAdult.textContent.includes('Prayer of Commitment'),'young adult nested names missing');
-              check(find('유치부 예배').textContent.includes('확인 필요'),'unknown preschool order invented');
+              check(find('쑥쑥 유치부 예배').textContent.includes('확인 필요'),'unknown preschool order invented');
               check(find('순서와 미확인 항목의 적용 기준').textContent.includes('확인 필요'),'unconfirmed scheduling missing');
               check(refs.detailPane.querySelector('.manuals-shell').lastElementChild.matches('.manual-sources'),'source footer must be last');
               check(refs.detailPane.querySelectorAll('.manual-sources a[href^="https://www.notion.so/"]').length===2,'original source links missing');
               const choose=id=>refs.detailPane.querySelector('[data-manual="'+id+'"]').click();
               choose('versions');
               for (const name of ['1.0.0 Dawn','1.1.0 Morning','1.2.0 Advent','1.3.0 Christmas','1.4.0 Daylight','1.4.1','1.4.2','1.4.3','1.5.0 Epiphany']) check(refs.detailPane.textContent.includes(name),name);
-              check(!refs.detailPane.textContent.includes('Christmas'),'retired title');
+              check(!refs.detailPane.textContent.includes('1.2.0 Christmas'),'Advent name must stay on 1.2.0');
               choose('mindex');
               check(refs.detailPane.textContent.includes('오프라인 준비'),'offline manual');
               const guide=title=>[...refs.detailPane.querySelectorAll('.manual-section')].find(el=>el.querySelector('h4').textContent===title);

@@ -426,6 +426,14 @@ function normalizeServiceFormPresetForms(value) {
   return forms;
 }
 
+// Display only. BB can also mean Bridge part B in authored input.
+function songFormDisplayText(hint = "") {
+  const tokens = String(hint || "").split("-");
+  return tokens.map((token, i) =>
+    !i || (token === tokens[i - 1] && /^\p{L}$/u.test(token)) ? token : "-" + token
+  ).join("");
+}
+
 function normalizeServiceFormHint(value = "") {
   return normalizeServiceFormPresetForms(value).join("-");
 }
@@ -810,7 +818,13 @@ function worshipServiceDateGroups(services, start, end) {
 
 function worshipServiceOutputContext(service = {}) {
   const source = service?._worshipSourceRef || service?.source_ref || {};
-  return ['chromakey','clean'].includes(source.presenter_output_context) ? source.presenter_output_context : '';
+  if (['chromakey', 'clean'].includes(source.presenter_output_context)) return source.presenter_output_context;
+  // Preserve older recordings and the distinct Friday-family service formats.
+  const type = service?.type_id || service?.service_type_id;
+  const date = service?.date || service?.service_date || '';
+  if ((type === 'friday' || type === 'fri') && date >= '2027-01-01'
+      && serviceFridayVariantKey(service) === 'friday') return 'chromakey';
+  return '';
 }
 
 function worshipReplacementServiceId(service = {}) {

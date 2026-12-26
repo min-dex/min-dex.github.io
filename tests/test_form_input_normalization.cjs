@@ -173,3 +173,11 @@ assert.equal(c.normalizeServiceFormHint('VA-VD-C'),'VA-VD-C');
 assert.equal(c.findPresenterFormForPresetLabel(unnumbered,'VA').lyrics,'first\nsecond');
 assert.equal(c.findPresenterFormForPresetLabel(unnumbered,'VB').lyrics,'third\nfourth');
 console.log('PASS A/B halves only, invalid drafts retained, VL and independent markers preserved');
+for (const [hint, display] of [
+  ['T-C-C-V-PC-C-C-Int-V-PC-C-C-Coda','T-CC-V-PC-CC-Int-V-PC-CC-Coda'],
+  ['V-V-B-B-C-C-C-C-C','VV-BB-CCCCC'],
+  ['PC-PC-V1-V1-V2-C@A-C@A-Int-Int-Coda-Coda','PC-PC-V1-V1-V2-C@A-C@A-Int-Int-Coda-Coda'],
+]) {
+  assert.equal(c.songFormDisplayText(hint), display);
+  assert.equal(c.normalizeServiceFormHint(hint), hint);
+}

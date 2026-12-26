@@ -6,7 +6,7 @@ const { pathToFileURL } = require("node:url");
 const { Readable } = require("node:stream");
 const { pipeline } = require("node:stream/promises");
 
-const {prepareKeynotes,createKeynoteReader,reuseVerified,drainDownloads} = require('./offline-keynote');
+const {prepareKeynotes,createKeynoteReader,verifyFile,reuseVerified,drainDownloads} = require('./offline-keynote');
 
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const filename = /^\d+\.(mp4|webm|m4v|mov|png|jpe?g|gif|webp|svg|pdf|mp3|m4a|wav|aac|ogg|flac)$/i;
@@ -39,11 +39,15 @@ function createOfflineWorship(root, appRoot, { fetchAsset = globalThis.fetch } =
   const readKeynotes = createKeynoteReader();
   let busy = false;
   const prefix = pathToFileURL(path.join(appRoot, "offline-worship") + path.sep).href;
-  const indexPath = id => path.join(root, id, "current.json");
-  async function current(id) {
+  const indexPath = (id, automatic=false) => path.join(root, id, automatic ? "automatic.json" : "current.json");
+  async function current(id, automatic) {
+    if (automatic === undefined) {
+      const [manual, cached] = await Promise.all([current(id,false), current(id,true)]);
+      return cached && (!manual || cached.preparedAt > manual.preparedAt) ? cached : manual;
+    }
     if (!uuid.test(id)) return null;
     try {
-      const entry = JSON.parse(await fsp.readFile(indexPath(id), "utf8"));
+      const entry = JSON.parse(await fsp.readFile(indexPath(id,automatic), "utf8"));
       return entry.id === id && uuid.test(entry.generation) && typeof entry.title === "string"
         && typeof entry.date === "string" && Number.isFinite(entry.preparedAt) && Array.isArray(entry.media)
         && entry.media.every(asset => filename.test(asset.file) && Number.isSafeInteger(asset.size) && asset.size > 0) && Array.isArray(entry.payload?.slides)
@@ -58,15 +62,17 @@ function createOfflineWorship(root, appRoot, { fetchAsset = globalThis.fetch } =
   async function open(id) {
     const snapshot = await current(id);
     if (!snapshot) return null;
-    for (const asset of snapshot.media) {
-      const stat = await fsp.lstat(path.join(root,id,snapshot.generation,asset.file)).catch(()=>null);
-      if (!stat?.isFile() || stat.size !== asset.size) return null;
+    const dir = path.join(root,id,snapshot.generation);
+    try {
+      await drainDownloads(snapshot.media.map(asset=>async()=>{
+        if (!await verifyFile(path.join(dir,asset.file),asset)) throw Error(unavailable);
+      }));
+      await readKeynotes(snapshot,dir);
     }
-    try { await readKeynotes(snapshot,path.join(root,id,snapshot.generation)); }
     catch { return null; }
     return snapshot;
   }
-  async function prepare({ id, title, date, payload } = {}) {
+  async function prepare({ id, title, date, payload, automatic = false } = {}) {
     if (busy) throw Error("다른 예배를 내려받고 있어요.");
     if (!uuid.test(id) || !/^\d{4}-\d{2}-\d{2}$/.test(date) || typeof title !== "string"
       || !Array.isArray(payload?.slides) || !payload.slides.length || payload.serviceId !== id || JSON.stringify(payload).length > maxSnapshotLength) throw Error("예배 자료를 확인하지 못했어요.");
@@ -79,7 +85,7 @@ function createOfflineWorship(root, appRoot, { fetchAsset = globalThis.fetch } =
     const media = [];
     let committed = false;
     try {
-      const previous = await current(id);
+      const previous = await current(id,automatic);
       await fsp.mkdir(target, {recursive:true,mode:0o700});
       const keynotes = await prepareKeynotes(payload,target,fetchAsset,publicAsset,previous);
       const urls = new Set();
@@ -114,6 +120,8 @@ function createOfflineWorship(root, appRoot, { fetchAsset = globalThis.fetch } =
         },fs.createWriteStream(targetFile,{flags:"wx",mode:0o600}));
         const { size } = await fsp.stat(targetFile);
         if (!size) throw Error("빈 미디어 파일을 받았어요.");
+        if (response.status !== 200 || (!response.headers.get("content-encoding") && response.headers.has("content-length")
+            && Number(response.headers.get("content-length")) !== size)) throw Error("미디어가 일부만 내려받아졌어요.");
         files.set(url,`./offline-worship/${id}/${generation}/${file}`);
         media[index] = {file,size,source,etag:response.headers.get("etag"),sha256:hash.digest("hex")};
       });
@@ -121,11 +129,21 @@ function createOfflineWorship(root, appRoot, { fetchAsset = globalThis.fetch } =
       const stored = walk(payload,value=>/^https:\/\//i.test(value)?files.get(new URL(value).href)||value:value);
       const preparedAt=Date.now();
       await fsp.writeFile(pointer,JSON.stringify({id,title,date,generation,preparedAt,media,keynotes,payload:stored}),{flag:"wx",mode:0o600});
-      await fsp.rename(pointer,indexPath(id));
+      await fsp.rename(pointer,indexPath(id,automatic));
       committed = true;
       if (previous) {
         readKeynotes.forget(previous.generation);
         await fsp.rm(path.join(root,id,previous.generation),{recursive:true,force:true}).catch(()=>{});
+      }
+      // Rotate only temporary copies. Explicit offline downloads are never pruned.
+      if (automatic) {
+        const ids = (await fsp.readdir(root).catch(()=>[])).filter(key=>uuid.test(key) && key!==id);
+        const old = (await Promise.all(ids.map(key=>current(key,true)))).filter(Boolean).sort((a,b)=>b.preparedAt-a.preparedAt);
+        for (const item of old.slice(2)) {
+          if (!await fsp.unlink(indexPath(item.id,true)).then(()=>true,()=>false)) continue;
+          readKeynotes.forget(item.generation);
+          await fsp.rm(path.join(root,item.id,item.generation),{recursive:true,force:true}).catch(()=>{});
+        }
       }
       return {id,title,date,preparedAt};
     } finally {

@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+export XDG_CONFIG_HOME="$HOME/Library/Preferences/Mindex-cloudflare"
+export CLOUDFLARE_ACCOUNT_ID=b69a97186296f577c292b0cfce481aea
+export WRANGLER_SEND_METRICS=false WRANGLER_HIDE_BANNER=true
+unset CLOUDFLARE_API_TOKEN CLOUDFLARE_API_KEY CLOUDFLARE_EMAIL CF_API_TOKEN CF_API_KEY CF_EMAIL CF_ACCOUNT_ID
+if [ -n "${WRANGLER_JS:-}" ]; then
+  exec node "$WRANGLER_JS" "$@"
+fi
+exec wrangler "$@"

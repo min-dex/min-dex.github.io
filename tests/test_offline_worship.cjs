@@ -38,6 +38,8 @@ test("reopen one prepared worship offline and preserve it if a refresh fails", a
     await assert.rejects(reopened.prepare(fixture),/offline/);
     assert.deepEqual(await reopened.open(id),deck);
     assert.equal(reopened.redirect(relative.replace("0.mp4","%2Fprivate.mp4")),"");
+    await fs.writeFile(fileURLToPath(actual),Buffer.alloc(deck.media[0].size));
+    assert.equal(await reopened.open(id),null,"Same-length media corruption detected before output");
     await fs.truncate(fileURLToPath(actual),2);
     assert.equal(await reopened.open(id),null,"Incomplete media invalidates the offline copy");
     const external=structuredClone(fixture);
@@ -152,4 +154,50 @@ test("only changed or damaged media need another body",async t=>{
   await fs.writeFile(path.join(root,id,deck.generation,"0.mp4"),"bad");
   await store.prepare(input);
   assert.deepEqual(bodies,[urls[1],urls[0]]);
+});
+
+test("300 slides keep shared audio and video after a partial refresh and cold offline restart", async t=>{
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),"mindex-300-"));
+  t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  const id="b7328048-c74d-4ea0-bfaa-d97fb066ed47";
+  const base="https://tdulobbnppmpiqqxbvqy.supabase.co/storage/v1/object/public/mindex-worship-media/";
+  const slides=Array.from({length:300},(_,i)=>({id:String(i),audioSrc:base+"a.mp3",videoSrc:base+"v.mp4"}));
+  let partial=false;
+  const store=createOfflineWorship(root,root,{fetchAsset:async url=>new Response(url.slice(-5),{
+    status:partial && url.endsWith(".mp4")?206:200,
+    headers:{"content-type":url.endsWith(".mp4")?"video/mp4":"audio/mpeg"}
+  })});
+  const fixture={id,title:"fixture",date:"2026-12-13",payload:{serviceId:id,slides}};
+  await store.prepare(fixture);
+  partial=true;
+  await assert.rejects(store.prepare(fixture),/일부/);
+  const fresh=createOfflineWorship(root,root,{fetchAsset(){throw Error("offline")}});
+  const deck=await fresh.open(id);
+  assert.equal(deck.media.length,2);
+  assert.equal(deck.payload.slides.length,300);
+  for (const slide of deck.payload.slides) {
+    assert.equal(slide.audioSrc,deck.payload.slides[0].audioSrc);
+    assert.equal(slide.videoSrc,deck.payload.slides[0].videoSrc);
+  }
+  for(const src of [deck.payload.slides[299].audioSrc,deck.payload.slides[299].videoSrc]){
+    const file=fresh.redirect(new URL(src,pathToFileURL(path.join(root,"index.html"))).href);
+    assert.equal(await fs.readFile(fileURLToPath(file),"utf8"),src.endsWith(".mp4")?"v.mp4":"a.mp3");
+  }
+});
+
+test("rotation keeps the latest three automatic services and never removes manual downloads",async t=>{
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),"mindex-rotation-"));
+ t.after(()=>fs.rm(root,{recursive:true,force:true}));
+ const store=createOfflineWorship(root,root);
+ const ids=Array.from({length:5},()=>require("node:crypto").randomUUID());
+ const write=(id,title,automatic)=>store.prepare({id,title,date:"2026-12-13",automatic,payload:{serviceId:id,slides:[{title}]}});
+ await write(ids[0],"manual",false);
+ for (const id of ids) {
+   await new Promise(resolve=>setTimeout(resolve,5));
+   await write(id,"auto",true);
+ }
+ assert.equal((await store.list()).length,4);
+ assert.equal((await store.open(ids[0])).title,"manual");
+ assert.equal(await store.open(ids[1]),null);
+ for (const id of ids.slice(2)) assert.equal((await store.open(id)).title,"auto");
 });

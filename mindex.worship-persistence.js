@@ -145,6 +145,7 @@ function normalizeServiceDocumentSlides(slides = []) {
       autoTrailingBlank: Boolean(slide.autoTrailingBlank || slide.auto_trailing_blank),
       linkedSource,
     };
+    if (slide.praiseFooter) payload.praiseFooter = slide.praiseFooter;
     if (slide.songInstrumental) payload.songInstrumental = true;
     if (slide.praiseTransitionBlank) payload.praiseTransitionBlank = true;
     if (["light", "dark"].includes(slide.transitionBlankTone)) payload.transitionBlankTone = slide.transitionBlankTone;
@@ -562,6 +563,7 @@ function buildWorshipPersistenceRows(service, items, existingSectionById = {}, e
 
   items.forEach((item, index) => {
     const existingElement = existingElementForWorshipSave(service, item, items, existingSectionById, existingElementById);
+    item = normalizeBenedictionItem(item);
     const targetSection = isUuid(item._worshipSectionId) ? existingSectionById[item._worshipSectionId] : null;
     const existingElementSection = existingElement
       ? existingSectionById[existingElement.section_id]
@@ -629,6 +631,9 @@ function buildWorshipPersistenceRows(service, items, existingSectionById = {}, e
     const existingSourceRef = existingElement?.source_ref && typeof existingElement.source_ref === "object" ? existingElement.source_ref : {};
     const existingConfig = existingElement?.config && typeof existingElement.config === "object" ? existingElement.config : {};
     const parsed = parseServiceItemMemo(item.memo);
+    if (servicePraiseUsesDirectLyrics(servicePraiseInputMode(item, parsed, service)) && parsed.slides?.length) {
+      parsed.slides = parsed.slides.map(normalizeServiceInterludeScreen);
+    }
     const elementType = serviceElementTypeForSave(item, parsed, existingElement);
     const scriptureBody = isScriptureBodyServiceItem(item) || normalizeWorshipElementType(elementType) === "scripture_body";
     const manualBody = serviceItemManualBodyForSave(item, parsed, elementType);

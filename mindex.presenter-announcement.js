@@ -33,7 +33,7 @@ function paginatePresenterAnnouncements(items,slide,service) {
   stage.className=`presenter-output-root${chromakey?"":" no-chromakey"}`;
   stage.style.cssText="position:fixed;left:-2000px;top:0;width:1920px;height:1080px;visibility:hidden;pointer-events:none";
   stage.setAttribute("aria-hidden","true");
-  stage.innerHTML=renderPresenterSlideFrame(slide,{noChromakey:!chromakey,serviceId:service?.id});
+  stage.innerHTML=renderPresenterSlideFrame(slide,{noChromakey:!chromakey,serviceId:service?.id,serviceDate:service?.date});
   document.body.append(stage);
   try {
     const box=stage.querySelector(chromakey?".presenter-slide-text":".presenter-announcement-region--news");

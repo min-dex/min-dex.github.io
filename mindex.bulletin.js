@@ -424,13 +424,19 @@
     const groups = ["aggregate", "songs", "scriptures", "calendar", "services", "history", "monthly"];
     const cache = new Map();
     let supported = typeof client?.rpc === "function", request = 0;
-    return async (id, settings = {}) => {
+    const edge = typeof window !== "undefined" && window.MINDEX_BACKEND === "local-d1";
+    const load = async (id, settings = {}, editor = null) => {
       if (!supported) return projectSource(id, settings);
       const eventsMonth = settings.eventsMonth || null, rosterMonth = settings.rosterMonth || null;
       const key = JSON.stringify([id, eventsMonth, rosterMonth]);
       const prior = cache.get(key);
       const serial = ++request;
-      const {data, error} = await client.rpc(rpc, {
+      const reusable = edge && editor?.row?.service_id === id && prior?.dependencies
+        && editor.dependencies === prior.dependencies;
+      const {data, error} = reusable
+        ? {data:{tokens:prior.tokens,changed:{},dependencies:prior.dependencies}}
+        : await client.rpc(rpc, {
+        ...(edge ? {track_dependencies:true, known_dependencies:prior?.dependencies} : {}),
         service_id: id, events_month: eventsMonth, roster_month: rosterMonth,
         known: {...prior?.tokens, songRevisions:prior?.songRevisions || {}},
       });
@@ -469,11 +475,19 @@
         const songRevisions = sameSongs ? prior.songRevisions
           : Object.fromEntries(songs.native.map(record => [record.id, record.revision]));
         cache.delete(key);
-        cache.set(key, {tokens, values, ids, songMetadata, songRevisions});
+        cache.set(key, {dependencies:data.dependencies, tokens, values, ids, songMetadata, songRevisions});
         if (cache.size > 3) cache.delete(cache.keys().next().value);
       }
       return source;
     };
+    if (edge) load.readEditor = async id => {
+      const {data,error}=await client.rpc("get_bulletin_editor_v1",{service_id:id});
+      if(error?.code==="PGRST202"||error?.code==="PGRST404")return null;
+      if(error)throw error;
+      if(!data||data.row && data.row.service_id!==id)throw Error("주보 정보를 확인하지 못했습니다.");
+      return data;
+    };
+    return load;
   }
   function memoryPassage({references = [], resolved = []}) {
     const passages = new Map(resolved.map(entry => [entry.normalized, entry.verses]));
@@ -2515,29 +2529,38 @@
     function destroy(){endDrag();endPrintSession();serial++;controller.abort();observer.disconnect();previewResize.disconnect();inputResize.disconnect();printFrame?.remove();}
 
     // Build the remote document off-screen; recheck every edit/interaction guard before adoption.
-    let remoteBusy=false,interactionRevision=0;
+    let remoteBusy=null,interactionRevision=0;
+    function beginRemoteRead(){
+      let release;
+      remoteBusy=new Promise(resolve=>{release=resolve;});
+      return ()=>{remoteBusy=null;release();};
+    }
     for(const event of ["input","change","pointerdown","keydown"])on(root,event,()=>interactionRevision++);
-    const remoteBlocked=()=>signal.aborted||!root.isConnected||!doc||loading||printing||printSession||drag||doc.newsDraft||doc.newsSaving||doc.dirty||doc.saving||!!doc.saveError||!!error
+    const remoteBlocked=()=>signal.aborted||!root.isConnected||!doc||loading||printing||printSession||drag||doc.newsDraft||doc.newsSaving||doc.scheduleSaving||doc.scheduleDrafts?.size||doc.dirty||doc.saving||!!doc.saveError||!!error
       ||root.contains(document.activeElement)&&document.activeElement.matches("input,textarea,select,[contenteditable]")||options.remoteBlocked?.();
     const projectionBlocked=()=>signal.aborted||!root.isConnected||!doc||loading||printing||printSession||drag||doc.saving||doc.newsSaving||doc.scheduleSaving||!!error||!!(options.projectionBlocked||options.remoteBlocked)?.();
     async function refreshRemote(kind,id){
       if(kind==="worship"&&id===doc?.id||kind==="calendar"||kind==="praise")return refreshSourceRemote();
       if(kind==="bulletin-monthly")return id===doc?.source?.eventsMonth?refreshSourceRemote():true;
       if(kind==="bulletin-template"&&!templateSession)return refreshTemplateRemote(id);
+      // An editor notification can arrive during the periodic template/source read.
+      // Resume when it finishes, then recheck identity and all draft guards.
+      if(remoteBusy && kind==="bulletin" && options.loadSource?.readEditor)await remoteBusy;
       if(remoteBusy||remoteBlocked())return false;
       const isTemplate=!!templateSession;
       if(kind!== (isTemplate?"bulletin-template":"bulletin")||id!==(isTemplate?templateKey():q("[data-bulletin-service]").value))return false;
       const target=doc,request=serial,edit=interactionRevision,revision=target.revision,before=snapshotSignature(target);
-      remoteBusy=true;
+      const finishRead=beginRemoteRead();
       try{
-        const row=await (isTemplate?options.loadTemplate(id):options.loadDraft(id));
+        const editor=!isTemplate && await options.loadSource?.readEditor?.(id);
+        const row=editor?editor.row:await (isTemplate?options.loadTemplate(id):options.loadDraft(id));
         const stale=()=>remoteBlocked()||doc!==target||target.revision!==revision||request!==serial||edit!==interactionRevision||snapshotSignature(target)!==before;
         if(stale())return false;
         if(!row)return true; // A deletion never erases the visible document.
         if(Number(row.revision)<=Number(target.revision))return true;
         const next={...target,...normalizeSnapshot(snapshot(target))};
         if(isTemplate){const value=editorTemplate(row);applyTemplate(next,value);next.fields={...value.common};next.revision=value.revision;next.history=[];next.future=[];next.dirty=false;}
-        else{applyStored(next,row);useCurrentLayout(next);next.source=applySourceSnapshot(await options.loadSource(id,next.settings),next.sourceSnapshot);next.profile={};if(templateRow)followTemplate(next,templateRow);}
+        else{applyStored(next,row);useCurrentLayout(next);next.source=applySourceSnapshot(await options.loadSource(id,next.settings,editor),next.sourceSnapshot);next.profile={};if(templateRow)followTemplate(next,templateRow);}
         await readyBackground(next);
         if(stale())return false;
         const positions=[".bulletin-canvas",".bulletin-inspector"].map(selector=>[selector,q(selector).scrollTop,q(selector).scrollLeft]);
@@ -2546,13 +2569,13 @@
         properties();preview();status();
         for(const [selector,top,left] of positions){q(selector).scrollTop=top;q(selector).scrollLeft=left;}
         return true;
-      }finally{remoteBusy=false;}
+      }finally{finishRead();}
     }
     async function refreshTemplateRemote(id=templateKey()){
       if(templateSession||!options.loadTemplate||!TEMPLATE_KEYS[doc?.source?.department]||id!==templateKey())return true;
       if(remoteBusy||projectionBlocked()||root.contains(document.activeElement)&&document.activeElement.matches("input,textarea,select,[contenteditable]")||document.hidden)return false;
       const target=doc,request=serial,edit=interactionRevision,revision=target.revision,before=snapshotSignature(target);
-      remoteBusy=true;
+      const finishRead=beginRemoteRead();
       try{
         const row=await options.loadTemplate(id);
         const stale=()=>projectionBlocked()||root.contains(document.activeElement)&&document.activeElement.matches("input,textarea,select,[contenteditable]")||doc!==target||target.revision!==revision||request!==serial||edit!==interactionRevision||snapshotSignature(target)!==before;
@@ -2568,11 +2591,11 @@
         for(const [s,top,left] of positions){q(s).scrollTop=top;q(s).scrollLeft=left;}
         return true;
       }catch(e){if(doc===target){templateError=e.message;status();}return false;}
-      finally{remoteBusy=false;}
+      finally{finishRead();}
     }
     async function refreshSourceRemote(){
       if(templateSession||remoteBusy||projectionBlocked()||doc.newsDraft||q("[data-bulletin-news]:focus")||document.hidden||doc.source?.date<"2026-11-22"&&!doc.source?.monthlySchedule)return false;
-      const target=doc,request=serial,settings=JSON.stringify(target.settings);remoteBusy=true;
+      const target=doc,request=serial,settings=JSON.stringify(target.settings);const finishRead=beginRemoteRead();
       try{
         const source=applySourceSnapshot(await options.loadSource(target.id,target.settings),target.sourceSnapshot);
         if(projectionBlocked()||target.newsDraft||q("[data-bulletin-news]:focus")||doc!==target||request!==serial||JSON.stringify(target.settings)!==settings)return false;
@@ -2586,7 +2609,7 @@
           if(!root.contains(document.activeElement)||!document.activeElement.matches("input,textarea,select,[contenteditable]"))properties();preview();for(const [s,top,left] of positions){q(s).scrollTop=top;q(s).scrollLeft=left;}}
         status();return true;
       }catch(e){if(doc===target){sourceRefreshError="연동 자료 갱신 실패 · "+e.message;status();}return false;}
-      finally{remoteBusy=false;}
+      finally{finishRead();}
     }
     const refreshTemplate=()=>void refreshTemplateRemote().then(()=>refreshSourceRemote());
     const templateTimer=setInterval(refreshTemplate,15000);

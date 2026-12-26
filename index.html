@@ -177,7 +177,8 @@
         <div id="mindexSidebarPanel" class="sidebar" aria-label="Mindex 목록">
           <div class="search-wrap global-search-wrap sidebar-search-wrap">
             <i data-lucide="search"></i>
-            <input id="searchInput" type="search" placeholder="검색..." autocomplete="off" />
+            <input id="searchInput" type="search" aria-label="검색" placeholder="검색..." autocomplete="off" />
+            <button id="clearSearchBtn" type="button" aria-label="검색어 지우기" title="검색어 지우기"><i data-lucide="x"></i></button>
           </div>
           <div id="bibleSidebarTranslation" class="bible-sidebar-translation" hidden></div>
           <div id="listFilter" class="list-filter" aria-label="목록 필터">
@@ -224,6 +225,9 @@
             <span>새로 만들기</span>
           </button>
           <span id="connectionStatus" class="status-icon" hidden></span>
+          <button id="refreshDataBtn" class="icon-btn" type="button" aria-label="데이터 새로고침" title="데이터 새로고침">
+            <i data-lucide="refresh-cw"></i>
+          </button>
           <button id="saveAllBtn" class="icon-btn primary" type="button" aria-label="저장" disabled>
             <i data-lucide="save"></i>
           </button>
@@ -255,7 +259,11 @@
     </div>
 
     <script>
-      window.MINDEX_SUPABASE = {
+      // Only the loopback preview server inserts this marker. No URL overrides.
+      if (location.hostname === "127.0.0.1" && document.querySelector('meta[name="mindex-local-d1"]')) {
+        window.MINDEX_BACKEND = "local-d1";
+        window.MINDEX_SUPABASE = Object.freeze({url:location.origin,anonKey:"mindex-local-adapter",preset:"gwc"});
+      } else window.MINDEX_SUPABASE = {
         url: "https://tdulobbnppmpiqqxbvqy.supabase.co",
         anonKey: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRkdWxvYmJucHBtcGlxcXhidnF5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzU4MDIzMzEsImV4cCI6MjA5MTM3ODMzMX0.YAt_95hVvli9tysfynGPzILeR-jiuup931t3AJE3ypM",
         preset: "gwc"

@@ -234,6 +234,21 @@ def main():
                   }
                 }''')
                 print('PASS desktop tabs at 320/390/560, desktop resize, switch/close/add/reload', engine)
+                touch = browser.new_page(has_touch=True, viewport={'width': 1024, 'height': 800})
+                touch.route('**/*supabase*/**', lambda route: route.abort())
+                touch.goto(url, wait_until='load')
+                touch.wait_for_function("typeof renderPageTabs === 'function'")
+                prepare_server_state_fixture(touch)
+                touch.locator('#bootStatus').wait_for(state='hidden')
+                touch.evaluate("""() => {
+                  state.pageTabs=[newPageTab({module:'home'}),newPageTab({module:'home'})];
+                  state.pageTabIndex=1;
+                  renderPageTabs();
+                }""")
+                close=touch.locator('.page-tab:not(.active) .page-tab-close').first
+                assert close.is_visible(),touch.evaluate("['(hover:none)','(pointer:coarse)'].map(q=>matchMedia(q).matches)")
+                close.tap()
+                touch.wait_for_function("state.pageTabs.length===1 && state.pageTabIndex===0")
                 browser.close()
     finally:
         server.shutdown()

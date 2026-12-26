@@ -551,7 +551,7 @@ function handlePresenterInlineEditorClick(event) {
   const expanded = toggle.getAttribute('aria-expanded') !== 'true';
   presenterInlineInputViews.set(presenterInlineInputKey(toggle.dataset.serviceId, toggle.dataset.presenterInlineToggle), expanded);
   toggle.setAttribute('aria-expanded', String(expanded));panel.hidden = !expanded;
-  if (expanded) panel.querySelector('[data-presenter-preparation-field]')?.focus({preventScroll:true});
+  if (expanded) panel.querySelector('[data-presenter-preparation-field]:enabled')?.focus();
   return true;
 }
 function setPresenterInlineSaveBusy(panel, busy) {
@@ -968,10 +968,13 @@ function presenterSongPositionSlides(slides, title, versionId) {
 
 function renderPresenterSongPosition(slide, options = {}) {
   const position = slide.songPosition;
-  if ((slide.type !== "lyrics" && !(slide.songInstrumental && !slide.autoTrailingBlank && options.serviceId === "99df9e1b-1716-41fb-9ea0-f5ca4c99ee45")) || !position) return "";
+  const footer = praiseSlideFooter(slide, options);
   const unionService = options.serviceId === "99df9e1b-1716-41fb-9ea0-f5ca4c99ee45";
-  if (unionService) return (position.title ? `<div class="presenter-lyric-song-name">${escapeHtml(position.title)}</div>` : "")
-    + `<div class="presenter-lyric-service-name" aria-label="ON FIRE"><span>ON</span><svg viewBox="0 0 48 100" aria-hidden="true" focusable="false"><path d="M24 0 C25 16 25 25 26 27 C30 28 40 28 48 29 C40 30 30 30 26 31 C25 35 25 80 24 100 C23 80 23 35 22 31 C18 30 8 30 0 29 C8 28 18 28 22 27 C23 25 23 16 24 0Z"/></svg><span>FIRE</span></div>`;
+  const unionInstrumental = unionService && slide.songInstrumental && !slide.autoTrailingBlank;
+  if (!footer && (!position || (slide.type !== "lyrics" && !unionInstrumental))) return "";
+  const [left, right] = footer ? PRAISE_FOOTERS[footer] : ["ON", "FIRE"];
+  if (unionService || footer) return (position?.title ? `<div class="presenter-lyric-song-name">${escapeHtml(position.title)}</div>` : "")
+    + `<div class="presenter-lyric-service-name" aria-label="${left} ${right}"><span>${left}</span><svg viewBox="0 0 48 100" aria-hidden="true" focusable="false"><path d="M24 0 C25 16 25 25 26 27 C30 28 40 28 48 29 C40 30 30 30 26 31 C25 35 25 80 24 100 C23 80 23 35 22 31 C18 30 8 30 0 29 C8 28 18 28 22 27 C23 25 23 16 24 0Z"/></svg><span>${right}</span></div>`;
   const heading = position.title ? `<div class="presenter-lyric-song-name">♬ ${escapeHtml(position.title)}</div>` : "";
   if (slide.syncTimeline?.localTiming) return heading;
   if (position.index < 0 || position.labels.every(label => canonicalServiceFormToken(label) === "L")) return heading;
@@ -983,6 +986,8 @@ function renderPresenterSongPosition(slide, options = {}) {
   return heading + `<div class="presenter-lyric-song-steps" aria-label="현재 송폼"><span aria-current="step">${escapeHtml(display)}</span></div>`;
 }
 
+// Keep mounted output and controller invalidation in sync, including edits
+// that leave the primary text and slide ID unchanged.
 const presenterSundayParts = { "sunday-first": "1부", "sunday-second": "2부", "sunday-main": "3부" };
 
 function presenterSundayServices(service) {
@@ -1024,8 +1029,96 @@ function renderPresenterSharedLink(item, service) {
   return `<span class="svc-board-shared-link" title="${hint}">연동 ${escapeHtml(links.join(" · "))}</span>`;
 }
 
+function presenterFrameContent(slide = {}) {
+  return [
+    [slide.title, slide.subtitle, slide.text, slide.bodyText, slide.marker, slide.label],
+    [slide.sectionKey || slide.section_key, slide.presenterRole, slide.sectionLabel, slide.sectionTitle, slide.sectionHeading],
+    [slide.assignee, slide.orderTitle, slide.contentTitle, slide.titlePresentation, slide.sermonSubtitle],
+    [slide.scriptureContext, slide.translationLabel, slide.scriptureReadingFinal, slide.referenceBook, slide.referenceRange,
+      slide.scriptureVerse, slide.scriptureVerseEnd, slide.citationBodyText],
+    slide.readyServiceName, slide.captionTheme, slide.formLabel, slide.scriptureReadingAssignee,
+    slide.songTitleContent, slide.songTitle, slide.fullscreenSongName, slide.songDetail, slide.omitFullscreenOrderTitle,
+    slide.fullscreenSongTitle, slide.fullscreenSongTitleStyle, slide.fullscreenSongTitleHideDetail,
+    slide.songInstrumental, slide.syncTimeline?.localTiming ? true : false,
+    slide.announcementRegions, slide.announcementItems, slide.announcementNewsItems,
+    slide.textHighlights || slide.text_highlights || slide.highlights,
+    slide.sourceType, slide.componentType, slide.asset?.name, slide.scoreBackground,
+    slide.suppressBackgroundImage, slide.noBackgroundImage,
+  ];
+}
+
+function normalizePresenterTransitionLogo(value) {
+  if (!value || typeof value !== "object") return null;
+  const url = normalizePresenterMediaSource(value.url);
+  if (!url || !presenterMediaSourceIsImage(url)) return null;
+  const bounded = (key, fallback, min, max) => typeof value[key] === "number" && Number.isFinite(value[key])
+    ? Math.min(max, Math.max(min, value[key])) : fallback;
+  return { url, originX: bounded("originX", 50, 0, 100), originY: bounded("originY", 50, 0, 100),
+    width: bounded("width", 255, 32, 960), height: bounded("height", 450, 32, 960) };
+}
+
+function renderPresenterTransitionLogo(slide, options = {}) {
+  if (!options.noChromakey || slide?.id === "presenter:safety-blank" || slide?.formBackgroundImage
+    || presenterSlideLayout(slide) !== PRESENTER_SLIDE_LAYOUTS.BLANK) return "";
+  const logo = normalizePresenterTransitionLogo(options.transitionLogo);
+  if (!logo) return "";
+  const style = `--transition-logo-width:${logo.width};--transition-logo-height:${logo.height};`
+    + `--transition-logo-x:${logo.originX}%;--transition-logo-y:${logo.originY}%;`
+    + `--transition-logo-left:${-logo.width / 2};--transition-logo-top:${-logo.height / 2};`;
+  return `<img class="presenter-transition-logo" src="${escapeAttr(logo.url)}" alt="" aria-hidden="true" style="${style}" />`;
+}
+
+// Reusable service artwork settings. Selection belongs to the authored service,
+// never to an event ID, church preset or a runtime title match.
+function normalizePresenterServiceDesign(value) {
+  if (!value || typeof value !== "object") return null;
+  const color = (input, fallback) => /^#[0-9a-f]{6}$/i.test(String(input || "")) ? input : fallback;
+  const sectionKeys = Array.isArray(value.sectionKeys) ? value.sectionKeys.filter(key => typeof key === "string" && /^[a-z0-9_-]+$/.test(key)).slice(0, 24) : [];
+  const songTitleStyle = value.songTitleStyle === "note-title" ? "note-title" : "";
+  if (!sectionKeys.length && !songTitleStyle) return null;
+  const logo = normalizePresenterMediaSource(value.logo);
+  return { sectionKeys, background: color(value.background, "#ffffff"), foreground: color(value.foreground, "#24211e"),
+    accent: color(value.accent, "#ad371d"), logo: logo && presenterMediaSourceIsImage(logo) ? logo : "",
+    showReadingEnd: value.showReadingEnd !== false, songTitleStyle };
+}
+
+function presenterServiceDesignForSlide(slide, options = {}) {
+  const design = normalizePresenterServiceDesign(options.presentationDesign);
+  const key = String(slide?.sectionKey || slide?.section_key || "");
+  const layout = presenterSlideLayout(slide);
+  if (!options.noChromakey || !design || !design.sectionKeys.includes(key)
+    || [PRESENTER_SLIDE_LAYOUTS.BLANK, PRESENTER_SLIDE_LAYOUTS.MEDIA].includes(layout)
+    || presenterSlideIsScoreLike(slide) || slide?.formBackgroundImage
+    || ["image", "video", "file", "audio"].includes(presenterSlideElementType(slide))) return null;
+  return design;
+}
+
+// Calendar-year defaults are resolved for the actual output mode, never saved on an item.
+const FULLSCREEN_DESIGN_TEMPLATES = {
+  2027: { className: "presenter-slide--fullscreen-2027" },
+};
+
+function fullscreenDesignTemplate(slide, options) {
+  if (!options.noChromakey || options.emergencyMode || !slide || slide.formBackgroundImage
+      || presenterSlideIsScoreLike(slide) || String(slide.id || "").startsWith("presenter:safety-")
+      || [PRESENTER_SLIDE_LAYOUTS.BLANK, PRESENTER_SLIDE_LAYOUTS.MEDIA].includes(presenterSlideLayout(slide))
+      || presenterServiceDesignForSlide(slide, options)) return null;
+  const year = /^(\d{4})-\d{2}-\d{2}/.exec(options.serviceDate || "")?.[1];
+  return FULLSCREEN_DESIGN_TEMPLATES[year] || null;
+}
+
+function presenterFrameOptions(payload, frameState) {
+  return {
+    noChromakey: frameState.noChromakey, emergencyMode: frameState.emergencyMode,
+    serviceId: payload.serviceId, serviceDate: payload.serviceDate,
+    transitionLogo: payload.transitionLogo, presentationDesign: payload.presentationDesign,
+    backgroundImages: payload.backgroundImages, backgroundImage: payload.backgroundImage,
+  };
+}
+
 function presenterControlBoardKey(service, slides = [], active = false, chromakey = true, live = presenterControllerIsLive(service?.id)) {
   const theme = presenterOutputTheme(service?.type_id);
+  const source = serviceRawSourceRef(service);
   const slideKey = slides.map((slide, index) => [
     index,
     slide?.id || "",
@@ -1033,13 +1126,17 @@ function presenterControlBoardKey(service, slides = [], active = false, chromake
     presenterSlideElementType(slide),
     presenterSlideLayout(slide),
     slide?.formKey || "",
-    slide?.marker || "",
     slide?.lastVerseNumber || "",
     slide?.imageSrc || "",
     slide?.videoSrc || "",
     slide?.audioSrc || "",
-    presenterSlideRenderKeyText(slide),
-  ].join(":")).join("|");
+    slide && presenterFrameContent(slide), slide?.songPosition, slide?.praiseFooter,
+    slide?.outputContext || slide?.output_context || "",
+    slide?.formBackgroundImage || "",
+    slide?.backgroundVideo || "",
+    slide?.transitionBlankTone || "",
+    slide?.praiseTransitionBlank || "",
+  ]);
   const scriptureDraftKey = [...deferredServiceScriptureReferenceDrafts.entries()]
     .filter(([key]) => key.startsWith(`${service?.id || ""}:`))
     .map(([key, value]) => `${key}=${value}`)
@@ -1050,6 +1147,8 @@ function presenterControlBoardKey(service, slides = [], active = false, chromake
     theme,
     presenterSundayServices(service).map(peer => [peer.id, peer.type_id, isAllGenerationsWorshipService(peer),
       state.loadedWorshipServiceIds.has(peer.id), peer.revision]),
+    service?.date, source.transitionLogo, source.presentationDesign,
+    presenterBackgroundSourcesForService(service,{includeChromakeyCleanSlides:true}),
     chromakey ? "chroma" : "clean",
     "normal",
     active ? "active" : "preview",
@@ -1122,7 +1221,7 @@ function preparePresenterServiceBlankCrossMorph(root, previous, next) {
   };
 }
 
-const PRESENTER_UNION_STARLIGHT_VIDEO = "https://tdulobbnppmpiqqxbvqy.supabase.co/storage/v1/object/public/mindex-worship-media/services/99df9e1b-1716-41fb-9ea0-f5ca4c99ee45/a883cc8a-0324-416e-a95a-cffcd39e23b7/1793668489949-quiet-starlight-loop-v10.mp4";
+const PRESENTER_UNION_STARLIGHT_VIDEO = PRAISE_BACKGROUND_ROOT + "quiet-starlight-loop-v10.mp4";
 
 function presenterUnionStarlightView(slide, options = {}) {
   if (!slide || options.serviceId !== "99df9e1b-1716-41fb-9ea0-f5ca4c99ee45" || !options.noChromakey
@@ -1527,6 +1626,16 @@ function handleServiceOutlineSectionAction(event) {
   return true;
 }
 
+function replacePresenterOrderedItems(serviceId, items, adding = false) {
+  const index = state.selectedServiceItemIndex;
+  const id = state.serviceItems[serviceId]?.[index]?.id;
+  const next = normalizeServiceItemsInCurrentOrder(items);
+  state.serviceItems[serviceId] = next;
+  if (adding || state.selectedServiceId !== serviceId || !id) return;
+  const moved = next.findIndex(item => item.id === id);
+  state.selectedServiceItemIndex = moved >= 0 ? moved : next.length ? Math.min(index, next.length - 1) : null;
+}
+
 function moveServiceOutlineSection(serviceId, groupKey, direction, button = null) {
   if (!serviceId || !groupKey || !["up", "down"].includes(direction)) return;
   const service = state.services.find((candidate) => candidate.id === serviceId);
@@ -1572,7 +1681,7 @@ function moveServiceOutlineSection(serviceId, groupKey, direction, button = null
     item._worshipSectionOrder = sectionOrder.get(key);
     item._worshipSectionTemplateModified = true;
   });
-  state.serviceItems[serviceId] = normalizeServiceItemsInCurrentOrder(next);
+  replacePresenterOrderedItems(serviceId, next);
   state.dirty.service = true;
   rememberServiceMove(serviceId, beforeMove);
   markServiceStructureDirty(serviceId);
@@ -1634,6 +1743,9 @@ function renderPresenterBoardStructureActions(serviceId, context) {
 function handlePresenterInlineItemAction(event) {
   const presenterInlineItemAction = event.target.closest("[data-presenter-inline-item-action]");
   if (presenterInlineItemAction) {
+    const {serviceId,serviceItemIndex} = presenterInlineItemAction.dataset;
+    const id = presenterInlineItemAction.closest("[data-service-item-id]")?.dataset.serviceItemId;
+    if (id && state.serviceItems[serviceId]?.[serviceItemIndex]?.id !== id) return true;
     runPresenterSectionItemAction(
       presenterInlineItemAction.dataset.presenterInlineItemAction,
       Number(presenterInlineItemAction.dataset.serviceItemIndex),

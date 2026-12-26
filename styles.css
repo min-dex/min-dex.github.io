@@ -614,6 +614,9 @@ body.right-sidebar-open { --shell-right-w: var(--shell-open-right-w); --topbar-r
 .page-tab:focus-within .page-tab-close {
   display: inline-flex;
 }
+@media (hover: none) and (pointer: coarse) {
+  .page-tab .page-tab-close { display: inline-flex; }
+}
 .page-tab-close:hover {
   background: var(--tab-hover-bg);
   color: var(--ink);
@@ -953,12 +956,6 @@ body[data-module="backgrounds"] .sidebar-count,
   outline: 0;
   padding: 0 var(--s2);
 }
-.global-search-wrap {
-  max-width: none;
-  min-width: 200px;
-  height: 30px;
-  width: 100%;
-}
 .sidebar-search-wrap {
   flex: 0 0 auto;
   width: calc(var(--sidebar-reference-w) - (var(--sidebar-search-inset) * 2));
@@ -1035,6 +1032,11 @@ body[data-module="calendar"] .detail-pane { overflow: hidden; }
 .song-list { display: grid; flex: 1 1 auto; gap: 4px; align-content: start; padding: 0 var(--sidebar-search-inset); }
 .song-item { position: relative; display: grid; width: 100%; min-height: var(--sidebar-row-h); align-content: center; border: 0; border-radius: var(--r); background: transparent; color: var(--sidebar-sub); padding: 6px var(--sidebar-item-pad-x); text-align: left; transition: background .14s ease, color .14s ease, transform .08s ease; }
 .song-item.has-meta { min-height: 50px; align-content: start; row-gap: 3px; padding-top: 8px; padding-bottom: 10px; }
+.sidebar .song-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  scroll-margin-block: 6px;
+}
 .song-item:hover { background: var(--sidebar-hover-bg); color: var(--sidebar-ink); }
 .song-item:not(:disabled):active { transform: translateY(1px); }
 .song-item.active { background: var(--sidebar-active-bg); color: var(--sidebar-ink); }
@@ -2737,7 +2739,7 @@ body[data-module="scripture"] .scripture-editor .meta-attribute-label {
   min-width: 0;
   align-content: start;
 }
-.metadata-popover-grid .field span {
+.metadata-popover-grid .field span:not(.song-form-preview) {
   color: var(--ink-4);
   font-size: var(--ui-label-size);
   font-weight: var(--ui-label-weight);
@@ -3267,3 +3269,30 @@ body[data-module="praise"] .song-count-badge {
 .manual-switch .btn:hover { color: var(--ink); text-decoration: underline; }
 .manual-sources a { overflow-wrap: anywhere; }
 .manual-sources { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; }
+
+/* Keep the full sequence in the editable control, including for copy and save. */
+.field:has(> .song-form-preview) { position: relative; }
+:is(.field, .svc-form-hint-slot) > .song-form-preview {
+  display: none;
+  position: absolute;
+  inset: 0 36px 0 8px;
+  align-content: center;
+  overflow: hidden;
+  white-space: nowrap;
+  pointer-events: none;
+  font: inherit;
+  color: inherit;
+}
+.metadata-popover-grid .field > .song-form-preview {
+  inset: auto 10px 0;
+  height: var(--h);
+  font-size: var(--ui-body-size);
+  font-weight: var(--ui-row-weight);
+  text-transform: none;
+}
+input:not(:focus, [aria-invalid="true"]):has(+ .song-form-preview:not(:empty)) {
+  -webkit-text-fill-color: transparent;
+}
+:is(.field, .svc-form-hint-slot) > input:not(:focus, [aria-invalid="true"]) + .song-form-preview:not(:empty) {
+  display: block;
+}

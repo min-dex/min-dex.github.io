@@ -6,6 +6,8 @@ stale document in the same change.
 
 ## 진행 중 작업
 
+- [Mindex 공용 API 초안](../tools/mindex-api/README.md) · 곡과 판본 식별, OpenAPI 3.1, 악보·콘티 앱 로컬 예제. [이전 악보 전용 초안](../tools/score-api/README.md)은 이관 참고용.
+
 - [진행 중 작업대장](work-register.md): 찬양 빈 판본·자료 대기·의도적 보류·저장 UI 배포와 운영 검증의 최신 인수인계. 완료 근거와 로컬 증빙 위치 포함.
 - 날짜별 보고서는 당시 상태를 보존한다. 완료한 작업을 다시 시작하기 전에 작업대장의 완료 경계와 최신 증빙을 대조한다.
 

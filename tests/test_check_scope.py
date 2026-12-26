@@ -37,6 +37,7 @@ class CheckScope(unittest.TestCase):
         self.assertTrue(set(gate.CSS_NODE_TESTS) <= set(gate.NODE_TESTS))
 
     def test_multiple_stylesheets_union_and_signature_bind_baseline(self):
+        self.assertIn('smoke_monitor_hardening.py', self.plan([('M', 'styles.monitor.css')])['smokes'])
         paths = ['styles.monitor.css', 'styles.calendar.css']
         plan = self.plan([('M', name) for name in paths])
         self.assertEqual(set(plan['smokes']), set(scope.CSS_SCREENS[paths[0]]) | set(scope.CSS_SCREENS[paths[1]]))

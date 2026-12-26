@@ -502,6 +502,8 @@ async function openPresenterOutput(serviceId = state.selectedServiceId, options 
   const preview = presenterSlideBuildCache.get(serviceId);
   if (!await globalThis.MindexPresenterFreshness.beforeOpen(serviceId, options)) return;
   preparePresenterService(serviceId);
+  const local = window.MindexOfflineWorship?.localSlides?.(serviceId,state.presenter.slides);
+  if (local && local !== state.presenter.slides) state.presenter.slides = local;
   if (!isPresenterOutputWindowOpen()) {
     state.presenter.outputSessionId = crypto.randomUUID();
     state.presenter.outputClientId = "";
@@ -606,7 +608,7 @@ function schedulePresenterOutputPublish(serviceId, generation, delay = 250) {
 }
 
 function hydratePresenterOutputInBackground(serviceId, outputWindow = null, generation = state.presenter.outputGeneration) {
-  if (window.MindexOfflineWorship?.has(serviceId)) return;
+  if (window.MindexOfflineWorship?.has(serviceId) || window.MindexOfflineWorship?.usingLocal?.(serviceId)) return;
   void hydratePresenterServiceData(serviceId, "live").then(() => {
     if (!isCurrentPresenterOutputGeneration(serviceId, generation)) return;
     preparePresenterService(serviceId);
@@ -1130,6 +1132,21 @@ function preparePresenterNavigation(serviceId) {
 function preparePresenterService(serviceId = state.selectedServiceId) {
   if (!serviceId || window.MindexOfflineWorship?.activate(serviceId)) return;
   state.presenter.viewServiceId = serviceId;
+  if (window.MindexOfflineWorship?.canStart?.(serviceId)) {
+    const slides = presenterSlidesForService(serviceId);
+    const p = state.presenter;
+    if (p.serviceId !== serviceId) {
+      p.index = 0;
+      p.liveScripture = {reference:"",draft:"",active:false,slide:null};
+      p.livePraise = emptyLivePraiseState();
+      p.safetyBlank = false;
+    }
+    p.serviceId = serviceId;
+    p.slides = window.MindexOfflineWorship.localSlides(serviceId, slides);
+    p.sourceItems = state.serviceItems[serviceId] || null;
+    p.sourceSignature = presenterSlideBuildSourceSignature(serviceId);
+    return;
+  }
   const outputItems = getServiceOutputItems(serviceId);
   if (!songCatalogLoaded && !songLoadPromise && canUseClientData()) {
     void loadSongsForIds(outputItems.map((item) => item.song_id)).then(() => refreshPresenterForService(serviceId));
@@ -1563,6 +1580,7 @@ function serviceDocumentSlideToPresenterSlide(slide = {}, index = 0, service = n
     praiseTransitionBlank: Boolean(slide.praiseTransitionBlank),
     transitionBlankTone: ["light", "dark"].includes(slide.transitionBlankTone) ? slide.transitionBlankTone : "",
     serviceDocumentFallback: true,
+    praiseFooter: praiseFooterKey(slide.praiseFooter),
     sort: index,
   };
   if (asset.name || asset.url || asset.kind) restored.asset = asset;
@@ -1866,42 +1884,6 @@ function presenterSlideLayout(slide) {
   return PRESENTER_SLIDE_LAYOUTS.CENTER_TEXT;
 }
 
-function presenterSlideOutputContext(slide, fallbackChromakey = true) {
-  const explicit = normalizePresenterOutputContext(
-    slide?.outputContext
-    || slide?.output_context
-    || slide?.presenterOutputContext
-    || slide?.presenter_output_context
-    || "",
-  );
-  if (explicit) return explicit;
-  const layout = presenterSlideLayout(slide);
-  const elementType = presenterSlideElementType(slide);
-  if (slide?.live && elementType === PRESENTER_ELEMENT_TYPES.SCRIPTURE_TEXT) return "chromakey";
-  if (layout === PRESENTER_SLIDE_LAYOUTS.BLANK) return fallbackChromakey ? "chromakey" : "clean";
-  const scoreLike = slide?.sourceType === "score" || slide?.componentType === "score" || slide?.scoreBackground;
-  if (scoreLike) return "clean";
-  if (
-    layout === PRESENTER_SLIDE_LAYOUTS.MEDIA
-    || layout === PRESENTER_SLIDE_LAYOUTS.FILE
-    || elementType === PRESENTER_ELEMENT_TYPES.IMAGE
-    || elementType === PRESENTER_ELEMENT_TYPES.VIDEO
-    || elementType === PRESENTER_ELEMENT_TYPES.FILE
-    || elementType === PRESENTER_ELEMENT_TYPES.AUDIO
-  ) {
-    return "clean";
-  }
-  return fallbackChromakey ? "chromakey" : "clean";
-}
-
-function normalizePresenterOutputContext(value = "") {
-  const key = compactSearchValue(value);
-  if (!key) return "";
-  if (["chromakey", "chroma", "key", "green", "greenkey", "크로마키"].includes(key)) return "chromakey";
-  if (["clean", "fullscreen", "full", "media", "image", "video", "score", "nochromakey", "no-chromakey", "풀스크린", "전체화면"].includes(key)) return "clean";
-  return "";
-}
-
 function presenterSlideRenderClass(slide) {
   const layout = presenterSlideLayout(slide);
   const elementType = presenterSlideElementType(slide);
@@ -2037,7 +2019,7 @@ function presenterFixedTitleText(item = {}) {
 function resolvePresenterServiceItemContentState(item = {}, memo = emptyServiceItemMemo(), song = null, service = null) {
   const elementType = serviceMemoElementType(memo);
   const inputMode = serviceMemoInputMode(memo, item);
-  const praiseInputMode = serviceOfferingMode(item, memo) !== "video" && (isSongServiceLabel(item?.label) || isSpecialSongServiceItem(item))
+  const praiseInputMode = serviceItemSupportsHeaderAudio(item, memo)
     ? servicePraiseInputMode(item, memo, service)
     : "";
   const requiresSongSelection = serviceItemRequiresSongSelection(item, service);
@@ -2251,6 +2233,7 @@ function buildPresenterSlidesForServiceItem(item = {}, service, index, options =
   const section = presenterSectionForServiceItem(item, index, displayText, song, version);
   const presentation = normalizeServicePresentation(memo.presentation);
 
+  if (memoElementType === "praise" && presentation?.praiseFooter) section.praiseFooter = presentation.praiseFooter;
   if (memoElementType === "praise" && presentation?.backgroundVideo) section.backgroundVideo = presentation.backgroundVideo;
   const withIntro = (slides) => presenterSlidesWithIntroSlide(item, section, index, memo,
     memoElementType === "praise"

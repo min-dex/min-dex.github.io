@@ -169,9 +169,14 @@
     return true;
   }
   async function refreshBulletin(id){
-    if(state.module==='bulletin'&&!await savedBulletinList.load({force:true}))return false;
+    // Neither the open editor nor its draft guard depends on sidebar pagination.
     const active=controller(),target=active?.remoteIdentity();
-    return target?.kind==='bulletin'&&(id==='all'||target.recordId===id)?active.refreshRemote('bulletin',target.recordId):true;
+    const refresh=target?.kind==='bulletin'&&(id==='all'||target.recordId===id);
+    const [listed,updated]=await Promise.all([
+      state.module==='bulletin'?savedBulletinList.load({force:true}):true,
+      refresh?active.refreshRemote('bulletin',target.recordId):true
+    ]);
+    return listed&&updated;
   }
   async function refreshCalendar(){
     const client=state.client,project=state.config.url,context=entryContext(),revision=edit,before=state.calendarData;
@@ -234,6 +239,33 @@
     render();restoreDetailViewportSnapshot(viewport);if(refs.songList&&top!=null)refs.songList.scrollTop=top;
     return true;
   }
+  const refreshButton = document.querySelector('#refreshDataBtn');
+  refreshButton?.addEventListener('click', async () => {
+    if (refreshButton.disabled) return;
+    if (!state.client) return showToast('서버 연결을 확인해 주세요.', 'error');
+    if (isPresenterOutputWindowOpen() || state.presenter.outputPendingAt)
+      return showToast('송출 중에는 현재 화면을 유지합니다.', 'info');
+    if (hasDirtyChanges() || document.querySelector('[data-input-status="modified"],[data-input-status="error"]'))
+      return showToast('편집한 내용을 먼저 저장해 주세요.', 'info');
+    if (busy || entryBlocked()) return showToast('지금은 새로고침할 수 없어요. 잠시 후 다시 시도해 주세요.', 'info');
+    const context = entryContext();
+    busy = refreshButton.disabled = true;
+    refreshButton.setAttribute('aria-busy', 'true');
+    try {
+      const selected = ['service', 'presenter'].includes(state.module) && state.selectedServiceId && !isSetlistArchiveView();
+      if (!selected) window.MINDEX_SERVICE_LIST_LIVE?.invalidate();
+      const done = selected
+        ? await window.MINDEX_SERVICE_ENTRY.check(state.selectedServiceId, undefined, {background: true})
+        : await refreshEntry({context});
+      if (context === entryContext()) showToast(done ? '최신 데이터를 확인했어요.' : '데이터 확인을 마치지 못했어요. 다시 시도해 주세요.', done ? 'info' : 'error');
+    } catch {
+      showToast('서버 데이터를 불러오지 못했어요.', 'error');
+    } finally {
+      busy = refreshButton.disabled = false;
+      refreshButton.removeAttribute('aria-busy');
+      if (pending.size) schedule();
+    }
+  });
   function enter(){
     pending.set('entry',{kind:'entry',project:state.config.url,context:entryContext()});
     window.MINDEX_SERVICE_LIST_LIVE?.invalidate();

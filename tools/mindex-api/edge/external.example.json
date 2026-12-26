@@ -1,0 +1,15 @@
+{
+  "name": "mindex-external",
+  "main": "external.mjs",
+  "compatibility_date": "2026-03-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [],
+  "vars": {
+    "API_ORIGIN": "https://api.example.invalid",
+    "TENANT_ID": "",
+    "WEB_ORIGINS": ""
+  },
+  "services": [{"binding":"CATALOG","service":"mindex-catalog"}],
+  "d1_databases": [{"binding":"ACCESS","database_name":"mindex-external-access","database_id":"REPLACE_WITH_PRIVATE_ACCESS_DB_ID"}]
+}

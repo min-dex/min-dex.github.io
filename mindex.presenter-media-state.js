@@ -259,6 +259,113 @@ async function commitPresenterVideoSeek(input) {
   finally { delete input._videoSeekPending; delete input._videoSeekOwner; renderGlobalPlaybackControls(); }
 }
 
+function bindGlobalPlaybackControls() {
+  const root = document.getElementById("globalPlaybackControls");
+  if (!root) return;
+  root.addEventListener("click", handleGlobalPlaybackAction);
+  bindDetailInteractionRoot(root);
+  root.addEventListener("beforetoggle", (event) => {
+    if (event.target.id === "globalPlaybackPanel" && event.newState === "open") positionGlobalPlaybackPanel();
+  }, true);
+  window.addEventListener("resize", () => {
+    if (document.getElementById("globalPlaybackPanel")?.matches(":popover-open")) positionGlobalPlaybackPanel();
+  });
+  root.addEventListener("toggle", (event) => {
+    if (event.target.id !== "globalPlaybackPanel" || event.newState !== "closed") return;
+    if (document.activeElement === document.body || event.target.contains(document.activeElement)) {
+      visibleGlobalPlaybackTrigger()?.focus({ preventScroll: true });
+    }
+  }, true);
+  root.addEventListener("keydown", (event) => {
+    const panel = document.getElementById("globalPlaybackPanel");
+    if (event.key !== "Escape" || !panel?.matches(":popover-open")) return;
+    event.preventDefault();
+    event.stopPropagation();
+    panel.hidePopover();
+    visibleGlobalPlaybackTrigger()?.focus({ preventScroll: true });
+  });
+}
+
+function handleGlobalPlaybackAction(event) {
+  // Safari does not focus buttons on pointer clicks. Give the native popover
+  // a stable return target without overriding outside-click focus.
+  event.target.closest('.global-playback-trigger')?.focus({ preventScroll: true });
+  const button = event.target.closest("[data-global-playback-action]");
+  if (!button) return;
+  const action = button.dataset.globalPlaybackAction;
+  if (action.startsWith("video-")) { void runPresenterManagedVideoAction(action.slice(6)); return; }
+  if (!["toggle", "stop"].includes(action)) return;
+  const music = state.serviceMusic;
+  const binding = serviceMusicSourceIsSlotOwned() || music.sourceKey === DAWN_BGM.source ? {
+    serviceMusicSource: music.sourceKey,
+    serviceMusicServiceId: music.ownerServiceId,
+    serviceMusicLabel: music.sourceLabel,
+    serviceMusicRepeatAllowed: String(music.repeatAllowed !== false),
+  } : null;
+  void runServiceMusicAction(action, binding);
+}
+
+function visibleGlobalPlaybackTrigger() {
+  return [...document.querySelectorAll(".global-playback-trigger, [data-presenter-music-manager]")].find(button => button.getClientRects().length);
+}
+
+function positionGlobalPlaybackPanel() {
+  const panel = document.getElementById("globalPlaybackPanel");
+  const trigger = visibleGlobalPlaybackTrigger();
+  if (!panel || !trigger) return;
+  const rect = trigger.getBoundingClientRect();
+  const top = Math.min(rect.bottom + 8, window.innerHeight - 40);
+  panel.style.left = `clamp(8px, ${rect.left}px, calc(100vw - min(320px, calc(100vw - 16px)) - 8px))`;
+  panel.style.top = `${top}px`;
+  panel.style.maxHeight = `${Math.max(24, window.innerHeight - top - 8)}px`;
+}
+
+function renderGlobalPlaybackControls() {
+  syncServiceMusicVolumeControls();
+  const root = document.getElementById("globalPlaybackControls");
+  if (!root) return;
+  const music = state.serviceMusic;
+  const hasMusic = Boolean(music.sourceKey && music.audio);
+  const musicState = music.fadeStop ? "음악 서서히 정지 중" : music.pending ? "음악 준비 중" : music.playing ? "음악 재생 중"
+    : music.audio?.currentTime ? "음악 일시정지" : "음악 정지";
+  const toggleLabel = music.pending ? "음악 준비 취소" : music.playing ? "음악 일시정지" : "음악 재생";
+  const icon = music.pending ? "loader-circle" : music.playing ? "pause" : "play";
+  const video = presenterManagedVideoState();
+  const available = hasMusic || !!video || state.module === "presenter";
+  const html = `<button class="icon-btn global-playback-trigger" type="button" popovertarget="globalPlaybackPanel" title="미디어 관리" aria-label="미디어 관리" data-active="${Boolean(music.playing || music.pending || video?.status === "playing")}"><i data-lucide="video"></i><span class="global-playback-indicator" aria-hidden="true"></span></button>
+    <section id="globalPlaybackPanel" class="global-playback-panel" popover aria-label="미디어 관리">
+      <header class="global-playback-panel-head"><strong>미디어 관리</strong><button class="icon-btn" type="button" popovertarget="globalPlaybackPanel" popovertargetaction="hide" aria-label="미디어 관리 닫기"><i data-lucide="x"></i></button></header>
+      <section class="global-media-section" aria-label="음원"><h3>음원</h3>
+      <p class="global-playback-empty" ${hasMusic ? "hidden" : ""}>선택된 음악이 없습니다.</p>
+      <div class="global-playback-group" role="group" aria-label="현재 음악" ${hasMusic ? "" : "hidden"}>
+        <span class="global-playback-label"><span class="global-playback-name">${escapeHtml(music.sourceLabel || music.fileName || "음악")}</span><span class="global-playback-state" role="status">${musicState}</span></span>
+      </div>
+      ${globalThis.MindexSongTiming?.transport() || ""}
+      <div class="global-playback-volume" ${hasMusic ? "" : "hidden"}>${renderServiceMusicVolumeControl()}</div>
+      <div class="global-playback-actions" role="group" aria-label="음악 재생 제어" ${hasMusic ? "" : "hidden"}>
+        <button type="button" class="btn secondary" data-global-playback-action="toggle" title="${toggleLabel}" aria-label="${toggleLabel}" aria-pressed="${Boolean(music.playing)}"><i data-lucide="${icon}"></i><span>${music.pending ? "준비 취소" : music.playing ? "일시정지" : "재생"}</span></button>
+        <button type="button" class="btn secondary global-playback-stop" data-global-playback-action="stop" aria-label="음악 정지" ${music.pending || music.playing || music.audio?.currentTime ? "" : "disabled"}><i data-lucide="square"></i><span>정지</span></button>
+        <label class="global-playback-fade-stop"><input type="checkbox" data-service-music-fade-stop${music.fadeStopEnabled ? " checked" : ""}>페이드아웃 정지</label>
+      </div>
+      </section>
+      ${renderPresenterVideoManagement(video)}
+    </section>`;
+  if (!available) root.querySelector(':popover-open')?.hidePopover();
+  root.hidden = !available;
+  if (root._playbackMarkup === html) { syncPresenterVideoTransport(video); return; }
+  root._playbackMarkup = html;
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  refreshIcons(template.content);
+  if (root.childNodes.length) {
+    const next = root.cloneNode(false);
+    next.append(template.content);
+    patchPresenterControlTree(root, next);
+  } else root.append(template.content);
+  if (root.querySelector(":popover-open")) positionGlobalPlaybackPanel();
+  syncPresenterVideoTransport(video);
+}
+
 function presenterManagedVideoState() {
   const serviceId = state.presenter.serviceId;
   if (!serviceId || !presenterControllerIsLive(serviceId) || !isPresenterOutputWindowOpen()) return null;
@@ -511,6 +618,105 @@ function presenterFreePrayerDisplayItem(original, service) {
   };
 }
 
+async function uploadServiceItemAudioAsset(input) {
+  const file = input?.files?.[0];
+  const serviceId = input?.dataset?.serviceId || state.selectedServiceId;
+  const index = Number(input?.dataset?.serviceItemIndex);
+  const elementId = input?.dataset?.audioItemId;
+  const items = getServiceItems(serviceId);
+  const item = elementId ? items.find(row => row.id === elementId) : items[index];
+  if (!file || !item || !serviceItemSupportsHeaderAudio(item)) {
+    showToast("찬양/특송 항목에만 음원을 붙일 수 있습니다.", "error");
+    if (input) input.value = "";
+    return false;
+  }
+  if (presenterReferenceMediaKindForFile(file) !== "audio") {
+    showToast("음원 파일만 선택해 주세요.", "error");
+    input.value = "";
+    return false;
+  }
+  if (Number(file.size) > presenterMediaMaxBytesForKind("audio")) {
+    showToast(`음원 파일은 ${presenterMediaMaxSizeLabel("audio")} 이하로 올려 주세요.`, "error");
+    input.value = "";
+    return false;
+  }
+  if (!state.client?.storage) {
+    showToast("미디어 저장소에 연결되지 않았습니다. 연결 상태를 확인해 주세요.", "error");
+    input.value = "";
+    return false;
+  }
+
+  input.disabled = true;
+  const originalMemo = item.memo;
+  const storage = state.client.storage.from(PRESENTER_MEDIA_STORAGE_BUCKET);
+  let uploadedPath = "";
+  let saveAttempted = false;
+  try {
+    const path = presenterReferenceMediaUploadPath(serviceId, item, file);
+    const { error } = await storage
+      .upload(path, file, { cacheControl: PRESENTER_MEDIA_CACHE_CONTROL, contentType: file.type || undefined, upsert: false });
+    if (error) throw error;
+    uploadedPath = path;
+    const { data } = storage.getPublicUrl(path);
+    const url = String(data?.publicUrl || "").trim();
+    if (!url) throw new Error("업로드한 음원의 공개 주소를 만들지 못했습니다.");
+
+    const targetItem = getServiceItems(serviceId).find(candidate => candidate.id === item.id);
+    if (!targetItem) throw new Error("찬양 항목을 다시 찾지 못했습니다.");
+    if (targetItem.memo !== originalMemo || !serviceItemSupportsHeaderAudio(targetItem)) {
+      throw new Error("업로드 중 항목이 변경됐습니다. 내용을 확인한 뒤 음원을 다시 선택해 주세요.");
+    }
+    const memo = parseServiceItemMemo(targetItem.memo);
+    memo.audioAsset = { kind: "audio", name: file.name, url };
+    targetItem.memo = serializeServiceItemMemo(memo);
+    targetItem._worshipElementTemplateModified = true;
+    state.dirty.service = true;
+    markServiceElementDirty(serviceId, targetItem);
+    const targetIndex = getServiceItems(serviceId).findIndex((candidate) => candidate.id === targetItem.id);
+    if (targetIndex < 0) throw new Error("저장할 예배 항목을 다시 찾지 못했습니다.");
+    saveAttempted = true;
+    const saved = await saveServiceItemMutation(serviceId, targetIndex, { silent: true, renderAfterSave: false, throwOnError: true });
+    if (!saved) throw new Error("음원 연결을 저장하지 못했습니다. 입력을 유지했으니 다시 저장해 주세요.");
+    renderCurrentServiceModuleDetail();
+    renderServiceList();
+    showToast("음원을 등록했습니다. 입력창 아래에서 관리할 수 있어요.");
+    return true;
+  } catch (error) {
+    if (uploadedPath && !saveAttempted) {
+      try {
+        await storage.remove([uploadedPath]);
+      } catch (cleanupError) {
+        console.warn("Failed to clean up uploaded service audio after save failure.", cleanupError);
+      }
+    }
+    showToast(error?.message || "음원 파일을 올리지 못했습니다.", "error");
+    return false;
+  } finally {
+    input.disabled = false;
+    input.value = "";
+  }
+}
+
+async function clearServiceItemAudioAsset(serviceId = state.selectedServiceId, index = -1) {
+  const items = getServiceItems(serviceId);
+  const item = items[index];
+  if (!item || !serviceItemSupportsHeaderAudio(item)) return;
+  const memo = parseServiceItemMemo(item.memo);
+  const audioName = normalizeServiceAudioAsset(memo.audioAsset).name || "연결된 음원";
+  if (!window.confirm(`"${audioName}" 음원 연결을 해제할까요?`)) return;
+  memo.audioAsset = { kind: "", name: "", url: "" };
+  item.memo = serializeServiceItemMemo(memo);
+  item._worshipElementTemplateModified = true;
+  state.dirty.service = true;
+  markServiceElementDirty(serviceId, item);
+  refreshPresenterForService(serviceId);
+  const saved = await saveServiceItemMutation(serviceId, index, { silent: true, renderAfterSave: false });
+  if (!saved) return showToast("음원 연결 해제를 저장하지 못했습니다.", "error");
+  renderCurrentServiceModuleDetail();
+  renderServiceList();
+  showToast("음원 연결을 해제했습니다.");
+}
+
 function renderPresenterBoardItemAudioControls(serviceId, context = {}, options = {}) {
   if (!context || !serviceItemSupportsHeaderAudio(context.item)) return "";
   const memo = parseServiceItemMemo(context.item.memo);
@@ -537,7 +743,7 @@ function renderPresenterBoardItemAudioControls(serviceId, context = {}, options 
             data-service-id="${escapeAttr(serviceId)}" data-service-item-index="${context.index}"
           aria-label="음원 연결 해제" title="음원 연결 해제"><i data-lucide="x"></i></button>` : ""}
         ${childrenAudio ? "" : `<label class="svc-board-subgroup-audio-upload svc-editor-action" title="${source ? "음원 교체" : "음원 추가"}">
-          <input type="file" accept="${SERVICE_ITEM_AUDIO_ACCEPT}" data-service-item-audio-file
+          <input type="file" accept="${SERVICE_ITEM_AUDIO_ACCEPT}" data-service-item-audio-file data-audio-item-id="${escapeAttr(context.item.id)}"
             data-service-id="${escapeAttr(serviceId)}" data-service-item-index="${context.index}" />
           <span>${source ? "교체" : "음원"}</span>
         </label>`}

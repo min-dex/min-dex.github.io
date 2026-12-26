@@ -1,5 +1,6 @@
 """Independent browser profiles: private handoff updates never replace editing state."""
-import json
+import json,os
+os.environ["MINDEX_SMOKE_OFFLINE"]="1"
 from urllib.parse import urlsplit
 from smoke_app import start_local_app_server,sync_playwright,launch_chromium
 server,url=start_local_app_server();origin=urlsplit(url).netloc
@@ -92,13 +93,23 @@ try:
       getServiceItems=id=>state.serviceItems[id];window.render=()=>{};updateSaveState=()=>{};
       const draft={schema:1,module:'service',id,savedAt:new Date().toISOString(),base:'old',fields:[],
         value:{service:{...svc,_worshipSourceRef:{}},items:[{id:'i',service_id:id,label:'광고',raw_title:'지난 입력'}],serviceTypes:[]}};
-      await MINDEX_SERVER_STORAGE.setItem('local','mindex.editor.draft.v2:service:'+id+':fixture',JSON.stringify(draft));
+      window.fixtureDraft=draft;
+      const same={...draft,value:dirtyModuleValue('service'),sourceText:serviceSourceTextareaForService(id)?.value};
+      await MINDEX_SERVER_STORAGE.setItem('local','mindex.editor.draft.v2:service:'+id+':same',JSON.stringify(same));
       const host=document.createElement('div');host.innerHTML=renderPresenterSidebarServiceSummary(svc);document.body.append(host);
     }""")
     b.set_viewport_size({'width':390,'height':844})
+    assert not b.locator('[data-service-recovery]').is_visible()
+    b.locator('.service-more summary').click()
+    b.locator('[data-service-recovery]').click()
+    assert '다른 복구본이 없습니다' in b.locator('.service-more [role=status]').inner_text()
+    b.evaluate("()=>MINDEX_SERVER_STORAGE.setItem('local','mindex.editor.draft.v2:service:w-recover:fixture',JSON.stringify(window.fixtureDraft))")
+    b.locator('[data-service-recovery]').evaluate('el=>el.click()')
+    assert not b.locator('dialog.service-recovery').count()
     b.locator('[data-service-recovery]').click()
     popup=b.locator('dialog.service-recovery')
     assert popup.is_visible()
+    assert popup.locator("option").count()==1
     assert '지난 입력' in popup.locator('textarea').last.input_value()
     assert popup.evaluate('el=>el.scrollWidth<=el.clientWidth+1')
     b.evaluate("state.serviceItems['w-recover'][0].raw_title='추가 입력'")
@@ -107,6 +118,10 @@ try:
     popup.get_by_text('닫기',exact=True).click()
     popup.wait_for(state='detached')
     b.locator('[data-service-recovery]').click()
+    assert popup.locator('option').count()==2
+    if '지난 입력' not in popup.locator('textarea').last.input_value():
+     popup.locator('select').select_option(index=1)
+    assert '지난 입력' in popup.locator('textarea').last.input_value()
     confirm[0]=False
     popup.get_by_text('편집창에 덮어쓰기',exact=True).click()
     assert '취소' in popup.locator('[role=status]').inner_text()

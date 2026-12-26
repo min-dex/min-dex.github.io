@@ -10,7 +10,7 @@ def main():
                 page = browser.new_page(viewport={'width': 1920, 'height': 1080})
                 page.route('**/*supabase*/**', lambda route: route.abort())
                 page.goto(url, wait_until='domcontentloaded')
-                page.wait_for_function("typeof renderPresenterSlideFrame === 'function' && typeof PRESENTER_ELEMENT_TYPES !== 'undefined' && typeof PRESENTER_SLIDE_LAYOUTS !== 'undefined'")
+                page.wait_for_function("typeof compactSearchValue === 'function' && !document.body.classList.contains('ui-booting') && typeof renderPresenterSlideFrame === 'function' && typeof PRESENTER_ELEMENT_TYPES !== 'undefined' && typeof PRESENTER_SLIDE_LAYOUTS !== 'undefined'")
                 result = page.evaluate('''() => {
                   const root=document.createElement('div');
                   root.className='presenter-output-root no-chromakey';
@@ -29,9 +29,9 @@ def main():
                       const detail=root.querySelector('.presenter-fullscreen-song-detail');
                       if(detail?.textContent!=='Original title') throw Error('Missing song detail');
                       const detailSize=parseFloat(getComputedStyle(detail).fontSize),headingSize=parseFloat(getComputedStyle(heading).fontSize);
-                      if(Math.abs(detailSize-60*width/1920)>.1 || getComputedStyle(detail).fontWeight!=='700' || getComputedStyle(title).fontWeight!=='800') throw Error('Incorrect type hierarchy');
-                      // The shared fullscreen heading is one note above the title.
-                      if(heading?.textContent!=='♬' || title?.textContent!=='하늘 보좌') throw Error('Missing title or repeated note');
+                      if(Math.abs(detailSize-80*width/1920)>.1 || Math.abs(detailSize-headingSize)>.1 || getComputedStyle(detail).fontWeight!=='600' || getComputedStyle(title).fontWeight!=='800') throw Error('Incorrect type hierarchy');
+                      // A section song keeps its order heading and one note on the title.
+                      if(heading?.textContent!==presenterOrderDisplayLabel(label) || title?.textContent.trim()!=='♬ 하늘 보좌') throw Error('Incorrect section title '+JSON.stringify([heading?.textContent,title?.textContent]));
                       const h=heading.getBoundingClientRect(),t=title.getBoundingClientRect(),r=root.getBoundingClientRect();
                       if(h.height<=0 || h.bottom>t.top+1 || h.left<r.left-1 || h.right>r.right+1 || t.bottom>r.bottom+1) throw Error('Clipped or overlapping: '+label+' '+width);
                       const d=detail.getBoundingClientRect();
@@ -45,7 +45,7 @@ def main():
                   const html=renderPresenterSlideFrame(special,{noChromakey:true});
                   if(!html.includes('찬양대') || html.includes('presenter-fullscreen-song-heading')) throw Error('Special assignee changed');
                   if(presenterSongTitleDetail({title:'나 이제 주님의 새 생명 얻은 몸',hymn_no:'436'},{name:'새찬송가'})!=='새찬송가 436장') throw Error('Hymn detail');
-                  if(presenterSongTitleDetail({original_title:'Original',subtitle:'Subtitle'})!=='Original') throw Error('Original precedence');
+                  if(presenterSongTitleDetail({original_title:'Original',subtitle:'Subtitle'})!=='Subtitle') throw Error('Subtitle precedence');
                   if(presenterSongTitleDetail({original_title:' ',subtitle:'Subtitle'})!=='Subtitle') throw Error('Subtitle fallback');
                   if(presenterSongTitleDetail({title:'Only title'})!=='') throw Error('Empty detail');
                   for(const label of ['특송','봉헌특송']) {
@@ -68,7 +68,7 @@ def main():
                     if(root.querySelector('.presenter-fullscreen-song-detail').textContent!=='새찬송가 436장') throw Error('Missing hymn detail');
                     if(!renderPresenterSlideFrame(slides[1],{}).includes('436')) throw Error('Chromakey number removed');
                   }
-                  for(const [song,expected] of [[{original_title:'Original',subtitle:'Subtitle'},'Original'],[{subtitle:'Subtitle'},'(Subtitle)'],[{original_title:' ',subtitle:'Subtitle'},'(Subtitle)']]) {
+                  for(const [song,expected] of [[{original_title:'Original',subtitle:'Subtitle'},'(Subtitle)'],[{original_title:'Original'},'Original'],[{subtitle:'Subtitle'},'(Subtitle)'],[{original_title:' ',subtitle:'Subtitle'},'(Subtitle)']]) {
                     const slide=presenterSongTitleSlide({label:'찬양 1'},{}, {...song,title:'곡명'}, {},'곡명',0);
                     root.innerHTML=renderPresenterSlideFrame(slide,{noChromakey:true});
                     if(root.querySelector('.presenter-fullscreen-song-detail')?.textContent!==expected) throw Error('Detail punctuation');

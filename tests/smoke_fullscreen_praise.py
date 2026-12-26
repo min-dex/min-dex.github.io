@@ -194,6 +194,52 @@ def main():
                   const item={id:'fixture',label:'찬양',memo:serializeServiceItemMemo({elementType:'praise'})};
                   const controls=renderPresenterPresentationControls(item,0,'fixture');
                   check(!controls.includes('카메라 자막')&&controls.includes('data-praise-background-file'),'editable controls');
+                  const panel=document.createElement('div');panel.innerHTML=controls;
+                  const picker=panel.querySelector('[data-shared-background]');
+                  check(picker && PRAISE_BACKGROUNDS.length===3 && PRAISE_BACKGROUNDS.every(bg=>bg.url.includes('/shared/backgrounds/v1/')&&controls.includes(bg.url)),'shared catalog');
+                  const styledItem={...item};
+                  applyServiceItemMetadataField(styledItem,{dataset:{serviceItemField:'background_video'},value:PRAISE_BACKGROUNDS[1].url});
+                  applyServiceItemMetadataField(styledItem,{dataset:{serviceItemField:'praise_footer'},value:'youth'});
+                  const styleMemo=parseServiceItemMemo(styledItem.memo);
+                  const styledConfig=serviceElementConfigForSave({},styleMemo,{item:styledItem});
+                  check(styledConfig.presentation.praiseFooter==='youth'&&styledConfig.presentation.backgroundVideo===PRAISE_BACKGROUNDS[1].url,'preserve both style and background');
+                  const lyric={...videoSlide,type:'lyrics',songTitle:'',songTitleContent:null,songPosition:{title:'곡명',labels:['V','C'],index:0},praiseFooter:'youth'};
+                  mini.innerHTML=renderPresenterSlideFrame(lyric,{noChromakey:true});document.body.append(mini);
+                  const annual={...lyric,praiseFooter:'',text:'테스트'};
+                  const full={noChromakey:true,serviceDate:'2027-01-01',transitionLogo:{url:'assets/mindex-cross.svg'}};
+                  const sample=document.createElement('div');document.body.append(sample);
+                  for(const type of ['lyrics','title-assignee']){
+                    sample.innerHTML=renderPresenterSlideFrame({...annual,type},full);
+                    check(getComputedStyle(sample.querySelector('.presenter-slide')).fontFamily.includes('Paperlogy'),'fullscreen typography '+type);
+                    check(!sample.querySelector('.presenter-lyric-service-name, .presenter-annual-lyric-logo'),'transition logo on content');
+                    check(!sample.textContent.includes('청소년부'),'department inferred');
+                  }
+                  for(const change of [{noChromakey:false},{emergencyMode:true},{serviceDate:'2026-12-31'},{serviceDate:'2028-01-01'},{serviceDate:''}]){
+                    const frame=renderPresenterSlideFrame(annual,{...full,...change});
+                    check(!frame.includes('fullscreen-2027')&&!frame.includes('annual-lyric-logo'),'template leaked');
+                  }
+                  check(renderPresenterSlideFrame(annual,{...full,transitionLogo:null}).includes('presenter-lyric-song-steps'),'missing logo hid song form');
+                  check(renderPresenterSlideFrame(lyric,full).includes('TOV 청소년부'),'manual override lost');
+                  for(const serviceDate of ['2026-12-23','2027-12-23']){
+                    for(const transitionLogo of [null,full.transitionLogo]){
+                      sample.innerHTML=renderPresenterSlideFrame(annual,{...full,serviceDate,transitionLogo});
+                      check(sample.querySelector('.presenter-lyric-song-steps [aria-current]') && !sample.innerHTML.includes('mindex-cross.svg'),'transition logo replaced song form');
+                      check(renderPresenterSlideFrame(annual,{...full,serviceDate,transitionLogo})===renderPresenterSlideFrame(annual,{...full,serviceDate,transitionLogo:null}),'transition logo changed lyrics');
+                      const top=getComputedStyle(sample.querySelector('.presenter-lyric-song-name'));
+                      const bottom=getComputedStyle(sample.querySelector('.presenter-lyric-song-steps, .presenter-lyric-service-name'));
+                      for(const prop of ['fontSize','fontWeight','opacity','lineHeight','left','right'])check(top[prop]===bottom[prop],serviceDate+' '+prop);
+                      check(top.top===bottom.bottom&&top.fontSize==='36px'&&top.fontWeight==='500'&&top.opacity==='0.9','fullscreen metadata '+serviceDate+' '+top.fontSize+' '+top.top+' '+bottom.bottom);
+                    }
+                  }
+                  sample.remove();
+                  const badge=mini.querySelector('.presenter-lyric-service-name');
+                  check(badge?.getAttribute('aria-label')==='TOV 청소년부'&&badge.querySelector('svg')&&getComputedStyle(badge).position==='absolute','department mark');
+                  check(getComputedStyle(mini.querySelector('.presenter-slide')).fontFamily.includes('Paperlogy'),'department typeface');
+                  check(!mini.textContent.includes('ON FIRE')&&!mini.querySelector('.presenter-lyric-song-steps'),'foreign footer');
+                  mini.remove();
+                  for(const opts of [{noChromakey:false},{noChromakey:true,emergencyMode:true}])check(!renderPresenterSlideFrame(lyric,opts).includes('TOV 청소년부'),'unsafe overlay');
+                  applyServiceItemMetadataField(styledItem,{dataset:{serviceItemField:'praise_footer'},value:''});
+                  check(parseServiceItemMemo(styledItem.memo).presentation.backgroundVideo===PRAISE_BACKGROUNDS[1].url&&!parseServiceItemMemo(styledItem.memo).presentation.praiseFooter,'reset damaged video');
                   const fixtureId='11111111-1111-4111-8111-111111111111';
                   const target={id:'22222222-2222-4222-8222-222222222222',service_id:fixtureId,label:'찬양',raw_title:'곡',song_id:'linked-song',song_version_id:'linked-version',memo:serializeServiceItemMemo({elementType:'praise',inputMode:'lyrics_db',slides:['보존할 가사']})};
                   state.services=[{id:fixtureId,type_id:'special',date:'2026-11-03'}];state.serviceItems[fixtureId]=[target];state.selectedServiceId=fixtureId;
@@ -203,10 +249,29 @@ def main():
                     state.client={storage:{from:()=>({upload:async()=>({error:null}),getPublicUrl:()=>({data:{publicUrl:'https://example.com/loop.webm'}})})}};
                     saveServiceItemPatch=async(id,index)=>{saved=structuredClone(getServiceItems(id)[index]);return true};
                     renderCurrentServiceModuleDetail=()=>{};schedulePresenterRefreshForService=()=>{};showToast=message=>{notice=message};updateSaveState=()=>{};
+                    const savedCommit=saveCommittedServiceItem;
+                    try {
+                      const editor=document.createElement('div');
+                      editor.innerHTML=renderPresenterPresentationControls(target,0,fixtureId);
+                      const select=editor.querySelector('[data-shared-background]');
+                      let committed=false;
+                      saveCommittedServiceItem=(i,id)=>{committed=id===fixtureId&&Number(i)===0;};
+                      select.value=PRAISE_BACKGROUNDS[2].url;
+                      handleDetailChange({target:select});
+                      check(committed&&parseServiceItemMemo(getServiceItems(fixtureId)[0].memo).presentation?.backgroundVideo===select.value,'shared selection not committed');
+                      const style=editor.querySelector('[data-service-item-field="praise_footer"]');
+                      style.value='youth';
+                      handleDetailChange({target:style});
+                      select.value='clear';
+                      handleDetailChange({target:select});
+                      const cleared=parseServiceItemMemo(getServiceItems(fixtureId)[0].memo).presentation;
+                      check(cleared?.praiseFooter==='youth'&&!cleared.backgroundVideo,'clearing video reset department');
+                    } finally {saveCommittedServiceItem=savedCommit;}
                     const input={files:[new File(['fixture'],'loop.webm',{type:'video/webm'})],dataset:{serviceId:fixtureId,serviceItemId:target.id},value:'fixture'};
                     await uploadPresenterPraiseBackground(input);
                     check(saved?.song_id==='linked-song'&&saved.version_id==='linked-version','upload changed song link '+JSON.stringify({saved,notice}));
                     const savedMemo=parseServiceItemMemo(saved.memo);
+                    check(savedMemo.presentation.praiseFooter==='youth','upload reset department');
                     check(savedMemo.slides[0]==='보존할 가사'&&savedMemo.presentation.backgroundVideo==='https://example.com/loop.webm','upload changed lyrics or failed to attach background');
                   } finally {saveServiceItemPatch=originals.saveServiceItemPatch;renderCurrentServiceModuleDetail=originals.renderCurrentServiceModuleDetail;schedulePresenterRefreshForService=originals.schedulePresenterRefreshForService;showToast=originals.showToast;updateSaveState=originals.updateSaveState;}
                   return 'PASS fullscreen title, video config/source roundtrip, playback/isolation/reuse and upload preservation';

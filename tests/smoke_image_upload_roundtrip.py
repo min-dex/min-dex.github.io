@@ -27,6 +27,11 @@ def main():
                   state.client={storage:{from:()=>({
                     upload:async(path,file)=>{
                       items=structuredClone(items); // Projection rebuild while upload is pending.
+                      if(file.name==='race.png'){
+                        const edited=parseServiceItemMemo(items[0].memo);
+                        edited.asset.name='새로 입력한 제목';
+                        items[0].memo=serializeServiceItemMemo(edited);
+                      }
                       if(file.name===fail) return {error:new Error('upload failure')};
                       return {};
                     },
@@ -61,9 +66,31 @@ def main():
                   items[0].memo=serializeServiceItemMemo({elementType:'image',inputMode:'asset',
                     asset:{kind:'image',url:'https://example.test/legacy.png',name:'legacy.png'}});
                   fail='';
+                  const controls=()=>renderPresenterAssetUpload(items[0],0,parseServiceItemMemo(items[0].memo),sid);
+                  check(controls().includes('data-replace-image-id'),'missing replacement');
+                  const replace=name=>{const el=input([file(name)]);el.dataset.replaceImageId=items[0].id;return uploadServiceItemAssetFile(el)};
+                  await replace('cover.png');
+                  asset=parseServiceItemMemo(items[0].memo).asset;
+                  check(asset.name==='cover.png' && asset.slides.length===1 && asset.slides[0].name==='cover.png' && asset.url===asset.slides[0].url,'replacement appended');
+                  const replaced=items[0].memo;
+                  fail='failed.png';
+                  await replace(fail);
+                  check(items[0].memo===replaced,'failed replacement lost cover');
+                  const savedBeforeRace=saves;
+                  await replace('race.png');
+                  const current=parseServiceItemMemo(items[0].memo).asset;
+                  check(current.name==='새로 입력한 제목' && current.url===asset.url && saves===savedBeforeRace,'concurrent edit overwritten');
+                  check(removed.length===2 && removed[1].endsWith('race.png'),'staged image leaked');
+                  fail='';
+                  items[0].memo=serializeServiceItemMemo({elementType:'image',inputMode:'asset',
+                    asset:{kind:'image',url:'https://example.test/legacy.png',name:'legacy.png'}});
                   await uploadServiceItemAssetFile(input([file('new.png')]));
                   asset=parseServiceItemMemo(items[0].memo).asset;
                   check(asset.slides.length===2 && asset.slides[0].name==='legacy.png','legacy single image lost');
+                  check(!controls().includes('data-replace-image-id'),'multi-page deck replacement exposed');
+                  const multi=items[0].memo;
+                  await replace('unexpected.png');
+                  check(items[0].memo===multi,'stale replacement discarded multiple images');
                   const one=presenterElementSlideFromMemo(items[0],section,0,{elementType:'image',inputMode:'asset',
                     asset:{kind:'image',url:'https://example.test/stale.png',slides:[{url:'https://example.test/current.png'}]}},'광고',service);
                   check(one[0]?.imageSrc==='https://example.test/current.png','one-page deck ignored');

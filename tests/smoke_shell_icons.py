@@ -41,17 +41,21 @@ def main():
                             box = button.locator('svg').bounding_box()
                             assert box and box['width'] > 0 and box['height'] > 0
                         remote = page.locator('#remotePanelBtn')
-                        assert remote.get_attribute('aria-label') == '원격 조작'
-                        assert remote.get_attribute('title') == '원격 조작'
+                        assert remote.get_attribute('aria-label') == '원격 연결'
+                        assert remote.get_attribute('title') == '원격 연결'
                         assert remote.locator('svg.lucide-smartphone').count() == 1
-                        assert remote.inner_text() == ''
-                        metrics = page.evaluate("""() => ['remotePanelBtn', 'monitorPanelBtn'].map(id => {
+                        assert remote.text_content().strip() == '원격 연결'
+                        assert not remote.is_visible()
+                        assert page.locator('#refreshDataBtn + #saveAllBtn').count() == 1
+                        metrics = page.evaluate("""() => ['refreshDataBtn', 'monitorPanelBtn'].map(id => {
                             const button = document.getElementById(id), icon = button.querySelector('svg');
                             const b = getComputedStyle(button), i = getComputedStyle(icon);
                             return [b.width, b.height, b.padding, i.width, i.height, i.strokeWidth];
                         })""")
                         assert metrics[0] == metrics[1], metrics
+                        page.click('#monitorPanelBtn')
                         remote.click()
+                        assert not page.locator('.monitor-panel').is_visible()
                         assert page.locator('.remote-panel').evaluate('(el) => el.open')
                         assert 'PC에서 예배 화면을 열면 코드가 표시됩니다.' in page.locator('[data-remote-status]').text_content()
                         page.locator('[data-remote-close]').click()

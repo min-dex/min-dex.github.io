@@ -822,10 +822,11 @@ function isPresenterScriptureReadingSource(source = {}) {
 
 function buildPresenterCustomSlides(item, section, index) {
   if (isScriptureBodyServiceItem(item)) return [];
-  const slides = parseServiceItemMemo(item?.memo).slides;
+  const memo = parseServiceItemMemo(item?.memo);
+  const slides = memo.slides;
   if (!slides.length) return [];
   const label = item.label || "";
-  const songLikeItem = isSongServiceLabel(label) || isPresenterSpecialSongItem(item, section);
+  const songLikeItem = serviceMemoElementType(memo) === "praise" || isSongServiceLabel(label) || isPresenterSpecialSongItem(item, section);
   const lyricSlides = slides.map((block, blockIndex) => {
     const parsed = parsePresenterCustomSlideBlock(block);
     return {
@@ -1344,7 +1345,7 @@ function presenterSectionForServiceItem(item, index, displayText, song = null, v
   const linkedSongTitle = song ? presenterSongTitleDisplayTitle(song, version, displayText) : "";
   const linkedElementTitle = linkedSongTitle || (song ? presenterPraiseElementTitle(song, version, displayText) : "");
   const elementTitle = linkedElementTitle || serviceItemLiturgicalNavigationTitle(item) || [no, title].filter(Boolean).join(" ") || displayText || label || `항목 ${index + 1}`;
-  const sectionLabelText = cleanList([label, formHint]).join(" · ");
+  const sectionLabelText = cleanList([label, songFormDisplayText(formHint)]).join(" · ");
   // Count the source version, not the selected/repeated performance sequence.
   const verseForms = normalizeForms(version?.forms || []).filter((form) =>
     normalizePresenterFormPresetLabel(presenterFormDisplayLabel(form)).type === "verse");
@@ -1356,6 +1357,7 @@ function presenterSectionForServiceItem(item, index, displayText, song = null, v
     sectionKey: item?._worshipSectionKey || "",
     sectionLabel,
     sectionHeading: sectionLabel,
+    ...(item?._worshipSectionTemplateModified && item._worshipSectionTitle ? { sectionTitleModified: true } : {}),
     sectionFormHint: formHint,
     sectionRole: isMainPraiseServiceItem(item, { allowUnlabeled: true }) ? "main-praise" : "",
     sectionTitle: sectionLabel,
@@ -2803,7 +2805,7 @@ function presenterOutputFrameStateForSlide(slide, payload = {}) {
     ? [slide.formBackgroundImage] : presenterPayloadBackgroundImages(payload);
   const fallbackChromakey = Boolean(payload?.chromakey);
   const blackoutOutput = slide?.id === "presenter:safety-blank";
-  const slideChromakey = !blackoutOutput && presenterFrameSlideOutputContext(slide, fallbackChromakey) === "chromakey";
+  const slideChromakey = !blackoutOutput && presenterSlideOutputContext(slide, fallbackChromakey) === "chromakey";
   const cleanOutput = !slideChromakey;
   slide = presenterUnionStarlightView(slide, { ...payload, noChromakey: cleanOutput, emergencyMode });
   const generatedReadyOutput = slide?.type === "ready" && cleanOutput;
@@ -2838,8 +2840,8 @@ function presenterOutputFrameStateForSlide(slide, payload = {}) {
   };
 }
 
-function presenterFrameSlideOutputContext(slide, fallbackChromakey = true) {
-  const explicit = presenterFrameNormalizeOutputContext(
+function presenterSlideOutputContext(slide, fallbackChromakey = true) {
+  const explicit = normalizePresenterOutputContext(
     slide?.outputContext
     || slide?.output_context
     || slide?.presenterOutputContext
@@ -2866,7 +2868,7 @@ function presenterFrameSlideOutputContext(slide, fallbackChromakey = true) {
   return fallbackChromakey ? "chromakey" : "clean";
 }
 
-function presenterFrameNormalizeOutputContext(value = "") {
+function normalizePresenterOutputContext(value = "") {
   const key = compactSearchValue(value);
   if (!key) return "";
   if (["chromakey", "chroma", "key", "green", "greenkey", "크로마키"].includes(key)) return "chromakey";
@@ -2912,7 +2914,7 @@ function commitPresenterOutputFrame(root, payload, slide, frameState, token, opt
   const activeImageSource = presenterSlideImageSource(slide);
   const resume = matchingPresenterVideoResume(payload, slide);
   const renderSlide = resume ? { ...slide, playback: { ...slide.playback, autoplay: false } } : slide;
-  const html = slide ? renderPresenterSlideFrame(renderSlide, { noChromakey: frameState.noChromakey, emergencyMode: frameState.emergencyMode, serviceId: payload.serviceId, transitionLogo: payload.transitionLogo, presentationDesign: payload.presentationDesign, backgroundImages: payload.backgroundImages, backgroundImage: payload.backgroundImage }) : "";
+  const html = slide ? renderPresenterSlideFrame(renderSlide, presenterFrameOptions(payload, frameState)) : "";
   const commit = () => {
     if (token !== presenterOutputRenderState.token) return;
     const ended = root._presenterVideoEndFade;
@@ -2929,7 +2931,7 @@ function commitPresenterOutputFrame(root, payload, slide, frameState, token, opt
     nextLayer._childrenTimedSong = timedSong;
     nextLayer.dataset.presenterFrameKey = frameKey;
     nextLayer.dataset.songPositionKey = frameState.noChromakey && slide?.songPosition && slide.elementId
-      ? JSON.stringify([payload.serviceId, slide.elementId, slide.songPosition.versionId, slide.songPosition.title]) : "";
+      ? JSON.stringify([payload.serviceId, slide.elementId, slide.songPosition.versionId, slide.songPosition.title, slide.praiseFooter, payload.serviceDate]) : "";
     nextLayer.classList.add("is-next");
     activatePresenterOutputLayer(root, layers.active, nextLayer, frameState, token, () => {
       fitPresenterChromakeyScriptureText(nextLayer, frameState);
@@ -3129,7 +3131,7 @@ function presenterOutputFrameKey(payload = {}, slide = null, frameState = {}) {
     slide.layout || "",
     slide.elementType || "",
     slide.outputContext || slide.output_context || "",
-    frameState.noChromakey ? [slide.songPosition, slide.lastVerseNumber] : "chromakey",
+    frameState.noChromakey ? [slide.songPosition, slide.lastVerseNumber, slide.praiseFooter, payload.serviceDate] : "chromakey",
     frameState.blankOutput ? `blank:${slide.transitionBlankTone || (slide.praiseTransitionBlank ? "praise" : "service")}` : "",
     frameState.emergencyMode && !frameState.mediaOutput && !frameState.videoOutput && !frameState.scoreOutput ? "emergency" : "",
     frameState.backgroundImage || "",
@@ -3138,11 +3140,7 @@ function presenterOutputFrameKey(payload = {}, slide = null, frameState = {}) {
     presenterMediaSourceIdentity(slide.videoSrc || ""),
     frameState.blankOutput ? normalizePresenterTransitionLogo(payload.transitionLogo) : "",
     normalizePresenterServiceDesign(payload.presentationDesign),
-    [slide.title, slide.subtitle, slide.text, slide.bodyText, slide.marker, slide.label],
-    [slide.sectionKey || slide.section_key, slide.presenterRole, slide.sectionLabel, slide.sectionTitle, slide.sectionHeading],
-    [slide.assignee, slide.orderTitle, slide.contentTitle, slide.titlePresentation, slide.sermonSubtitle],
-    [slide.scriptureContext, slide.translationLabel, slide.scriptureReadingFinal, slide.referenceBook, slide.referenceRange,
-      slide.scriptureVerse, slide.scriptureVerseEnd, slide.citationBodyText],
+    presenterFrameContent(slide),
     frameState.videoOutput ? slide.playback : "",
   ]);
 }
@@ -4135,52 +4133,6 @@ function trimPresenterOutputImagePreloadCache() {
     .forEach(([source]) => presenterOutputImagePreloadCache.delete(source));
 }
 
-function normalizePresenterTransitionLogo(value) {
-  if (!value || typeof value !== "object") return null;
-  const url = normalizePresenterMediaSource(value.url);
-  if (!url || !presenterMediaSourceIsImage(url)) return null;
-  const bounded = (key, fallback, min, max) => typeof value[key] === "number" && Number.isFinite(value[key])
-    ? Math.min(max, Math.max(min, value[key])) : fallback;
-  return { url, originX: bounded("originX", 50, 0, 100), originY: bounded("originY", 50, 0, 100),
-    width: bounded("width", 255, 32, 960), height: bounded("height", 450, 32, 960) };
-}
-
-function renderPresenterTransitionLogo(slide, options = {}) {
-  if (!options.noChromakey || slide?.id === "presenter:safety-blank" || slide?.formBackgroundImage
-    || presenterSlideLayout(slide) !== PRESENTER_SLIDE_LAYOUTS.BLANK) return "";
-  const logo = normalizePresenterTransitionLogo(options.transitionLogo);
-  if (!logo) return "";
-  const style = `--transition-logo-width:${logo.width};--transition-logo-height:${logo.height};`
-    + `--transition-logo-x:${logo.originX}%;--transition-logo-y:${logo.originY}%;`
-    + `--transition-logo-left:${-logo.width / 2};--transition-logo-top:${-logo.height / 2};`;
-  return `<img class="presenter-transition-logo" src="${escapeAttr(logo.url)}" alt="" aria-hidden="true" style="${style}" />`;
-}
-
-// Reusable service artwork settings. Selection belongs to the authored service,
-// never to an event ID, church preset or a runtime title match.
-function normalizePresenterServiceDesign(value) {
-  if (!value || typeof value !== "object") return null;
-  const color = (input, fallback) => /^#[0-9a-f]{6}$/i.test(String(input || "")) ? input : fallback;
-  const sectionKeys = Array.isArray(value.sectionKeys) ? value.sectionKeys.filter(key => typeof key === "string" && /^[a-z0-9_-]+$/.test(key)).slice(0, 24) : [];
-  const songTitleStyle = value.songTitleStyle === "note-title" ? "note-title" : "";
-  if (!sectionKeys.length && !songTitleStyle) return null;
-  const logo = normalizePresenterMediaSource(value.logo);
-  return { sectionKeys, background: color(value.background, "#ffffff"), foreground: color(value.foreground, "#24211e"),
-    accent: color(value.accent, "#ad371d"), logo: logo && presenterMediaSourceIsImage(logo) ? logo : "",
-    showReadingEnd: value.showReadingEnd !== false, songTitleStyle };
-}
-
-function presenterServiceDesignForSlide(slide, options = {}) {
-  const design = normalizePresenterServiceDesign(options.presentationDesign);
-  const key = String(slide?.sectionKey || slide?.section_key || "");
-  const layout = presenterSlideLayout(slide);
-  if (!options.noChromakey || !design || !design.sectionKeys.includes(key)
-    || [PRESENTER_SLIDE_LAYOUTS.BLANK, PRESENTER_SLIDE_LAYOUTS.MEDIA].includes(layout)
-    || presenterSlideIsScoreLike(slide) || slide?.formBackgroundImage
-    || ["image", "video", "file", "audio"].includes(presenterSlideElementType(slide))) return null;
-  return design;
-}
-
 // Derived display data only; source worship items keep their stored shape.
 function presenterFullscreenSongTitleView(slide, options = {}) {
   if (!options.noChromakey || !slide || slide.autoTrailingBlank
@@ -4226,10 +4178,11 @@ function renderPresenterSlideFrame(slide, options = {}) {
     slide = { ...slide, suppressBackgroundImage: true, scriptureReadingFinal: design.showReadingEnd && slide.scriptureReadingFinal };
     options = { ...options, serviceDesignActive: true };
   }
+  const template = fullscreenDesignTemplate(slide, options);
   const slideClass = presenterSlideRenderClass(slide);
   const transitionLogo = slide?.songInstrumental && presenterSlideBackgroundVideoSource(slide, options.noChromakey) ? "" : renderPresenterTransitionLogo(slide, options);
   const blankKind = presenterUnionBlankKind(slide, options);
-  const extraClasses = [slide?.unionStarlightFallback ? "presenter-slide--union-starlight" : "", blankKind ? `presenter-slide--union-${blankKind}-blank` : "", presenterSlideExtraClasses(slide), options.serviceId === "99df9e1b-1716-41fb-9ea0-f5ca4c99ee45" ? "presenter-slide--on-fire" : "", transitionLogo ? "has-transition-logo" : "", design ? "presenter-slide--service-design" : ""].filter(Boolean).join(" ");
+  const extraClasses = [template?.className, praiseSlideFooter(slide, options) ? "presenter-slide--department-lyrics" : "", slide?.unionStarlightFallback ? "presenter-slide--union-starlight" : "", blankKind ? `presenter-slide--union-${blankKind}-blank` : "", presenterSlideExtraClasses(slide), options.serviceId === "99df9e1b-1716-41fb-9ea0-f5ca4c99ee45" ? "presenter-slide--on-fire" : "", transitionLogo ? "has-transition-logo" : "", design ? "presenter-slide--service-design" : ""].filter(Boolean).join(" ");
   const body = transitionLogo || renderPresenterSlideBody(slide, options);
   const sectionKey = String(slide?.sectionKey || slide?.section_key || "").trim();
   const presenterRole = normalizeServicePresenterRole(slide?.presenterRole);
@@ -5068,12 +5021,38 @@ function presenterSequenceTitleSlide(item, section, song, version, displayText, 
   };
 }
 
+// Mirrors shared/backgrounds/v1/catalog.json so the editor also works offline.
+const PRAISE_BACKGROUND_ROOT = "https://tdulobbnppmpiqqxbvqy.supabase.co/storage/v1/object/public/mindex-worship-media/shared/backgrounds/v1/";
+const PRAISE_BACKGROUNDS = [
+  ["잔잔한 별빛", "quiet-starlight-loop-v10.mp4"],
+  ["푸른 물결", "water-blue-slow-hq-upload-loop.mp4"],
+  ["황금빛 불씨", "golden-ember-slow-loop.mp4"],
+].map(([label, file]) => ({ label, url: PRAISE_BACKGROUND_ROOT + file }));
+
+const PRAISE_FOOTERS = {
+  youth: ["TOV", "청소년부"],
+  youngAdult: ["RIA", "청년부"],
+  children: ["꿈꾸는", "어린이부"],
+  preschool: ["쑥쑥", "유치부"],
+};
+
+function praiseFooterKey(key) {
+  return typeof key === "string" && Object.hasOwn(PRAISE_FOOTERS, key) ? key : "";
+}
+
+function praiseSlideFooter(slide, options) {
+  return options.noChromakey && !options.emergencyMode && slide?.type === "lyrics"
+    ? praiseFooterKey(slide.praiseFooter) : "";
+}
+
 // Per-element presentation settings share the worship memo/atomic persistence path.
 function normalizeServicePresentation(value) {
   if (!value || typeof value !== "object") return null;
   const source = normalizePresenterMediaSource(value.backgroundVideo);
   const backgroundVideo = /\.(mp4|webm|mov|m4v)(?:[?#].*)?$/i.test(source) ? source : "";
-  return backgroundVideo ? { backgroundVideo } : null;
+  const praiseFooter = praiseFooterKey(value.praiseFooter);
+  if (!backgroundVideo && !praiseFooter) return null;
+  return { ...(backgroundVideo ? { backgroundVideo } : {}), ...(praiseFooter ? { praiseFooter } : {}) };
 }
 
 function renderPresenterPresentationControls(item, index, serviceId) {
@@ -5082,9 +5061,23 @@ function renderPresenterPresentationControls(item, index, serviceId) {
   const presentation = normalizeServicePresentation(memo.presentation) || {};
   const attrs = `data-service-item-index="${index}" data-service-id="${escapeAttr(serviceId)}"`;
   return `<div class="svc-presentation-controls">
+    <label>공용 배경 영상
+      <select class="svc-presenter-input-control" data-shared-background>
+        <option value="" disabled ${PRAISE_BACKGROUNDS.some(bg => bg.url === presentation.backgroundVideo) ? "" : "selected"}>영상 선택</option>
+        ${PRAISE_BACKGROUNDS.map(bg => `<option value="${escapeAttr(bg.url)}"${bg.url === presentation.backgroundVideo ? " selected" : ""}>${bg.label}</option>`).join("")}
+        <option value="clear">영상 해제</option>
+      </select>
+    </label>
     <label>영상 주소 <input class="svc-presenter-input-control" type="text" data-service-item-field="background_video" ${attrs} value="${escapeAttr(presentation.backgroundVideo || '')}" placeholder="MP4 · WebM 영상 주소" aria-label="찬양 배경 영상 주소"></label>
     <label class="btn ghost">영상 파일 선택<input type="file" accept="video/mp4,video/webm,video/quicktime,video/x-m4v,.mp4,.webm,.mov,.m4v" data-praise-background-file data-service-id="${escapeAttr(serviceId)}" data-service-item-id="${escapeAttr(item.id)}" hidden></label>
     <span class="muted">전체 화면에서 음소거·반복 재생</span>
+    <label>전체 화면 가사 스타일
+      <select class="svc-presenter-input-control" data-service-item-field="praise_footer" ${attrs}>
+        <option value="">기본 · 풀스크린 양식</option>
+        ${Object.entries(PRAISE_FOOTERS).map(([key, parts]) => `<option value="${key}"${presentation.praiseFooter === key ? " selected" : ""}>${parts.join(" ")} · Paperlogy</option>`).join("")}
+      </select>
+    </label>
+    <span class="muted">부서를 선택하면 송폼 자리에 부서 로고가 표시돼요.</span>
   </div>`;
 }
 
@@ -5100,7 +5093,7 @@ async function uploadPresenterPraiseBackground(input) {
   try {
     const path = presenterReferenceMediaUploadPath(serviceId, item, file);
     const bucket = state.client.storage.from(PRESENTER_MEDIA_STORAGE_BUCKET);
-    const upload = await bucket.upload(path, file, { contentType: file.type || "video/mp4", cacheControl: PRESENTER_MEDIA_CACHE_CONTROL, upsert: false });
+    const upload = await bucket.upload(path, await preparePresenterUpload(file), { contentType: file.type || "video/mp4", cacheControl: PRESENTER_MEDIA_CACHE_CONTROL, upsert: false });
     if (upload.error) throw upload.error;
     const url = bucket.getPublicUrl(path).data.publicUrl;
     const currentIndex = getServiceItems(serviceId).findIndex(row => row.id === itemId);
@@ -5114,5 +5107,10 @@ async function uploadPresenterPraiseBackground(input) {
 function presenterSlideBackgroundVideoSource(slide, noChromakey) {
   if (!noChromakey || slide?.formBackgroundImage || slide?.transitionBlankTone === "light") return "";
   if (![PRESENTER_SLIDE_LAYOUTS.CENTER_TEXT, PRESENTER_SLIDE_LAYOUTS.LOWER_BAR_TEXT].includes(presenterSlideLayout(slide)) && !(presenterSlideLayout(slide) === PRESENTER_SLIDE_LAYOUTS.BLANK && (slide?.backgroundVideo || slide?.songInstrumental || slide?.unionStarlightFallback))) return "";
-  return normalizeServicePresentation({ backgroundVideo: slide?.backgroundVideo })?.backgroundVideo || "";
+  const source = normalizeServicePresentation({ backgroundVideo: slide?.backgroundVideo })?.backgroundVideo || "";
+  // Keep the canonical URL in the memo and picker. Resolve only the replay source.
+  if (globalThis.MINDEX_BACKEND === "local-d1" && PRAISE_BACKGROUNDS.some(bg => bg.url === source)) {
+    return new URL(source).pathname;
+  }
+  return source;
 }

@@ -162,7 +162,9 @@ held in memory; the server stores only token hashes. Closing the panel locks it.
 Turning sharing off requests removal of that reporter's record. If offline, it
 expires normally rather than silently claiming remote deletion succeeded.
 
-## Panel hardening
+## 구형 비밀번호 조회 방식의 이력
+
+아래 15초 보고·기기 필터·뷰어 잠금은 이전 방식의 기록이다. 현재는 60초마다 보고하고 180초를 넘긴 접속을 제외한다. 현재 검증 항목은 다음 절을 따른다.
 
 The controller samples small state every two seconds; uploads remain every 15
 seconds. Output connectivity uses the presenter's own heartbeat TTL. The displayed
@@ -183,16 +185,18 @@ viewer token when reachable. Network/server errors never expose raw error text.
 These changes do not strengthen a weak administrator password; configure a strong
 password separately in the trusted server editor.
 
-## Verification
+## 접속 현황 검증 · 2026-12-24
 
-The panel separates local sharing settings from authenticated remote viewing.
-Device facts use labeled rows for editing, output and save state. Failed reads
-remain explicitly unverified, including in the attention filter and empty state.
-Polling preserves focus on the recent-activity disclosure; manually locking the
-viewer returns focus to the password field. No telemetry fields or RPC contracts
-change with this presentation update.
+현재 접속은 별도 로그인 없이 조회한다. 접속 현황 상단의 원격 연결을 누르면
+현황 창을 닫고 기존 원격 창을 연다. 관리자용 송출 코드 조회에는 PIN이 필요하다.
+조회에 실패하면 이전 접속 목록을 비우며 전송 재시도 안내와 조회 오류를 구분한다.
 
-Run `tests/smoke_monitor.py`, `tests/smoke_monitor_isolation.py`, existing presenter
-latency/video tests and service-save safety tests. SQL permission and validation
-tests use `tests/test_monitor_sql.mjs` with PGLite installed outside the repository.
-Production cross-session verification is a separate step after password setup.
+- `tests/smoke_monitor.py`와 `tests/smoke_monitor_session.py`는 공개 조회,
+  기기별 보고, 이름 저장, 송출 상태와 접근 범위를 확인한다.
+- `tests/smoke_monitor_hardening.py`는 3분을 넘긴 보고와 잘못된 행 제외,
+  동일 행 유지, 오류 세부 정보 숨김, 창을 숨긴 뒤 늦게 도착한 응답 무시,
+  PIN 초기화와 관리자 세션 만료를 확인한다.
+- `tests/smoke_monitor_isolation.py`와 `tests/smoke_remote_panel.py`는 송출 격리와
+  원격 연결을 확인한다. Presenter 지연·영상 및 예배 저장 안전 검사도 유지한다.
+- SQL 권한과 유효성은 별도로 설치한 PGLite로 `tests/test_monitor_sql.mjs`에서
+  검증한다. 운영 환경의 기기 간 확인은 별도 단계다.

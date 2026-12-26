@@ -611,7 +611,7 @@ function presenterBoardSectionGroupId(slide = {}, slideIndex = 0) {
 function createPresenterSlideGroup(slide, slideIndex, options = {}) {
   const mainPraise = options.kind === "main-praise";
   const explicitSectionTitle = slide.sectionHeading || slide.sectionTitle || slide.sectionLabel || "";
-  const sourceSectionTitle = serviceSectionDisplayTitle(slide.sectionKey, explicitSectionTitle)
+  const sourceSectionTitle = serviceSectionDisplayTitle(slide.sectionKey, explicitSectionTitle, slide.sectionTitleModified)
     || presenterBoardSectionTitleForSlide(slide)
     || explicitSectionTitle;
   const label = mainPraise ? "찬양" : sourceSectionTitle;
@@ -665,8 +665,9 @@ function serviceCanonicalSectionTitle(sectionKey = "") {
   return canonicalByKey[String(sectionKey || "").trim()] || "";
 }
 
-function serviceSectionDisplayTitle(sectionKey = "", title = "") {
+function serviceSectionDisplayTitle(sectionKey = "", title = "", modified = false) {
   const rawTitle = String(title || "").trim();
+  if (sectionKey === "special_song" && modified && rawTitle) return rawTitle;
   const canonical = serviceCanonicalSectionTitle(sectionKey);
   return sectionKey === "community_confession" && rawTitle === "나래파송" ? rawTitle : canonical || rawTitle;
 }
@@ -1532,23 +1533,22 @@ function renderPresenterSlideMiniPreview(slide, serviceId = state.presenter.serv
     includeChromakeyCleanSlides: presenterSlideOutputContext(previewSlide, serviceChromakey) === "clean",
   });
   const theme = presenterOutputTheme(service?.type_id);
-  const frameState = presenterOutputFrameStateForSlide(previewSlide, {
+  const payload = {
     serviceId,
     chromakey: serviceChromakey,
     emergencyMode,
     backgroundImages,
     serviceType: service?.type_id || "",
-    outputTheme: theme,
-  });
+    outputTheme: theme, serviceDate: service?.date, transitionLogo: serviceRawSourceRef(service).transitionLogo,
+    presentationDesign: serviceRawSourceRef(service).presentationDesign,
+  };
+  const frameState = presenterOutputFrameStateForSlide(previewSlide, payload);
   const frameClasses = presenterOutputFrameClassNames(frameState);
   const backgroundStyle = presenterOutputFrameBackgroundStyle({
     ...frameState,
     backgroundImages: frameState.backgroundImages.map(presenterPreviewBackgroundSource),
   });
-  const outputClasses = [
-    "svc-slide-mini-output",
-    frameClasses,
-  ].filter(Boolean).join(" ");
+  const outputClasses = ["svc-slide-mini-output", frameClasses].filter(Boolean).join(" ");
   const canvasClasses = [
     "svc-slide-mini-canvas",
     "presenter-output-root",
@@ -1560,7 +1560,7 @@ function renderPresenterSlideMiniPreview(slide, serviceId = state.presenter.serv
   return `
     <span class="${escapeAttr(outputClasses)}">
       <span class="${escapeAttr(canvasClasses)}" data-output-theme="${escapeAttr(theme)}" ${presenterBackgroundInkAttributes(frameState)}${backgroundStyle}>
-        ${renderPresenterSlideFrame(previewSlide, { noChromakey: frameState.noChromakey, emergencyMode: frameState.emergencyMode, serviceId: service?.id, previewStage: true, transitionLogo: serviceRawSourceRef(service).transitionLogo, presentationDesign: serviceRawSourceRef(service).presentationDesign })}
+        ${renderPresenterSlideFrame(previewSlide, { ...presenterFrameOptions(payload, frameState), previewStage: true })}
       </span>
     </span>`;
 }

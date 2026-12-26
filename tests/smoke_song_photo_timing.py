@@ -62,14 +62,27 @@ try:
    d.locator('.song-timing-row label').first.evaluate("e=>e.prepend('공백없는긴가사LongLyrics'.repeat(35))")
    assert d.locator('.song-timing-photo').count()>=4
    assert d.locator('[data-photo-names]').count()==0
-   for width in (390,600,800,1100):
+   for width in (320,390,600,800,1100):
     page.set_viewport_size({'width':width,'height':800})
     row=d.locator('.song-timing-row').first
     controls=row.locator('.song-timing-row-controls')
     assert controls.evaluate('(e)=>e.scrollWidth<=e.clientWidth+1')
     assert row.locator('label').evaluate('(e)=>e.control?.matches("[data-timing-start]")')
+    start=controls.locator('input')
+    start.focus()
+    page.keyboard.press('Tab')
+    # macOS WebKit may tab directly to the next numeric input.
+    focused=d.locator('.song-timing-row :focus-visible')
+    assert focused.evaluate('e=>e.matches("[data-timing-stamp], [data-timing-start]") && getComputedStyle(e).outlineWidth==="2px"')
+    assert focused.evaluate('e=>getComputedStyle(e.closest(".song-timing-row")).boxShadow.includes("inset")')
+    assert d.locator('.song-timing-row:focus-within').count()==1
+    focused.evaluate("e=>e.closest('.song-timing-row').scrollIntoView({block:'center'})")
+    d.screenshot(path=f'/tmp/mindex-timing-focus-{engine}-{width}.png')
     boxes=controls.locator('input,button').evaluate_all('es=>es.map(e=>({h:e.getBoundingClientRect().height,y:e.getBoundingClientRect().top}))')
     assert all(abs(b['h']-35)<1 for b in boxes),boxes
+    if width<=390:
+     assert boxes[0]['y']==boxes[1]['y']<boxes[2]['y']==boxes[3]['y'],boxes
+     assert controls.evaluate('e=>[...e.children].every(c=>c.scrollWidth<=c.clientWidth+1)')
     if width>=600: assert max(b['y'] for b in boxes)-min(b['y'] for b in boxes)<1,boxes
     help=d.locator('[data-beat-help]')
     assert not help.evaluate('el=>el.open')

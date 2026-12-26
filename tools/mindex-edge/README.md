@@ -1,0 +1,682 @@
+# Mindex Cloudflare staging
+
+2026-12-23. 운영 앱의 연결과 저장 원본은 Supabase에 유지한다. 이 디렉터리는 별도 Cloudflare 계정의 비공개 Worker와 초기 D1 스키마만 관리한다.
+
+## 계정과 호출
+
+이 디렉터리에서 ./cf-mindex로 실행한다. Wrangler 4.173.1과 Node 24에서 검증했다. PATH에 wrangler가 없으면 WRANGLER_JS를 해당 패키지의 bin/wrangler.js 절대경로로 설정한다. macOS의 XDG_CONFIG_HOME을 Mindex-cloudflare로 분리하고 대상 계정은 wrangler.jsonc와 스크립트 양쪽에서 지정한다. OAuth의 권한 범위와 도구에서 선택한 대상은 별개다. 인증 자료는 저장소에 두지 않는다.
+
+- ./cf-mindex d1 list --json 에서 세 DB의 이름과 UUID를 확인한다.
+- ./cf-mindex deployments status 와 ./cf-mindex versions view <version> --json 으로 서버 바인딩을 대조한다.
+- 초기 스키마는 이미 적용했다. app.sql, bible.sql, history.sql은 새 DB 초기화용이며 기존 테이블의 변경을 자동으로 처리하지 않는다.
+- 배포 버전 50adf2e0-b1c6-4bd1-8b53-5a2d7ade6ec6. 공개 route, workers.dev, preview URL 없음. fetch는 항상 404를 반환한다.
+
+신뢰하는 같은 계정의 Worker에서 mindex-api-stage를 서비스 바인딩으로 연결할 때만 RPC를 사용한다. 앱 사용자 인증, 기기 소유권 검사, 입력 권한은 호출자 책임이다. 외부 요청을 그대로 전달하지 않는다. 현재 앱과의 Supabase RPC 호환 계층은 배포하지 않았다.
+
+## RPC
+
+- list(kind, after, limit) 는 본문 없이 최대 200건을 반환한다. 다음 커서는 직전 행의 sort_key와 id다.
+- read(kind, id, revision) 은 최신 또는 지정 버전을 반환한다. 지정한 이력이 APP에 없으면 HISTORY를 조회한다.
+- save({kind,id,device,requestId,expected,label,sortKey,body}) 는 신규 expected 0부터 시작한다. body는 완성된 회차 또는 문서 객체다. 압축 전 최대 4 MiB, gzip 후 최대 950,000바이트다. 초과하면 TOO_LARGE로 거절한다.
+- 요청마다 고유 ID를 쓴다. 응답이 끊기면 정확히 같은 요청을 재전송한다. 같은 버전·내용의 재전송은 replayed를 반환하고 다른 내용의 동일 키는 REQUEST_ID_REUSED가 된다. 충돌 시 REVISION_CONFLICT를 받고 drafts(device,kind,id)와 recover(device,kind,id,requestId)로 원본을 복원한다. 사용자가 합친 뒤 현재 revision과 새 요청 ID로 저장한다. 이전 충돌 초안은 자동 삭제하지 않는다.
+- scripture(translation,book,chapter,from,to) 는 같은 장의 절 범위를 반환한다. 장별 압축 데이터가 있으면 활성 절을 범위로 읽고 기존 절 단위 자료도 읽을 수 있다.
+- APP의 heads, revisions, recovery는 예배·찬양·주보·기본값·일정·교회력·미디어 메타데이터·설정의 공용 문서 저장 구조다. 기존 PostgreSQL 테이블을 그대로 복제하지 않는다. 이력 이관·정리 작업, 대형 파일 분할, 실제 미디어, 검색 인덱스와 운영 전환은 포함하지 않았다.
+
+## 검증
+
+node test.mjs 는 Miniflare 5.20261208.1을 사용해 메모리 내에서 Worker 간 RPC, 동시 저장, 재시도, 충돌 초안, 강제 실패 롤백, 한글, 성경과 보관 이력을 검사한다.
+
+node check-d1.mjs 는 명시적 원격 검사다. 로컬 api.mjs에서 Wrangler CLI로 동일 SQL을 Mindex D1에 보낸다. 임시 UUID 하나를 만들고 그 ID의 행만 삭제 후 확인한다. CLI 다중 문장은 D1 batch의 트랜잭션 검증을 대체하지 않는다.
+
+## 원격 Worker 확인 · 2026-12-23
+
+Mindex 대시보드에서 계정 하위 도메인 mindex-b69.workers.dev가 초기화됐다. mindex-api-stage의 공개 경로는 없다. Wrangler 원격 서비스 프록시는 초기 TLS 오류 이후 HTTP 200을 반환했다. 앱 목록과 가상 역본 조회는 빈 배열, 없는 아카이브는 null이었다.
+
+probe.mjs는 임시 검사 전용이다. 본 Worker 배포에 포함하지 않는다. 내부 예약 실행과 로컬 Wrangler 원격 서비스 바인딩 호출이 같은 시험 ID를 공유하고 settings 리비전 1을 먼저 획득한 쪽만 진행한다. 원격 API 버전 50adf2e0-b1c6-4bd1-8b53-5a2d7ade6ec6에서 300장 생성, 동시 수정 1건 성공과 1건 충돌, 기기별 초안과 내용 대조, 중복 재시도, 검토 후 저장, 과거 판본과 최종본 대조가 PASS였다. D1 별도 조회로 예배 이력 3건과 남은 충돌 초안 1건을 확인했다. 합성 데이터 한 회 검증이며 성능 측정은 아니다.
+
+임시 Worker 삭제 후 부가 KV 목록 조회는 권한 오류가 발생했다. KV 바인딩이나 네임스페이스를 만들지 않았다. Worker 부재(10007) 및 기존 API 버전 유지, 시험 ID에 해당하는 행 8개 삭제와 잔여 0건을 독립 확인했다. GitHub Pages, 기존 앱, 운영 Supabase와 합심은 변경하지 않았다.
+
+## 앱 연결 비교 (로컬 전용)
+
+Node 24에서 miniflare 5.20261208.1과 @electric-sql/pglite 0.3.14를 설치한 모듈 경로를 NODE_PATH로 지정한다. browser.py는 Python Playwright와 Chromium, WebKit이 필요하다. 이 디렉터리에서 실행한다.
+
+- `node preview.mjs`가 출력한 127.0.0.1 주소로 접속한다. 이 서버가 제공하는 HTML에만 로컬 표시를 넣고 기존 접속 설정을 제거한다. GitHub Pages 및 일반 앱은 Supabase를 유지한다. 종료 시 테스트 데이터는 사라진다. 실제 자료를 입력하지 않는다.
+- `node test.mjs`로 Worker의 CAS, 복구본, 이력, 재시도 동작을 검증한다.
+- `node compare.mjs`로 저장소의 PostgreSQL 마이그레이션을 PGlite에서 실행한다. 예배 생성·수정·재전송의 주요 필드와 충돌, 찬양 단건 저장·조회, 주보·부서 양식·월 일정의 삽입·갱신·오래된 리비전 처리를 대조한다. 별도로 D1에 동시에 두 요청을 보내 하나만 반영되는지 확인한다.
+- `python3 browser.py`는 기존 앱과 Supabase JS 클라이언트를 통해 300장 예배, 주보와 공통 양식, 월 일정, 찬양 수정, 연결 찬양 변경분, 프레젠터 변경 조회, 기기별 초안과 테스트 성경 구절을 점검한다. 브라우저의 외부 요청은 차단한다.
+
+### 검증 범위
+
+이 연결은 로컬 전용이다. 공개 인증, RLS와 동등한 권한, 모든 SQL 제약, 대규모 조회 비용, 실시간 채널, 기기 모니터, 파일 저장과 외부 송출은 검증하지 않았다. 지원하지 않는 RPC와 관계는 오류를 반환한다. 로컬 예배 유형과 성경 두 절은 테스트용이다. 주보의 구형 곡 ID와 별도 scripture_id 연결은 명시적으로 거절한다. 기존 Worker 배포에는 이번에 추가한 revision과 translations 메서드가 없다. 원격 서비스에 이 브리지를 공개하지 않는다.
+
+## 원격 앱 실험 · 2026-12-23
+
+전용 계정의 mindex-contract-lab-141 D1만 사용했다. lab.jsonc는 운영 설정과 분리되어 있다. Wrangler 원격 미리보기에서 lab.mjs가 bridge와 api를 호출한다. 테스트 D1 한 곳에 app.sql, history.sql, bible.sql, lab.sql의 빈 테이블을 준비한다. 실자료를 넣거나 공개하지 않는다.
+
+1. 이 폴더에서 `sh start-lab.sh`를 실행한다. 출력된 세션 폴더 안에 일회용 키, 개발용 인증서와 Worker 스냅샷이 생성된다.
+2. `node lab-server.mjs <세션 폴더>`가 출력한 HTTPS 루프백 주소를 `python3 lab-browser.py <주소>`에 전달한다. 인증서 예외는 임시 Playwright 컨텍스트에만 적용된다.
+3. `node lab-policy.mjs`는 별도 PGlite에서 2026-08-01 Supabase Storage 정책 SQL을 수행한다. 기본 테이블 권한을 부여한 테스트 스키마에서 anon과 authenticated의 해당 버킷 CRUD 및 다른 버킷 차단을 확인한다.
+4. 종료 후 테스트 프로세스를 중지하고 세션 키 및 합성 데이터를 정리한다.
+
+최종 실행에서 Chromium과 WebKit 사이 주보 저장 시작부터 상대 알림 수신 후 재조회까지 826, 822, 668, 886ms였다. 열린 주보 설교 요점이 별도 조작 없이 갱신되기까지 1457ms가 걸렸다(1회). 연결 복귀, 오래된 저장 거절, 로컬 편집 보존, 기기 토큰 격리, PNG 원본·디코딩, WAV·WebM 바이트 일치, 중복 거절과 덮어쓰기 및 삭제를 확인했다. 키 누락은 401, 다른 버킷은 403, 삭제한 파일은 404였다. 테스트 후 데이터 0건.
+
+제약은 아래와 같다.
+
+- 같은 Mac의 독립 브라우저 두 개에서 합성 데이터를 사용했다. 실시간 알림은 주보·앱 설정·초안용 시험 채널에서 350ms마다 변경을 조회한다. Supabase Realtime WebSocket, 물리 기기 두 대, 장시간 부하 및 연결 비용은 비교하지 않았다.
+- R2 버킷 목록 조회가 10000 인증 오류로 실패했다. 시험용 D1 BLOB은 512 KiB 이하 PNG, WAV, WebM 경로만 허용한다. 운영용 R2, 50 MiB 파일, Range 재생은 검증하지 않았다.
+- Worker의 임시 키와 앱용 테스트 키는 세션 격리에만 사용한다. 로그인 토큰 검증이나 전체 운영 권한 정책을 구현하지 않는다. 공개 파일 경로도 테스트 프록시 안에서만 유효하다. 운영 Supabase의 현재 정책 및 로그인 여부에 따른 권한 일치는 별도 대조가 필요하다.
+
+## WebSocket과 대용량 동영상 실험
+
+테스트 계정 전용 relay.jsonc를 사용한다. 비공개 Worker mindex-ws-contract-141 안의 Room Durable Object가 토픽별 알림을 전달한다. lab.jsonc에서만 RELAY를 연결한다. 저장은 HTTP를 사용하며 수신은 WebSocket이 기본이다. 연결이 끊기면 마지막 이벤트 번호 이후의 알림을 다시 받는다. 100건을 초과하면 전체 재동기화를 요청한다. 운영용 인증이나 기기 연결 권한을 대신하지 않는다.
+
+- Node의 기존 의존성 외에 ws 8.23.1이 필요하다. 테스트 프록시의 WebSocket 업그레이드는 동일 출처만 허용한다.
+- bench.py에 HTTPS 프록시 주소를 전달한다. 같은 Mac에서 Chromium과 WebKit을 별도로 실행한다. WebSocket, 폴링, 폴링, WebSocket 순서로 6회씩 양방향 교대 저장한다. 연결 전 초기화 시간은 제외한다. lab-browser.py가 실제 열린 편집기 및 충돌 보존을 별도로 검사한다.
+- start-lab.sh --r2는 테스트용 mindex-contract-lab-141 버킷이 있을 때만 사용한다. 미리보기 설정에만 VIDEO 바인딩을 추가한다. lab-server.mjs의 --local-r2 옵션은 미디어만 Miniflare로 보내므로 원격 R2 검증과 구분한다.
+- video.py에 HTTPS 프록시 주소와 lab.mp4 경로를 전달한다. 합성 H.264 테스트 패턴은 1920×1080, 24fps, 34초, keyframe 48, 10Mbps, faststart를 사용했다. 50MiB 이하의 해당 테스트 파일만 허용한다. 프록시가 multipart를 풀어 Worker에 전송하므로 전체 업로드 시 프록시 메모리를 사용한다. 별도의 운영 업로드 구현이 필요하다.
+
+2026-12-23 원격 D1 및 Durable Object 측정값. 단위 ms, 각 12회. 저장 시작에서 상대 수신까지의 중앙값은 폴링 894.5, WebSocket 657.5였다. 저장 시작에서 수신 측 본문 재조회까지의 중앙값은 1048, 804.5였고 최댓값은 1238, 984였다. 재조회까지 1초 초과는 9회, 0회였다. 열린 주보 편집기에서 별도로 관찰한 자동 갱신 3308ms는 이 수치에 포함하지 않는다.
+
+로컬 R2에서 42,901,277 bytes 원본과 내려받은 내용의 SHA-256이 일치했다. Chromium과 WebKit에서 재생 및 28초 이동 후 연속 프레임 표시를 확인했다. 구간과 끝부분 요청은 206, 범위 밖은 416. 원격 R2 목록 및 생성은 10000, 바인딩은 10085로 실패했다.
+
+### 열린 주보 편집창 자동 갱신
+
+테스트 프록시에 `python3 editor-bench.py https://127.0.0.1:PORT --race`를 실행한다. 합성 예배 한 개와 주보를 생성한다. Chromium에서 저장하고 별도 WebKit 편집창의 개요 입력값이 바뀐 다음 프레임까지 24회 측정한다. 최초 로드는 제외한다. 마지막에는 조회 응답을 보류한 사이에 입력하고 포커스를 해제한 후, 응답과 다음 저장 알림 모두 초안을 보존하는지 검사한다.
+
+원격 실험 D1에서 변경 전 24회와 변경 후 48회의 저장 시작 기준 중앙값은 2413 → 875ms, P95는 2579 → 1104ms, 최장은 4334 → 1166ms였다. 1초 초과는 24/24 → 9/48이었다. 알림 수신 기준 중앙값은 1845 → 299ms, P95는 1978 → 365ms였다. 같은 Mac에서 실행했고 각 실행마다 합성 예배가 추가됐다. 운영 규모의 성능은 별도 검증이 필요하다.
+
+연결 자료의 리비전 목록을 대조할 때 현재 주보만 제외한다. 다른 예배·주보·일정·교회력·찬양의 변경은 보수적으로 무효화한다. 같은 일정 월과 위원표 월의 캐시가 있을 때만 원본 조회를 생략한다. 현재 비교 비용은 관련 테이블의 전체 행 수에 비례한다.
+
+### 저장 단계와 주기 조회 비교
+
+`editor-bench.py`의 표준 출력을 파일에 담고 `python3 editor-stats.py 로그파일`로 집계한다. 실험용 Worker에서 PATCH에만 Server-Timing을 제공한다. Worker 시간은 D1 대기를 포함한 경과 시간이다. batchSql은 준비와 커밋 두 묶음에서 D1이 보고한 SQL 시간의 합이다. transportAndProxy에는 브라우저와 로컬 프록시의 대기도 포함된다. broadcast는 저장 응답 헤더 수신부터 상대 브라우저의 알림 수신까지다. 실제 모니터 표시는 직접 측정하지 않으며 WebKit의 보이는 입력값이 바뀐 다음 애니메이션 프레임을 기준으로 한다.
+
+주보 content와 layout을 모두 교체하는 PATCH에 한해 부모 예배 존재와 현재 리비전을 복구본 준비 SQL에서 확인한다. 커밋은 별도 트랜잭션에서 리비전을 다시 검사한다. 일부 필드 변경은 기존 병합 경로를 유지한다. 15초마다 수행하는 연동 조회도 서비스와 두 달 설정이 같은 캐시의 의존 리비전이 일치하면 원문을 재계산하지 않는다.
+
+교차 측정은 원격 미리보기용 임시 사본에서만 수행한다. 새 합성 주보를 리비전 1로 만들고 96회 순서대로 수정한다. 홀수 회는 기존 병합 경로를 사용하고 조회 요청에서 known_dependencies를 생략한다. 짝수 회는 최적화된 경로를 사용한다. 별도 시험 분기는 배포 코드에 포함하지 않는다.
+
+동일 세션 각 48회 결과는 저장 시작부터 상대 화면까지 중앙값 918.5 → 805ms, P95 1497 → 982ms, 최장 3831 → 1041ms, 1초 초과 15 → 2회였다. PATCH 중앙값은 391.5 → 270.5ms, Worker 경과 시간은 322 → 198ms, 응답 이후 알림까지는 240 → 240ms였다. 개선 후 1020ms 사례에서는 저장 요청 중 Worker 외 구간이 202ms였고 1041ms 사례에서는 다른 동기화와 겹쳐 수신 후 조회 시작까지 289ms가 걸렸다.
+
+### 운영 이관 전 확인 순서
+
+1. Mindex 전용 계정에서 R2 목록 조회와 Worker 바인딩을 확인한다. 전용 계정의 권한 갱신 후 비공개 복제 버킷에서 목록 조회와 원본 검증을 확인했다. 합심의 인증 설정은 변경하지 않는다.
+2. 운영과 분리한 R2에서 영상 원본 일치, 구간 재생, 권한별 접근을 확인한다. 임시 키 기반 프록시는 운영 권한 검증에 사용할 수 없다.
+3. Supabase 원본을 유지하고 별도 복제본에서 예배와 주보 리비전, 이력·복구본, 미디어 참조와 파일 해시를 대조한다. 운영 규모로 의존 리비전 조회 비용도 측정한다.
+4. 쓰기 전환 전에 마지막 변경분 반영과 복원 리허설을 진행한다. 전환 이후 생성된 쓰기를 보존하고 기존 경로로 되돌릴 수 있는지 확인한 뒤 운영 전환을 결정한다.
+
+### 복제 사전 점검
+
+1. 민덱스 Supabase SQL Editor에서 replica-counts.sql과 replica-media.sql을 각각 실행하고 결과를 로컬 비공개 폴더에 JSON 배열로 내보낸다. 행 수는 실제 count이며 relation_bytes는 인덱스를 포함한 PostgreSQL 용량이다. D1 예상 크기와 구분한다.
+2. 이 디렉터리에서 `node replica-check.mjs counts.json media.json`을 실행한다. replica-plan.json에 중복·미등록·누락된 테이블이 있거나 미디어 크기·ETag가 없으면 중단된다. 이 도구에는 원본 데이터 읽기 권한이나 대상 쓰기 기능이 없다.
+3. bible은 성경 전용 변환 후보이고 app은 현재 본문과 연결 키 후보다. history는 이력 및 재시도 영수증의 의미를 보존하며 D1 자료 구조에 맞게 분리한다. rebuild는 검색 캐시 및 집계 재생성 대상이다. preserveForReview는 구버전 데이터와 백업 등을 보존하고 참조 관계부터 확인한다. reviewPrivate은 소유자·장치 범위를 검증하기 전까지 이관하지 않는다. exclude는 일회성 인증, 세션 및 비밀정보로 원본에서 삭제하지 않고 대상에 복제하지 않는다. 분류는 검토용이며 일괄 쓰기 허용 목록이 아니다.
+4. 파일 복제 시 services, shared, song-audio 외 other도 포함한다. 동일 시점의 원본 스냅샷은 별도로 확보한다. 복제 후 같은 SQL을 다시 실행하고 `node replica-check.mjs counts.json media.json later-media.json`으로 원본 변화 여부를 확인한다. 그룹 지문은 경로·크기·ETag·변경 시각만 비교한다. 전송 검증에는 각 원본과 R2에서 다시 읽은 바이트의 SHA-256 비교가 별도로 필요하다. 원본이 바뀌면 해당 그룹 차이를 재확인한다.
+5. `node test-replica.mjs`로 PGlite 합성 자료에서 분류와 변경 감지를 테스트한다. 집계 파일을 Git에 올리지 않는다. 운영 전환 전에 R2 권한 및 공개 범위, 백업의 복원 가능성, D1 변환 후 참조 무결성과 실제 앱 동작을 별도로 확인한다.
+
+
+### 비공개 복제본 변환 · 2026-12-24
+
+`python3 convert-replica.py /private/path/input /private/path/new-output`은 네트워크 없이 실행한다.
+입력은 동일 시점의 검증을 마친 `스키마.테이블.jsonl`과 경로, 바이트 수, SHA-256, MIME 순서의 배열을 한 줄씩 담은 `media.jsonl`이다.
+입력과 출력은 모두 체크아웃 밖에서 관리한다. 출력 경로는 새로 만든다. 이 명령은 원격 DB를 갱신하지 않는다.
+결과는 app.sqlite, bible.sqlite, history.sqlite 세 파일이다. 기존 원본 백업은 별도로 보존한다.
+
+- 예배 원본의 save_revision 0은 service에 남기고 편집용 최초 revision은 1로 둔다. archive_zero에서 과거 revision 0을 조회한다.
+- 삭제 표시가 있는 찬양은 활성 목록에서 제외한다. 발급 ID와 검색 자료, 참고 링크와 저장 성구는 import_catalog에 보관한다. 검색 자료는 복제 시점 기준이며 쓰기 후 재색인은 별도 전환 작업이다.
+- imported_state의 원소는 소유자 SHA-256과 scope, key로 분리한다. 공유 값은 shared 전용이다. 첫 편집에서만 기존 revision을 초기화하며 이후 저장과 충돌 처리는 기존 CAS 경로를 따른다. import_journal은 과거 요청의 조회 및 대조용이다. 기존 영수증이 신규 저장의 중복 방지에 자동 참여하지 않는다.
+- 성경 75권 코드 순서를 유지하고 장 단위로 메타데이터와 비활성 절까지 저장한다. 원본 역본 UUID와 translation_key를 구분한다. 오래된 절 단위 테스트 자료의 조회도 유지한다.
+- 공개 전환 전에는 재대조, 미디어 URL 전환, 쓰기 후 색인 갱신, 인증 및 원본 영수증 호환을 검증한다. 인증·세션 제외 목록은 replica-plan.json을 따른다. 로컬 어댑터 변경이 기존 비공개 Worker에 자동 반영되지는 않는다.
+
+### 실제 앱과 복제본 비교 (수동 검증 전용)
+
+- 저장 시험은 빈 합성 DB만 사용한다. `python3 browser.py`는 로컬 Miniflare를 시작한다. HTTPS 루프백 주소를 인자로 주면 해당 실험 서버에 300장 예배와 찬양, 부서 양식, 월 일정, 기기별 초안을 저장하므로 복제본과 분리한다. `lab-browser.py`는 실제 주보 탭으로 이동해 앱과 입력란이 보이는지 확인한 다음 재연결과 미저장 입력 보존을 검사한다.
+- 복제본 시험은 별도 세션에서 `replica-preview.mjs`를 임시 진입점으로 사용한다. APP/BIBLE/HISTORY는 Mindex 복제 DB 세 개, MEDIA는 비공개 복제 버킷, SANDBOX는 별도 합성 기기 설정 DB에 바인딩한다. 시작 전에 네 DB의 ID가 서로 다른지 확인한다. 운영 호스트에 경로를 등록하지 않는다. start-lab.sh와 같은 일회용 인증 및 루프백 TLS로 Wrangler 원격 미리보기를 18701 포트에서 시작한다. `node lab-server.mjs 세션경로 --replica`가 출력한 주소로 `python3 replica-browser.py 주소 비공개경로/app.sqlite`를 실행한다. 종료 후 세션 키를 폐기한다.
+- 복제본에는 SELECT만 허용한다. 기기 상태는 합성 DB에서만 읽고 쓴다. 미디어는 등록된 50 MiB 이하 파일의 내용 대조용이다. 이 모드에서는 WebSocket을 연결하지 않는다. 실제 원본의 인증·공유 설정, R2 스트리밍과 운영 URL 전환은 검증하지 않는다.
+- 주보 목록은 service_id 순서와 범위를 지킨다. 기기 변경분 조회에서 기존 키가 없으면 STALE_STATE_RESPONSE가 발생한다. 찬양 목록은 ID와 리비전만으로 manifest를 만들고 앱이 읽을 수 없는 ID는 저장 전에 거부한다. 성경 권 순서는 숫자로 비교한다. 담당자 조회와 영상 검색은 복제본에서 실행할 수 있다. 영상 검색은 예배 전체 압축을 풀어 검사하므로 운영 전 색인이 필요하다.
+- `node compare.mjs`는 로컬 Postgres 호환 엔진에서 마이그레이션을 실행해 주요 저장과 영상 검색 결과를 비교한다. 운영 Supabase와 전체 기능이 같다는 의미는 아니다. 실제 인증과 파일 권한, 대량 검색 비용과 운영 부하 검증이 남아 있다.
+
+### 2026-12-24 격리된 앱 호환성 검사
+
+- `node compare.mjs`, `node test.mjs`, `node lab-policy.mjs`, `python3 browser.py`로 로컬 검사한다. 담당자 변경의 대상 예배 집합과 각 revision, 재시도 영수증을 대조한다. 삭제는 새 revision에 남긴다. 이전 저장 재전송으로 목록이 복원되거나 부모를 삭제한 뒤 주보만 생성되면 실패다.
+- 새 복제본 변환은 성경 검색용 장별 행, 과거 콘티와 후보, 기존 연결 곡의 제목·찬송가 번호, 변경 영수증을 포함한다. 변환 결과를 기존 원격 복제본에 자동으로 덮어쓰지 않는다. 이미 발급된 원본 곡은 과거 참조 전수 검사 전까지 삭제를 차단한다.
+- `python3 browser.py <주소>`는 별도 합성 DB 전용이다. app.sql과 bible.sql, lab.sql 및 시험용 성경·교회력·콘티 행이 필요하다. 실데이터 복제본에서는 쓰기 검사를 금지한다.
+- `python3 -u editor-bench.py <주소> --race`로 다른 브라우저의 열린 주보에 변경이 실제 표시되는 프레임을 측정한다. `python3 editor-stats.py <로그>`로 구간별 집계를 확인한다. 성공한 PATCH의 Worker 알림에는 본문을 담지 않는다. 전송 확인이 없으면 앱에서 다시 알린다. 수신은 저장 응답보다 빠를 수도 있다. 목록과 열린 편집기 조회는 병렬로 시작하며 로컬 초안 보호는 유지한다.
+- `python3 -u video.py <주소> <lab.mp4 경로> 5`는 최초 성공 시 전체 해시, Range와 두 엔진 재생·탐색을 검사한다. 테스트 프록시에서 10 MiB 초과 MP4를 5 MiB씩 최대 네 조각 동시 전송한다. 실패한 조각만 한 번 재시도하고 조립 후 조건부 키 생성으로 공개한다. 브라우저부터 프록시까지는 전체 파일을 전송한다. 운영 인증, 직접 전송, 장기 보관 및 중단된 업로드 정리는 별도 검증 대상이다.
+
+#### 원격 미리보기 측정 결과
+
+Chromium에서 저장을 시작해 WebKit의 열린 주보 입력란에 값이 표시된 다음 프레임까지 측정했다. 단계는 겹칠 수 있다. 각 24회, 단위 ms, P95는 오름차순 23번째다.
+
+| 구간 | 이전 중앙값 | 이전 P95 | 변경 중앙값 | 변경 P95 |
+| --- | ---: | ---: | ---: | ---: |
+| 저장 시작부터 반영 | 1910 | 2606 | 1293.5 | 2342 |
+| 저장 요청 응답 | 581.5 | 1095 | 797 | 1126 |
+| 수신 후 편집기 조회 시작까지 | 432 | 702 | 82 | 330 |
+| 수신 후 화면 표시까지 | 827.5 | 1265 | 472 | 799 |
+
+단순 병렬 조회만 적용한 중간 측정은 중앙값 1770.5, P95 3266이었다. 최종 방식은 저장 요청이 알림 수락까지 기다리므로 발신 측의 응답 시간은 늘었다. 전체 시간은 전후 각 24회 모두 1초를 넘었다. 최장 시간은 2797에서 2849로 증가했다. 변경 후 최장 표본은 저장 요청에서 Worker와 릴레이를 제외한 구간에 1618ms가 걸렸다. 이 구간에는 원격 미리보기 프록시와 네트워크가 모두 포함된다. 과거 6840ms 한 건의 원인은 소급해서 확인할 수 없다.
+
+동일한 38,618,184바이트 합성 MP4의 기존 단일 전송은 5회 중 2회 프록시 내부 오류, 3회 제한 시간 초과로 성공 분포를 산출하지 못했다. 과거 98.17초는 별도 1회다. 변경 후 성공 시간은 54.72, 84.06, 140.56, 125.50, 88.17초로 중앙값 88.17초, P95 140.56초였다. 40조각 중 3조각을 한 번씩 재전송했다. 최초 성공 파일만 전체 해시·구간·탐색을 검증했다. 이 결과는 직접 R2 업로드 성능을 대표하지 않는다.
+
+### 2026-12-24 직접 전송 및 Remote 검증
+
+- `python3 direct-video.py /비공개경로/lab.mp4`는 합성 파일 해시를 고정하고 로컬 Chromium 앱의 파일 선택과 자료 경로 생성 후 테스트용 Python 바인딩으로 같은 파일을 Mac의 Wrangler R2 Object API에 전달한다. 본문은 Worker와 로컬 HTTP 게이트웨이를 지나지 않는다. 설치 앱에 Wrangler 인증을 내장하지 않는다. PUT 시간에는 CLI 시작도 포함하고, GET 해시 대조와 이번 실행 파일 삭제는 별도다. 한 건이라도 실패하면 검사를 실패로 남긴다.
+- 같은 38,618,184바이트 파일의 직전 프록시 분할 전송 5/5 중앙 88.17초, P95 140.56초. 직접 전송은 71.40초 후 fetch 오류 1건, 이후 109.81, 64.07, 72.26, 104.59초에 성공했다. 성공 4건의 중앙 88.425초, P95 109.81초. 소표본의 nearest-rank P95는 최댓값이다. 실패한 키도 원격에서 미존재를 확인했다. 연결 오류를 해결하거나 직접 전송의 우위를 입증하지 못했다.
+- 웹 준비 파일은 `r2-ticket.mjs`와 `r2-upload.mjs`다. 테스트 버킷과 합성 파일만 허용한다. 별도 비공개 프로젝트에 aws4fetch 1.0.20과 세 모듈(서명, 업로드, test-r2-ticket.mjs)을 두고 `node test-r2-ticket.mjs`를 실행한다. `python3 test-r2-browser.py /비공개경로/lab.mp4`는 두 브라우저의 요청을 모두 가로챈다. 실제 R2 서명 검증과 구분한다.
+- 웹에서 사용하려면 전용 테스트 버킷 범위의 S3 자격을 Worker secret TEST_R2_ID, TEST_R2_SECRET으로 설정한다. SIGN_ORIGIN은 승인된 HTTPS 앱 origin 하나다. 같은 출처 POST /lab/r2-ticket에서 issueUpload에 실제 세션과 예배·요소 쓰기 권한을 확인하는 authorize 콜백을 주입해야 한다. 버킷 CORS는 해당 origin의 PUT과 Content-Type, If-None-Match만 허용하고 앱 CSP에 테스트 R2 호스트를 지정한다. 서명 URL은 300초 유효하며 길이·타입·덮어쓰기 방지 조건을 서명한다. 로그나 영구 자료 경로로 저장하지 않는다. 실제 CORS, 서명 수락, 업로드 결과 검증 및 재생 경로 연결 전까지 운영에서 사용하지 않는다.
+- `python3 lab-remote-check.py /비공개경로/clean.jsonc`는 민덱스 합성 D1에만 연결한다. 격리된 15분 미리보기에서 매번 생성한 합성 PIN과 기기만 사용한다. 운영 계정 인증 기능으로 사용하지 않는다. 관리자와 게스트 권한은 Worker에서 D1 revision 조건으로 갱신하며 실제 앱 RPC로 공개 목록 필드, PIN 실패 잠금, 동시 관리자 두 명, 게스트 한 명, 다른 기기의 연결 해제 거부, 준비 확인, 로그아웃을 검사한다. 각 엔진 종료 후 해당 실행 행만 제거한다. 운영용 PIN 저장소와 암호화 송출 제어의 전체 클라우드 통합은 이 검사 범위 밖이다. 기존 로컬 PostgreSQL 권한 검사와 두 엔진의 암호화 송출 제어 회귀 검사를 병행한다.
+
+### Mac direct upload with optional video preparation
+
+Run `python3 direct-video.py /path/to/lab.mp4 --compress` only in the isolated
+Mindex lab with the pinned synthetic fixture. Omit the flag for the original.
+The Chromium controller supplies the storage path. A test binding calls the
+desktop converter and Wrangler. This does not exercise packaged Electron IPC
+or browser S3 credentials. Timing includes local conversion, staging and PUT.
+Full SHA-256 readback and per-object cleanup follow outside the timer.
+
+Same 34 s, 720p30 silent file, sequential cohorts of five attempts. Original
+38,618,184 bytes, four successes (one failure at 71.40 s), median 88.425 s,
+nearest-rank P95 109.81 s. Prepared 9,823,153 bytes, five successes,
+median 18.47 s, P95 96.34 s. Preparation median 3.016 s, maximum 4.676 s.
+These P95s are success-only maxima. Transfer variance remains high.
+Full-reference VMAF for CRF 21/24/27 was 96.80/95.17/92.70. CRF 24 SSIM
+was 0.992315. A separate AAC fixture retained identical audio stream bytes.
+
+### D1 batch read budget · 2026-12-24
+
+For revision and chapter batches, drive primary-key lookups from the requested
+JSON array with CROSS JOIN. Sort at most 64 returned records by the input
+position in the adapter, keeping duplicates and removing the internal position.
+A missing requested revision rejects the batch. The scripture bridge selects
+verses in search-result order. Catalog reads with IDs use a separate indexed
+query. An empty filter returns no records and a missing filter lists the source.
+
+Run `node test.mjs` against local Miniflare. On synthetic data the 44-item
+revision lookup fell from 85,815 to 88 rows read, three chapter references
+from 596 to 6 and the filtered catalog from 1,908 to 6. The test checks
+D1 meta.rows_read and keeps the query budget independent of production access.
+A separate read-only SQLite comparison over 1,906 local replica songs matched
+50 alternating batches of 44 including revision, digest and compressed bytes.
+Median / nearest-rank P95 changed from 18.01 / 18.61 ms to 0.31 / 0.39 ms.
+These are local query and ordering times only. Remote usage remains unverified.
+
+### Private D1 read stage · 2026-12-24 KST
+
+`read-stage.jsonc` isolates the three read methods from the existing write-capable
+stage. No routes, workers.dev or preview URLs. Version
+`ac6223cf-7d7f-4223-ac90-ca73020ee3b5` on mindex-read-stage was verified at 100%
+with APP and BIBLE only. No application traffic has been switched.
+
+A temporary Wrangler remote preview recorded D1 meta.rows_read, rows_written,
+timings.sql_duration_ms and elapsed Worker time around each adapter call.
+It compared d6c6a731 and 1d5beda70 with identical inputs, alternating order.
+Each response also matched a separate service-binding call to the deployed
+read stage. Timings exclude input selection, that extra verification call and
+client rendering. P95 uses nearest rank. No remote benchmark runs in CI.
+
+| 20 pairs of 8 songs | Before | After |
+|---|---:|---:|
+| Rows per query | 17,163 | 16 |
+| SQL median / P95 ms | 11.310 / 16.336 | 0.297 / 1.237 |
+| Worker elapsed median / P95 ms | 175 / 185 | 161 / 171 |
+
+Single pairs (no percentile): 44 songs 85,815 → 88 reads, 36.139 → 0.656 ms SQL,
+357 → 622 ms elapsed. Three chapters 5,365 → 6 reads. Two reference IDs 10 → 6.
+The 23 paired calls measured 434,450 → 420 rows and zero writes. Selection added
+1,889 rows. Including the estimated 420 rows for service verification gives
+437,179 total reads. Avoid routine repetition of the old scans.
+
+### 44-song latency · 2026-12-24 KST
+
+Private read-stage version e9bae29f-cd83-44fe-93a0-68f6aa4138a5. A praise
+read of 44–64 explicit immutable revisions now uses two concurrent point-lookup
+batches. The call validates all keys first, preserves order and duplicates, and
+fails if either half is incomplete. Smaller reads and other kinds stay single.
+
+A remote preview in SEA read D1 in ICN. A pilot reproduced 701 ms waiting on
+D1 with 0.581 ms of SQL. The earlier 622 ms sample lacked a detailed trace.
+The final paired run alternated order against the already indexed 35c6eb9c
+baseline. Times cover Worker adapter I/O, excluding input selection, the
+browser and UI. P95 is nearest rank. Worker clock resolution across CPU-only
+work does not isolate decompression. Local Node excluding SQL took ~1 ms.
+
+| 44 songs | Median ms | P95 ms | Max ms |
+|---|---:|---:|---:|
+| Same set, 40 pairs | 223 → 185.5 | 331 → 200 | 333 → 284 |
+| Varying sets, 20 pairs | 236 → 188 | 323 → 205 | 324 → 302 |
+| All 60 | 224.5 → 186.5 | 327 → 205 | 333 → 302 |
+
+All results matched. 56/60 improved, each side read 88 rows and wrote zero.
+Summed median SQL time rose from 0.754 to 0.912 ms. Post-deploy service checks
+matched all six cases including duplicate and boundary inputs. The first
+43-song unsplit check took 591 ms including service binding. No client cutover.
+
+### Praise read threshold · 2026-12-24 KST
+
+The private mindex-read-stage version ca62477e-3a67-4102-9324-ff915c6a46da
+supersedes the 44-song split. Read 1–23 items in one query, 24–64 in two
+concurrent queries (larger half first). Other record kinds retain one query.
+Each explicit revision still costs two D1 row reads including the JSON index.
+The controller continues to make one RPC. There is no extra size or count probe.
+
+Threshold selection used 12 remote pairs per size, alternating execution
+order and varying the payload. At 8, 16, 24, 32, 40 and 43 songs the median
+time saved was 1, 7, 31, 39, 39.5 and 53 ms respectively. 24 was the first
+tested size to save over 20 ms and improved all 12 pairs. This is a workload
+heuristic, not an exact crossover for every song or network.
+
+Service binding latency before and after deployment (40 each, same 24 fixed
+and 16 varying 43-song inputs) was 256 → 237.5 ms median, 420 → 275 ms P95,
+694 → 365 ms max, 1 → 0 over 500 ms. The 694 ms event was call four. The
+historical 591 ms event lacked an individual trace. The remote preview in
+SEA separately ran 80 interleaved single vs split pairs with ICN D1. Median
+elapsed was 247.5 → 204 ms, nearest-rank P95 357 → 226 ms. Median summed SQL
+time increased 0.657 → 1.261 ms. D1 response waits dominated elapsed time.
+Every pair matched and metered 86 reads per side, zero writes. Estimated whole
+test budget including fixture selection and service calls: 92,732 reads.
+No production route or other account changed.
+
+### Placement experiment · 2026-12-24 KST · reverted
+
+Cloudflare [placement](https://developers.cloudflare.com/workers/configuration/placement/)
+uses the default fetch handler. We compared the same private HTTP service
+binding with gzip level 1 from SEA, first without a hint (cf783721) then
+with aws:ap-northeast-2 (e363cb04). Each phase alternated 40 HTTP calls
+with 40 existing RPC calls for the same 43 explicit revisions. All results
+matched. Placement was remote-ICN on 38/40 responses, absent on two.
+D1 reported ICN throughout. Nearest-rank P95, milliseconds:
+
+| Measurement | Default median / P95 | Seoul hint median / P95 |
+|---|---:|---:|
+| D1 adapter wait | 190.5 / 200 | 9 / 13 |
+| HTTP service response headers | 205 / 214 | 301 / 328 |
+| HTTP complete response | 205 / 214 | 463 / 490 |
+| RPC control | 203 / 285 | 201.5 / 293 |
+
+The remote service hop outweighed the shorter database wait. This measures
+the preview caller, not a Korean device. Estimated 30,000 reads including
+fixture selection and RPC (86 rows per lookup), no writes. Restored
+ca62477e-3a67-4102-9324-ff915c6a46da at 100%, with no HTTP test endpoint.
+
+### Korean client test · 2026-12-24 KST
+
+The local Mindex web app used state.client and MindexSingleSong.createRpcRepository
+in isolated Chromium and WebKit. Only the get_single_praise_records_v1 POST was
+routed to a transient, authenticated, KR-only HTTPS Worker pinned to one set
+of 43 IDs. Temporary Workers were removed and absence verified. No production
+cutover or installed app modification. The final test entered SEA from KR
+and queried ICN. A separate Cloudflare trace entered ICN.
+
+Unlike explicit revision reads, latest-ID reads used 43 individual D1 calls.
+One batch regressed Chromium median to 514 ms from 422 ms. Use at most four
+concurrent batches of 12 indexed latest-revision statements per wave, preserving
+sorted distinct IDs and skipping absent records. Browser requests stay at one.
+Measured 43 reads, zero writes each. All recorded successful samples including
+pilots totalled 5,762 row reads. Failed requests are not included in that count.
+
+Final run: alternate order, 20 pairs per engine after one warm-up pair each.
+Elapsed time includes RPC through validation and copying, excluding rendering.
+Nearest-rank P95. Chromium median/P95 423.1/636.1 → 349.1/385.6 ms, WebKit
+439.5/532 → 363.5/444 ms. Combined 427.4/636.1 → 359.6/433 ms. All 80 timed
+responses matched within each browser. Chromium warm-up returned HTTP 404
+and 500, WebKit warm-up took 1245 and 452 ms. Earlier pilot requests also
+failed intermittently. These data do not establish cold-start reliability.
+
+### First lookup after a staging deployment · 2026-12-24 KST
+
+Only for new authenticated Mindex test routes. Call
+`stage_ready.wait_ready(url, origin)` once after deployment, outside application
+startup, before starting browser sessions. The dedicated KR test handler
+must return HTTP 204, the exact loopback Access-Control-Allow-Origin and
+`X-Test-Path: ready` on OPTIONS to the lookup path without a D1 call.
+Keep real reads separately authenticated, country and fixture scoped, with
+short expiry. Do not connect a public endpoint to the general bridge.
+
+Cloudflare returned 404/1042 and 500/1104 during OPTIONS probes before
+the handler marker appeared. The early run with three successes at 6.27 s
+still lost two of 80 initial reads. Allow the documented propagation window
+of two minutes once per new test address, then require three successive
+marked responses. Stop on unexpected origin, status or timeout. Never mask
+an ordinary missing resource as a successful read.
+See [Worker errors](https://developers.cloudflare.com/workers/observability/errors/).
+
+`praise-transport.mjs` is an opt-in test adapter. Use connectPraise only
+with the selected HTTPS origin and readPraise only for the buffered latest-ID
+lookup with redirect rejection. A network TypeError or HTTP 500/502/503/504
+permits one retry after 180 ms. Explicit 404s, authentication failures, rate
+limits, Retry-After, aborted requests and writes are not retried. Browsers
+can hide HTTP status on CORS failures. No installed or public app uses this
+adapter automatically. Run `python3 -B test_stage_ready.py` and `node test.mjs`
+for offline coverage.
+
+KR trace checks over IPv4 gave ICN for www.cloudflare.com and
+workers.dev but SEA for the actual temporary subdomains, with WARP off.
+The IPv6 attempt used an IPv4-mapped address. Native IPv6 was unavailable.
+Do not infer the route for an app from the parent domain. See
+[Cloudflare geographic routing](https://developers.cloudflare.com/support/troubleshooting/general-troubleshooting/geographic-traffic-routing/).
+An experimental cold local HTTPS relay increased P95 from 1206 to 1416 ms
+and was discarded. An HTML Link variation also failed to improve P95.
+
+After the staging readiness check passed at 122 s, fresh Mindex web
+contexts alternated baseline and DOM preconnect, 20 per arm per engine.
+For the same 43 songs, first repository read median / nearest-rank P95
+in ms went from 668.7 / 791.9 to 693.7 / 809.6 in Chromium and from
+834.5 / 898.0 to 565.0 / 637.0 in WebKit. Only the Chromium baseline
+had a read over one second (1/20). All 80 reads matched on the first
+attempt via SEA. Readiness precedes both arms and is excluded from
+latency. Worker median stayed within 176–186 ms. Keep preconnect opt-in
+for WebKit trials. There is no consistent Chromium gain. The temporary
+routes were removed. Installed app behavior remains unverified.
+
+### Disposable KR Pages check
+
+The previous 43-song comparison alternated 20 fresh contexts per engine
+and address, without retries or preconnect. All 40 workers.dev reads
+entered SEA and all 40 pages.dev reads entered ICN. D1 served both in ICN.
+Median / P95 was 787 / 920 ms versus 151.8 / 244 ms. This is one network
+sample. Check each network again before considering a cutover.
+
+From tools/mindex-edge run python3 -B test_stage_ready.py, node test.mjs
+and node test-pages-stage.mjs. The browser smoke uses synthetic records
+and a loopback transport. It does not verify external CORS or latency.
+
+For a separately authorized temporary trial, use a dedicated Mindex
+Pages profile in the cf-mindex configuration and the existing replica
+read login. Run python3 -B pages_bench.py --live --profile mindex-kr-pages
+with Playwright, NODE_PATH for Miniflare and WRANGLER_JS configured.
+This creates an isolated pages.dev project and removes it in finally.
+Wrangler 4.173.1 requires --force for original Pages rather than Workers
+delegation. Only the new random project is targeted. If interrupted,
+verify its removal by the printed name. The lookup expires in ten minutes.
+Only the ordered 43-ID request from the local preview, with its one-run
+bearer and KR ingress, can use the route. The offset is reproducible on
+an unchanged replica. No payloads or raw credentials are persisted.
+By default 40 browser reads are scheduled (1,720 expected D1 rows plus
+fixture selection). The endpoint does not enforce a global request quota.
+
+Use --compare-preconnect --count 50 only for a budgeted test.
+This alternates ABBA in isolated browser contexts, 50 per arm per engine,
+200 total (8,600 expected rows plus fixture selection). Preconnect is
+HTTPS-only. No app default changes. Compare navigation-to-result as well
+as first read. Timing-Allow-Origin is restricted to the loopback preview.
+Connection duration is part of the pre-request interval, and may be zero
+for reuse or hidden preflight work. Handler time overlaps first-byte wait.
+When Resource Timing omits responseStart, only report the broader intervals.
+Headers-to-result includes parsing. Never infer historical phases from totals.
+
+For temporary Pages authentication use the Mindex wrapper with a separate
+named profile and the default localhost callback on port 8976. Check that
+port is available first. In Wrangler 4.173.1 changing the listening port
+alone leaves the registered redirect unchanged. Confirm CLI login and the
+named profile before deploying. After verifying project cleanup, log out
+only the temporary profile. Preserve the default Mindex login.
+
+2026-12-24 ICN test, same ordered 43 IDs, 50 cold contexts per arm
+per engine in ABBA order. All 200 result digests matched. ICN handled
+every request and D1 read. Each used four batches and 43 rows.
+First read median / nearest-rank P95 in ms, baseline to preconnect
+
+- Chromium 125.4 / 469 to 113.3 / 417.7
+- WebKit 123 / 236 to 104.5 / 195
+- Pooled 124 / 408 to 105 / 252.1, maxima 857 and 675, no reads over 1 s.
+- Navigation through result P95 514.7 to 401. Request preparation
+  including preflight P95 283.4 to 186. Response body transfer P95
+  40.9 to 61.3. Handler P95 17 in both arms.
+
+The 857 ms sample spent about 785 ms connecting including TLS, 49 ms
+waiting for first byte and 15 ms receiving data. WebKit did not expose
+a separate connection duration. Do not treat zeros as measured setup
+or attribute earlier uninstrumented outliers to a specific phase.
+Use preconnect only on the opt-in staging path. No production change.
+
+### ICN response transfer experiment
+
+Use --compare-body --count 50 for an explicitly approved 200-read trial
+with preconnect enabled on both HTTPS arms. The staging handler only
+precompresses when the client requests the packed JSON profile and
+advertises gzip. Verify the variant marker and byte-equivalent decoded
+records. Keep the ordinary response as default.
+
+In the earlier 200 samples, reads above 50 ms of body time went from
+4 to 6 per 100. The sixth slowest determined P95. There was no increase in
+decoded size. On this follow-up, ICN handled all 200 identical reads,
+8,600 D1 rows plus ID selection, no writes. Each arm had 50 reads per engine.
+Chromium median encoded bytes fell from 26,682 to 25,998. WebKit did not
+expose wire bytes. Body transfer is responseEnd minus responseStart, not
+a measurement of packet loss or physical link speed.
+
+| Metric in ms | Edge compression | Buffered gzip |
+| --- | ---: | ---: |
+| Body P95 | 87.1 | 27.0 |
+| First read median | 124.1 | 115.9 |
+| First read P95 | 287 | 303 |
+| Chromium first read P95 | 423.3 | 280.1 |
+| WebKit first read P95 | 287 | 327 |
+| Reads over one second (count) | 1 | 2 |
+
+The two slow packed reads were both WebKit. Mixed network paths and a
+small tail sample limit attribution. Retain buffered gzip as an opt-in
+experiment only. No production endpoints, credentials or client defaults changed.
+
+### WebKit-only request trial
+
+Use --compare-webkit --count 50 with explicit staging authorization.
+Keep preconnect enabled for both arms. Chromium is a 100-read compressed
+control. WebKit alternates 50 packed JSON reads and 50 edge-compressed
+reads using a CORS simple POST. This evaluates the combined change, not
+the individual effects. The direct request is test-only. A random short-lived
+nonce and the exact ordered fixture form a single capability whose digest
+is checked before any D1 query. Reject cookies and keep the existing origin,
+country, expiry and fixture checks. Never use real account credentials
+in a request body. No production authentication or write paths participate.
+
+Previous packed WebKit slow samples had 668/247/280 and 41/95/897 ms
+before request / first byte / body transfer. The 327 ms P95 sample had
+137/180/1 ms. Browser timing cannot identify packet loss. The local
+loopback test covers both arms but does not measure real network latency.
+
+Live trial on AS3559, ICN ingress and D1 for all 200 fresh contexts.
+The 43-song queries read 8,600 rows and wrote zero. Fixture selection
+read another 203 rows. Times in ms, nearest-rank P95.
+
+| First read | n | Median | P95 | Max | Over 1 s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| WebKit packed | 50 | 163.5 | 489 | 596 | 0 |
+| WebKit simple POST | 50 | 105.5 | 290 | 349 | 0 |
+| Chromium packed control | 100 | 211.4 | 492.7 | 784.1 | 0 |
+
+WebKit pre-send P95 fell from 277 to 5 ms. First-byte wait P95 rose
+from 229 to 269 ms and body transfer from 11 to 13 ms. Handler P95
+was 19 ms in both arms. Neither arm reproduced the earlier long transfers.
+The network differed from prior runs. Compare only within this trial.
+The temporary project and named login profile were removed.
+
+### Authenticated first-read comparison
+
+Use pages_bench.py --live --profile mindex-kr-pages --compare-auth --count 50
+only on the temporary Mindex project. Test stock SDK anonymous headers
+(apikey plus matching Bearer), using a fresh random test value with only
+its digest on the server. Do not supply live keys. Both arms keep gzip,
+preconnect and the exact same 43-ID request. The browser loads the local
+preview with loopback origin for the control and a Playwright-served shell
+at the temporary Pages origin for the candidate. Only the measured RPC
+travels to Pages. The timing starts at repository.read and ends with parsed
+rows. Browser startup and loading app assets are outside this metric.
+
+This models same-origin web hosting. GitHub Pages and a separate API,
+as well as an installed local shell, cannot assume this origin alignment.
+This is not session validation for signed-in users. Before cutover verify
+session expiry, refresh, permissions and revocation, R2 uploads and playback,
+post-write indexing, incremental reconciliation and rollback retaining new
+writes. Run node test-pages-stage.mjs for synthetic rejection and browser
+coverage. Run python3 -B -m unittest test_stage_ready for propagation checks.
+
+2026-12-24 test, ICN ingress and D1 for all 200 samples, 50 per cell,
+ABBA order, equal result fingerprints, 8,600 rows read plus selection,
+zero writes. Times in ms. Temporary Pages project and named login removed.
+
+| SDK read | Median | P95 | Max | Over 1 s | Navigation to result P95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Chromium cross-origin | 198.9 | 250.8 | 512.6 | 0 | 370.3 |
+| Chromium same-origin | 203.7 | 241.7 | 318.8 | 0 | 409.2 |
+| WebKit cross-origin | 157.5 | 190 | 404 | 0 | 390 |
+| WebKit same-origin | 109 | 131 | 253 | 0 | 447 |
+
+WebKit pre-send P95 was 87 vs 20 ms. Chromium was 118.8 vs 119.3.
+Navigation includes extra Playwright forwarding of local resources on
+the same-origin arm. Do not infer faster app startup from RPC timing.
+
+### Isolated identity and media preview
+
+Use only with the Mindex lab account. Explicit remote test, outside setup
+and CI. From this directory run lab-remote-check.py with the private clean
+preview config, then python3 -Bu lab-identity-check.py <clean-config>
+<external-api-edge-directory> <synthetic-lab.mp4>. The second command
+accepts the external API checkout at df977447c and a silent 32-second
+H.264 fixture under 10 MiB. Use the dedicated cf-mindex wrapper. The
+preview binds mindex-parity-clean-141, mindex-contract-lab-141 for
+ACCESS and the mindex-contract-lab-141 R2 test bucket. No replica binding.
+Use the default loopback ports 18691 and 18692 only when free.
+
+The browser calls the app sign-in action and SDK verifyOtp. A test runner
+supplies one-use values for two .invalid mailboxes. This does not send
+email, follow a real magic link, import accounts or verify a live OAuth
+provider. The issuer and user directory here are synthetic. Never promote
+this Worker or its grant route to production. The account role and service
+and element IDs are server-side fixtures. Anonymous playback by known URL
+matches the current public-media read model inside the private gateway.
+Only the fixture admin can write or delete in the assigned path.
+The viewer access lifetime is five seconds for expiry testing. Admin access
+lifetime is five minutes. Refresh validity is separate. Logout invalidates
+the session and external grants together. The external entry point, grants,
+allowlist and catalog read methods run in the same preview with namespaced
+D1 tables and synthetic fixtures. Public DNS, independent service bindings,
+real tenant membership, consent and email delivery remain separate checks.
+
+2026-12-25 KST remote preview passed Remote PIN, lockout, two admins,
+guest exclusion and disconnect ownership in Chromium and WebKit. WebKit
+viewer login, denied grant and deletion, and expiry passed. Chromium
+admin OTP replay rejection, session refresh, old token rejection, logout
+and external grant revocation passed. Six external paths and per-version
+policy passed. A 946,274-byte silent test MP4 matched SHA-256, served
+206/416 ranges, played and advanced after seeking to 28 s in both engines.
+Removal returned 404 on readback. Both lab databases reported zero
+run-scoped schema objects after cleanup. Local external OpenAPI checks
+passed for 16 operations and 66 responses.
+
+### Offline cutover and reverse replay drill
+
+Run node test-cutover.mjs from tools/mindex-edge with the same disposable
+PostgreSQL 17.6 harness as tests/test_worship_atomic_restore.mjs
+(PGLITE_ROOT, WORSHIP_TEST_ENGINE=postgres, WORSHIP_TEST_PG_VERSION=17.6)
+and Miniflare on NODE_PATH. Require a PASS line. A skipped PostgreSQL
+test is not evidence. No remote connection string or live data is used.
+
+The synthetic service starts in the PostgreSQL test schema at revision 1.
+Seed the D1 emulator and save two edits with the Worker adapter. The isolated test installs
+worship-replay.sql and enables worshipReplay on the local API only. The
+original worship RPC request is compressed and inserted in the same D1
+batch as the committed revision. Missing journal storage aborts the batch
+while retaining the prepared draft. Retry with the same request ID and
+verify that stale or duplicate edits cannot create extra replay records.
+Missing requests and corrupt payloads stop reverse replay.
+Recover only committed requests in order and submit through the PostgreSQL
+fixture's save_worship_service_v1 with the same UUID and expected revision.
+Check content before commit, duplicate delivery, rejected stale writes,
+draft retention on D1, and media, song and slide references.
+
+This is a limited rehearsal. Production has no automatic reverse journal
+from this test. Keep writes on the source until all domains and uploads
+have durable replay coverage, source and target deltas are reconciled,
+and conflicting writes have a resolution plan. Preserve the source revision
+separately for imports where zero becomes D1 revision one.
+
+### Isolated domain replay and source access checks
+
+Use the same PostgreSQL 17.6 environment as test-cutover.mjs and run
+node test-domain-replay.mjs /private/path/to/lab.mp4 with the 946274-byte
+silent lab fixture. The test uses local Miniflare and a temporary directory.
+It exercises two updates of an existing praise record and bulletin via the
+REST bridge. It reconstructs single-song requests from immutable revisions,
+uses the checked-in candidate song SQL and the bulletin trigger, and tests
+duplicate replay, a conflicting source edit and interrupted transactions.
+It compares bulletin content, layout and revision, excluding generated timestamps.
+The media target is a local file and a PostgreSQL storage policy fixture.
+This is not a live Supabase Storage upload. It covers a newly added object,
+not remote deletions, multipart recovery, song creation or identity merges.
+
+replica-private-audit.sql is a SELECT-only inventory for an authorized
+source SQL session. Compare its scope aggregates with imported_state in D1.
+Table grants and RLS flags do not establish effective user permissions.
+The immutable history archive can predate imported_state. Neither equal
+counts nor matching revision sums prove payload equality. Do not cut over
+until a fresh authorized source comparison and the applicable access checks pass.
+The default app uses no email session. Verify cold startup without Auth requests,
+device-bound draft isolation and the separate Remote PIN and guest permissions.
+The external API still requires its own scoped bearer credentials. Optional
+email sign-in testing must not create an account as part of default startup.
+
+### State access parity
+
+The private REST bridge limits shared writes to the four shared UI preferences
+and the youth bulletin template key accepted by the source RPC. For journal
+keys only, validate the project URL prefix using the same narrow exception
+as 2026-10-21-state-department-bulletin-keys.sql. Keep the exact stored key.
+Reads still require the device capability and the matching device or session
+scope for private records. Run node test.mjs for scope isolation, rejected
+private keys and accepted project keys. These checks do not authorize
+publishing the private binding or importing existing Remote sessions.
+
+### 공용 찬양 배경 복제본 검사
+
+로컬 D1 모드에서만 등록된 공용 배경 3개의 재생 경로를 같은 origin의 R2 복제본 경로로 해석한다. 편집 선택지와 저장한 원본 URL은 유지한다. 운영 설정이나 임의의 외부 영상 주소는 바꾸지 않는다. replica-preview는 D1 목록에서 크기를 확인한 공용 MP4에 단일 바이트 범위 요청을 지원한다. replica-browser.py는 Chromium과 WebKit에서 세 파일의 MP4 헤더와 범위 오류(206·416)를 검사한다. 이 검사는 전체 영상 디코딩이나 실제 운영 전환을 대신하지 않는다.
+
+When worshipReplay is enabled, a commit requires protocolVersion 1, a JSON
+object document and, for an update, the exact decimal string revision.
+Reject malformed intents after durable draft preparation and before moving
+the head. test-cutover.mjs covers missing, null and array documents and a
+numeric revision. The recovery draft remains available for correction.
+
+### 전환 이후 변경분 자동 원복 리허설
+
+격리된 복제본에서만 사용한다. 운영 연결 변경, 자동 장애 감지, DNS 변경은 포함하지 않는다.
+원복 시작은 운영자가 결정한다. 이후 변경분 탐색, 요청 순서 재생, 결과 대조는 자동이다.
+도구는 계정이나 접속 정보를 찾지 않는다. 아래 인자는 호출 환경에서 이미 승인된 연결이다.
+
+1. 원본과 일치하는 별도 D1과 R2에서 쓰기를 멈춘 상태로 rollback.mjs의
+   `await beginRollbackWindow(APP)`을 한 번 호출한다. 이때 heads가 시작점이다.
+   기존 파일은 media_objects에 등록되어 있어야 한다. 한 복제본에 여러 시작점을 만들 수 없다.
+2. 테스트 Worker에만 ROLLBACK_CAPTURE 문자열 1과 VIDEO 버킷을 연결한다.
+   예배 요청 원문과 변경 순서는 D1 저장 트랜잭션에 묶인다. 예배 의도 누락,
+   삭제, 마감 후 쓰기는 거부한다. 유효한 미저장 초안은 복원 대상에서 제외한다.
+   기록 기간에는 해당 리비전을 아카이브로 옮기지 않는다.
+3. 업로드 권한, 크기, 형식 검증 후 비공개 서비스 바인딩의
+   `uploadForRollback(path, bytes, mime)`으로 새 키를 저장한다. 같은 내용 재시도는
+   허용한다. 기존 파일 교체는 새 경로를 사용한다. 직접 업로드, 멀티파트,
+   물리 삭제는 이 경로에 연결되지 않았다. 다른 업로드 경로는 열지 않는다.
+4. 원복 시 양쪽 쓰기를 중단하고 진행 중인 업로드를 마친 뒤 전용 PostgreSQL
+   연결 한 개와 승인된 원본 Storage 버킷으로 다음 호출을 수행한다.
+
+```js
+import {rollback, storageTarget} from './rollback.mjs';
+const result = await rollback({APP, VIDEO, pg, target: storageTarget(bucket)});
+```
+
+D1 변경 목록을 닫고 모든 리비전과 예배 요청 지문, 순서, 최신 리비전,
+미디어 경로·크기를 확인한다. 새 파일은 SHA-256 확인 후 덮어쓰기 없이 복사하고
+다시 읽는다. 파일이 이미 존재하면 내용과 MIME이 같은 경우에만 재사용한다.
+DB는 예배·찬양·주보·부서 양식·월 일정을 한 트랜잭션에서 처리한다.
+생성 시각과 갱신 시각은 비교에서 제외한다. 원본 예배 리비전 0을 D1의 1로
+옮긴 경우 최초 저장된 save_revision을 사용해 번호 차이를 보정한다.
+공용 양식 이외의 다른 종류의 문서는 대상에 포함하지 않는다.
+
+실패 시 서비스 연결을 바꾸지 않는다. 누락·충돌을 해결한 뒤 같은 인자로 재실행한다.
+DB 중단 시 먼저 복사된 파일은 남으며 재실행 시 재사용된다. 성공 응답의 events와 files는
+대상 수, applied와 copied는 이번 호출에서 새로 반영한 수다.
+완료 후 재실행에서 applied와 copied가 모두 0이어야 한다.
+
+검사는 test-cutover.mjs와 같은 로컬 PostgreSQL 17.6 환경에서 이 디렉터리의
+`node test-rollback.mjs`와 `node test-rollback.mjs --legacy`로 실행한다.
+원본 Storage는 SDK 인터페이스를 모사한 별도 Miniflare 버킷이다.
+운영 Storage 및 운영 RPC의 실제 쓰기 권한, 대형 멀티파트, 삭제·병합,
+새 예배 생성과 기존 예배의 구조 변경은 이 검사만으로 보장하지 않는다.

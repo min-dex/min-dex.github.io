@@ -11,6 +11,20 @@ try:
    page=browser.new_page(viewport={'width':1600,'height':700})
    page.route('**/*',lambda r:r.continue_() if urlsplit(r.request.url).netloc==urlsplit(url).netloc else r.abort())
    page.goto(url+'?mindexSmokeRaw=1');page.wait_for_function("typeof renderPresenterBoardSubgroupInputControls==='function' && !document.body.classList.contains('ui-booting')")
+   page.evaluate("""()=>{
+     const host=document.createElement('div');
+     host.className='metadata-popover-grid';
+     host.id='form-meta-fixture';
+     host.innerHTML=renderMetadataInput('송폼','presenter_form','T-B-B-PC-PC-C-C-Coda','compact');
+     document.body.prepend(host);
+   }""")
+   meta=page.locator('#form-meta-fixture input')
+   summary=page.locator('#form-meta-fixture .song-form-preview')
+   assert summary.is_visible() and summary.text_content()=='T-BB-PC-PC-CC-Coda'
+   assert summary.evaluate("e=>getComputedStyle(e).textTransform==='none' && e.offsetHeight===e.previousElementSibling.offsetHeight")
+   meta.focus()
+   assert not summary.is_visible() and meta.input_value()=='T-B-B-PC-PC-C-C-Coda'
+   page.locator('#form-meta-fixture').evaluate('e=>e.remove()')
    for theme in ['light','dark']:
     for db_link in [True,False]:
      page.evaluate('''({theme,dbLink})=>{
@@ -37,6 +51,10 @@ try:
       elif width>=800:assert result['sameRow'] and result['form']>=120,(engine,width,result)
       if width in [1500,520] and not db_link:page.screenshot(path=f'/tmp/mindex-song-width-{engine}-{theme}-{width}.png')
      title=page.locator('#width-host .svc-edit-title');form=page.locator('#width-host .svc-form-hint')
+     preview=page.locator('#width-host .song-form-preview').first
+     assert preview.is_visible() and preview.text_content()=='C'*16
+     form.focus()
+     assert not preview.is_visible() and form.input_value()=='-'.join(['C']*16)
      assert form.evaluate("""field=>{
        const service=state.services[0], item=state.serviceItems[service.id][0], saved=item.memo;
        try {
@@ -61,15 +79,18 @@ try:
      assert form.evaluate('e=>document.activeElement===e')
      form.evaluate("e=>e.setSelectionRange(2,5)")
      page.locator('[data-form-help]').click()
+     assert preview.text_content()=='V1-CC-Tag'
      assert page.locator('.svc-form-help-panel:popover-open').count()==1
      assert form.input_value()=='V1-C-C-Tag'
      assert form.evaluate('e=>document.activeElement===e && e.selectionStart===2 && e.selectionEnd===5')
      assert page.locator('.svc-form-help-panel').inner_text().find('V1@B')>=0
      page.locator('.svc-form-help-panel').screenshot(path=f'/tmp/mindex-form-help-{engine}-{theme}.png')
      page.keyboard.press('Escape')
+     assert preview.text_content()=='V1-CC-Tag'
      assert page.locator('.svc-form-help-panel:popover-open').count()==0
      assert form.evaluate('e=>document.activeElement===e && e.selectionStart===2 && e.selectionEnd===5')
      page.locator('[data-form-help]').focus();page.keyboard.press('Enter')
+     assert preview.text_content()=='V1-CC-Tag'
      assert page.locator('.svc-form-help-panel:popover-open').count()==1
      page.keyboard.press('Escape')
      assert form.evaluate('e=>document.activeElement===e && e.selectionStart===2 && e.selectionEnd===5')

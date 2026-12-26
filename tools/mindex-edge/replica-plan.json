@@ -1,0 +1,93 @@
+{
+  "bible": [
+    "public.mindex_bible_translations",
+    "public.mindex_bible_verses",
+    "public.mindex_scripture_books"
+  ],
+  "app": [
+    "public.mindex_bulletin_monthly_schedules",
+    "public.mindex_bulletin_templates",
+    "public.mindex_bulletins",
+    "public.mindex_reference_links",
+    "public.mindex_scriptures",
+    "public.mindex_sunday_calendar",
+    "public.mindex_worship_elements",
+    "public.mindex_worship_sections",
+    "public.mindex_worship_service_types",
+    "public.mindex_worship_services",
+    "public.mindex_worship_template_items",
+    "public.mindex_worship_templates",
+    "public.mindex_worship_slides",
+    "mindex_single_song.counters",
+    "mindex_single_song.issued_ids",
+    "mindex_single_song.records"
+  ],
+  "preserveForReview": [
+    "public.mindex_activity_events",
+    "public.mindex_activity_games",
+    "public.mindex_activity_physical_games",
+    "public.mindex_activity_puzzle_boards",
+    "public.mindex_activity_puzzle_pieces",
+    "public.mindex_activity_quiz_choices",
+    "public.mindex_activity_quiz_questions",
+    "public.mindex_activity_score_events",
+    "public.mindex_activity_teams",
+    "public.mindex_canonical_songs",
+    "public.mindex_praise_operations",
+    "public.mindex_service_items",
+    "public.mindex_service_types",
+    "public.mindex_services",
+    "public.mindex_song_duplicates",
+    "public.mindex_song_forms",
+    "public.mindex_song_relations",
+    "public.mindex_song_units",
+    "public.mindex_song_versions",
+    "public.mindex_songs",
+    "public.mindex_version_sources",
+    "public.mindex_version_units",
+    "public.mindex_worship_import_candidates",
+    "public.mindex_worship_import_mappings",
+    "public.mindex_worship_import_sources",
+    "mindex_id_transition.dispatches",
+    "mindex_id_transition.jobs",
+    "mindex_maintenance.advisor_backup_20261014",
+    "mindex_maintenance.asv_transport_20261016",
+    "mindex_single_song.catalog_delete_function_backup",
+    "mindex_single_song.rollout"
+  ],
+  "history": [
+    "mindex_atomic.calendar_link_receipts",
+    "mindex_atomic.checkpoints",
+    "mindex_atomic.receipts",
+    "mindex_atomic.revision_history",
+    "mindex_atomic.tombstones",
+    "mindex_single_song.receipts",
+    "mindex_worship_atomic.checkpoints",
+    "mindex_worship_atomic.receipts",
+    "mindex_worship_atomic.tombstones"
+  ],
+  "rebuild": [
+    "mindex_atomic.canonical_invalidations",
+    "mindex_single_song.search61",
+    "mindex_single_song.state_id_alias_cache",
+    "mindex_state_private.owner_usage"
+  ],
+  "exclude": [
+    "mindex_monitor_private.sessions",
+    "mindex_remote_private.admin_links",
+    "mindex_remote_private.admin_pin",
+    "mindex_remote_private.admin_sessions",
+    "mindex_remote_private.buckets",
+    "mindex_remote_private.codes",
+    "mindex_remote_private.entry_budget",
+    "mindex_remote_private.guest_links",
+    "mindex_remote_private.output_codes",
+    "mindex_remote_private.outputs",
+    "mindex_remote_private.secret"
+  ],
+  "reviewPrivate": [
+    "mindex_monitor_private.settings",
+    "mindex_single_recovery.state",
+    "mindex_state_private.entries"
+  ]
+}

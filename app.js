@@ -1223,6 +1223,12 @@ function cacheRefs() {
 }
 
 function bindStaticEvents() {
+  document.addEventListener("input", event => {
+    const preview = event.target.nextElementSibling;
+    if (preview?.classList.contains("song-form-preview")) {
+      preview.textContent = songFormPreviewText(event.target.value);
+    }
+  }, true);
   window.addEventListener("resize", keepActivePageTabVisible);
   refs.brandNameHome?.addEventListener("click", goHome);
   refs.pageTabAddBtn?.addEventListener("click", () => { void openNewPageTab(); });
@@ -1235,28 +1241,7 @@ function bindStaticEvents() {
   refs.navButtons?.forEach((button) => {
     button.addEventListener("click", () => handleNavigationRailClick(button));
   });
-  document.getElementById("globalPlaybackControls")?.addEventListener("click", handleGlobalPlaybackAction);
-  bindDetailInteractionRoot(document.getElementById("globalPlaybackControls"));
-  document.getElementById("globalPlaybackControls")?.addEventListener("beforetoggle", (event) => {
-    if (event.target.id === "globalPlaybackPanel" && event.newState === "open") positionGlobalPlaybackPanel();
-  }, true);
-  window.addEventListener("resize", () => {
-    if (document.getElementById("globalPlaybackPanel")?.matches(":popover-open")) positionGlobalPlaybackPanel();
-  });
-  document.getElementById("globalPlaybackControls")?.addEventListener("toggle", (event) => {
-    if (event.target.id !== "globalPlaybackPanel" || event.newState !== "closed") return;
-    if (document.activeElement === document.body || event.target.contains(document.activeElement)) {
-      visibleGlobalPlaybackTrigger()?.focus({ preventScroll: true });
-    }
-  }, true);
-  document.getElementById("globalPlaybackControls")?.addEventListener("keydown", (event) => {
-    const panel = document.getElementById("globalPlaybackPanel");
-    if (event.key !== "Escape" || !panel?.matches(":popover-open")) return;
-    event.preventDefault();
-    event.stopPropagation();
-    panel.hidePopover();
-    visibleGlobalPlaybackTrigger()?.focus({ preventScroll: true });
-  });
+  bindGlobalPlaybackControls();
   refs.themeBtn.addEventListener("click", toggleTheme);
   refs.newSongBtn?.addEventListener("click", () => createPraiseSong());
   refs.saveAllBtn.addEventListener("click", saveAll);
@@ -1272,6 +1257,11 @@ function bindStaticEvents() {
     scheduleSearchRender();
   });
   refs.searchInput.addEventListener("keydown", handleSearchKeydown);
+  document.getElementById("clearSearchBtn").addEventListener("click", () => {
+    refs.searchInput.focus({ preventScroll: true });
+    refs.searchInput.value = "";
+    refs.searchInput.dispatchEvent(new Event("input", { bubbles: true }));
+  });
   refs.listFilter.addEventListener("click", (event) => {
     const button = event.target.closest("[data-list-filter]");
     if (!button) return;
@@ -2847,6 +2837,24 @@ function rememberConfig(config) {
   safeStorageSet("local", STORAGE.key, config.anonKey);
 }
 
+// Limit only the D1 adapter. Keep prepared output, pending drafts and file access independent.
+let d1PausedUntil = 0;
+async function fetchD1Rest(input, init) {
+  const url = new URL(input.url || input, location.href);
+  if (url.origin !== location.origin || !url.pathname.startsWith("/rest/v1/")) return fetch(input, init);
+  if (Date.now() < d1PausedUntil) {
+    return Response.json({code:"D1_DAILY_LIMIT", message:"DB 일일 한도에 도달했습니다. 저장을 완료하지 못했습니다."},
+      {status:503, headers:{"Retry-After":String(Math.ceil((d1PausedUntil-Date.now())/1000))}});
+  }
+  const response = await fetch(input, init);
+  if (response.status === 503 && response.headers.get("x-mindex-d1") === "daily-limit" && Date.now() >= d1PausedUntil) {
+    const seconds = Number(response.headers.get("retry-after"));
+    d1PausedUntil = Date.now() + (Number.isInteger(seconds) && seconds > 0 && seconds <= 86400 ? seconds : 60)*1000;
+    showToast("DB 일일 한도에 도달했어요. 설치 앱 홈의 ‘내려받은 예배’에서 준비한 예배를 열 수 있어요.", "error");
+  }
+  return response;
+}
+
 function connectClient() {
   state.scripturesLoaded = false;
   state.connectionError = "";
@@ -2869,8 +2877,12 @@ function connectClient() {
         autoRefreshToken: state.config.authRequired,
         detectSessionInUrl: state.config.authRequired,
       },
-      global: { headers: { "X-Client-Info": "mindex-prototype" } },
+      global: { headers: { "X-Client-Info": "mindex-prototype" }, ...(window.MINDEX_BACKEND === "local-d1" ? {fetch:fetchD1Rest} : {}) },
     });
+    if (window.MINDEX_BACKEND === "local-d1" && window.MindexLabChannel) {
+      state.client.channel = window.MindexLabChannel;
+      state.client.removeChannel = channel => channel.unsubscribe();
+    }
   } catch (error) {
     state.client = null;
     state.connectionError = error.message || "Supabase connection failed.";
@@ -5388,6 +5400,7 @@ function departmentRefreshBlocked({projection=false}={}) {
     || (!projection && ["service", "presenter"].includes(state.module) && sundayEditSyncHasLocalDraft(state.selectedServiceId));
 }
 function connectDepartmentRealtime() {
+  if (window.MINDEX_BACKEND === "local-d1" && !window.MindexLabChannel) return;
   const sync = departmentTabSync;
   if (!sync) return;
   const client = canUseClientData() ? state.client : null;
@@ -7757,7 +7770,10 @@ function finishServiceSaveDirtyState(unchanged, serviceId) {
   const activeDraft = worshipSaveTargetDirty(activeId, {includeFlag:serviceId !== activeId});
   state.dirty.service = !unchanged || activeDraft || state.dirtyServiceElementIds.size > 0
     || state.dirtyServiceStructureIds.size > 0;
-  if (serviceId === activeId && unchanged && !activeDraft) captureCleanFingerprint("service");
+  if (serviceId === activeId && unchanged && !activeDraft) {
+    captureCleanFingerprint("service");
+    window.MindexOfflineWorship?.schedule?.(serviceId);
+  }
 }
 
 async function saveServiceItemPatch(serviceId = state.selectedServiceId, index = -1, options = {}) {
@@ -9688,6 +9704,10 @@ function handleDetailInput(event) {
 
   const serviceField = event.target.closest("[data-service-item-field]");
   if (serviceField) {
+    if (serviceField.dataset.serviceItemField === "background_video") {
+      const picker = serviceField.closest(".svc-presentation-controls")?.querySelector("[data-shared-background]");
+      if (picker) picker.value = PRAISE_BACKGROUNDS.find(bg => bg.url === serviceField.value)?.url || "";
+    }
     markServiceInputFeedbackChanged(serviceField);
     syncServiceFormInputError(serviceField);
     syncServiceScriptureInputError(serviceField);
@@ -9804,6 +9824,16 @@ function handleDetailChange(event) {
   if (keynoteFolder) { void importPresenterKeynoteHtml(keynoteFolder);return; }
   const nativeVersion = event.target.closest("[data-single-version-select]");
   if (nativeVersion) { void selectSingleSongVersion(nativeVersion); return; }
+  const sharedBackground = event.target.closest("[data-shared-background]");
+  if (sharedBackground) {
+    const field = sharedBackground.closest(".svc-presentation-controls").querySelector('[data-service-item-field="background_video"]');
+    field.value = sharedBackground.value === "clear" ? "" : sharedBackground.value;
+    if (!field.value) sharedBackground.value = "";
+    clearDeferredServiceTextPreview(field);
+    updateServiceItemField(field);
+    saveCommittedServiceItem(field.dataset.serviceItemIndex, field.dataset.serviceId);
+    return;
+  }
   const backgroundVideoFile = event.target.closest("[data-praise-background-file]");
   if (backgroundVideoFile) { void uploadPresenterPraiseBackground(backgroundVideoFile); return; }
   const fadeStop = event.target.closest("[data-service-music-fade-stop]");
@@ -11346,6 +11376,21 @@ function normalizeBenedictionReplacement(value) {
     .map((key) => [key, value.original[key]])) };
 }
 
+// A sending-slot label is not a minister. Keep authored names and prayer bodies intact.
+function benedictionPerson(value) {
+  const person = cleanServiceAssignee(value);
+  return compactSearchValue(person) === "주기도문" ? "" : person;
+}
+
+function normalizeBenedictionItem(item) {
+  if (compactSearchValue(item.label || "") !== "축도") return item;
+  const invalidPerson = compactSearchValue(cleanServiceAssignee(item.assignee)) === "주기도문";
+  const staleTitle = (invalidPerson || item._worshipTemplatePlaceholder)
+    && compactSearchValue(item.raw_title || "") === "주기도문";
+  return invalidPerson || staleTitle ? { ...item, assignee: invalidPerson ? "" : item.assignee,
+    raw_title: staleTitle ? "" : item.raw_title } : item;
+}
+
 function serviceItemCanReplaceBenediction(item, memo = parseServiceItemMemo(item?.memo)) {
   const label = compactSearchValue(item?.label || "");
   return label === "축도" || (label === "주기도문" && templateProjectionSectionKey(item) === "sending")
@@ -11368,7 +11413,7 @@ function replaceServiceBenediction(item, enabled) {
   const memo = parseServiceItemMemo(item.memo);
   // An old stored backup may be consumed once on an explicit switch, never recreated.
   const legacy = !enabled && memo.benedictionReplacement?.original;
-  if (legacy) Object.assign(item, legacy);
+  if (legacy) Object.assign(item, normalizeBenedictionItem(legacy));
   else {
     item.label = enabled ? "주기도문" : "축도";
     item.raw_title = enabled ? PUBLIC_LORDS_PRAYER_TEXT : "";
@@ -13017,6 +13062,8 @@ function runPresenterSectionItemAction(action, index, options = {}) {
     .map((item) => Number(item._origIndex))
     .filter((itemIndex) => Number.isInteger(itemIndex) && items[itemIndex]);
   const position = sectionIndexes.indexOf(index);
+  if (action !== "add" && (position < 0 || !["up","down","delete"].includes(action))) return;
+  if ((action === "up" && !position) || (action === "down" && position === sectionIndexes.length - 1)) return;
   if (action === "up" && position > 0) {
     const previousIndex = sectionIndexes[position - 1];
     [items[previousIndex], items[index]] = [items[index], items[previousIndex]];
@@ -13075,9 +13122,7 @@ function runPresenterSectionItemAction(action, index, options = {}) {
     items.splice(insertAt, 0, added);
     state.selectedServiceItemIndex = insertAt;
   }
-  state.serviceItems[serviceId] = normalizeServiceItemsInCurrentOrder(
-    action === "add" ? items : normalizeMainPraiseSlots(service, items),
-  );
+  replacePresenterOrderedItems(serviceId, action === "add" ? items : normalizeMainPraiseSlots(service, items), action === "add");
   state.dirty.service = true;
   rememberServiceMove(serviceId, beforeMove);
   markServiceStructureDirty(serviceId);
@@ -13085,6 +13130,12 @@ function runPresenterSectionItemAction(action, index, options = {}) {
   renderCurrentServiceModuleDetail();
   renderServiceList();
   updateSaveState();
+  if (action === "add" && options.inline && state.selectedServiceId === serviceId) {
+    const id = state.serviceItems[serviceId][state.selectedServiceItemIndex]?.id;
+    const row = id && document.querySelector(`.svc-board-subgroup-control-item[data-service-id="${CSS.escape(serviceId)}"][data-service-item-id="${CSS.escape(id)}"]`);
+    const field = row && [...row.querySelectorAll('input:not([type]),input[type=text],input[type=search],textarea')].find(el=>el.getClientRects().length && !el.disabled && !el.readOnly);
+    field?.focus();
+  }
 }
 
 function confirmPresenterSectionItemDeletion(item = {}, service = null) {
@@ -13182,6 +13233,18 @@ function presenterReferenceMediaUploadPath(serviceId, item, file) {
   return `services/${String(serviceId || "draft").replace(/[^a-zA-Z0-9_-]/g, "")}/${itemId}/${Date.now()}-${safeName}`;
 }
 
+async function preparePresenterUpload(file) {
+  if (file.size < 20 * 1024 * 1024 || file.type !== 'video/mp4' || !/\.mp4$/i.test(file.name)
+      || !window.mindexElectron?.prepareVideoUpload) return file;
+  try {
+    const data = await window.mindexElectron.prepareVideoUpload(file);
+    if (ArrayBuffer.isView(data) && data.byteLength > 0 && data.byteLength <= file.size * 0.85) {
+      return new File([data], file.name, { type: file.type, lastModified: file.lastModified });
+    }
+  } catch { /* The original File remains available if the converter is unavailable. */ }
+  return file;
+}
+
 async function uploadPresenterReferenceMediaFile(input) {
   const file = input?.files?.[0];
   const serviceId = input?.dataset?.serviceId || state.selectedServiceId;
@@ -13196,12 +13259,27 @@ async function uploadPresenterReferenceMediaFile(input) {
   });
 }
 
+function singlePresenterImageUrl(asset) {
+  if (asset?.kind !== "image" || asset.original || asset.pptx || asset.slides?.length > 1) return "";
+  return asset.slides?.[0]?.url || asset.url || "";
+}
+
 async function uploadServiceItemAssetFile(input) {
   const file = input?.files?.[0];
   const serviceId = input?.dataset?.serviceId || state.selectedServiceId;
   const index = Number(input?.dataset?.serviceItemIndex);
   const item = getServiceItems(serviceId)[index];
   const memo = parseServiceItemMemo(item?.memo);
+  if (input?.dataset?.replaceImageId) {
+    if (!file) return;
+    if (item?.id !== input.dataset.replaceImageId || !singlePresenterImageUrl(memo.asset)
+        || input.files.length !== 1 || presenterReferenceMediaKindForFile(file) !== "image") {
+      input.value = "";
+      showToast("교체할 이미지 한 장을 다시 선택해 주세요.", "error");
+      return false;
+    }
+    return addAndUploadPresenterReferenceMedia(input, item);
+  }
   if (serviceAssetKindForUploadTarget(item, memo) === "imported_deck" || isDeckAssetFile(file)) {
     return importServiceItemDeckAssetFile(input);
   }
@@ -13326,7 +13404,7 @@ async function uploadPresenterReferenceMediaAsset({ file, imageFiles = null, ser
       const path = presenterReferenceMediaUploadPath(serviceId, targetItem, selectedFile);
       const { error } = await state.client.storage
         .from(PRESENTER_MEDIA_STORAGE_BUCKET)
-        .upload(path, selectedFile, { cacheControl: PRESENTER_MEDIA_CACHE_CONTROL, contentType: selectedFile.type || undefined, upsert: false });
+        .upload(path, await preparePresenterUpload(selectedFile), { cacheControl: PRESENTER_MEDIA_CACHE_CONTROL, contentType: selectedFile.type || undefined, upsert: false });
       if (error) throw error;
       uploadedPaths.push(path);
       const { data } = state.client.storage.from(PRESENTER_MEDIA_STORAGE_BUCKET).getPublicUrl(path);
@@ -13336,8 +13414,12 @@ async function uploadPresenterReferenceMediaAsset({ file, imageFiles = null, ser
     }
     const url = uploadedSlides[0].url;
     // Upload yields to other renders; mutate the current projection, not a stale object.
-    targetItem = getServiceItems(serviceId).find(candidate => candidate.id === targetItem.id);
+    const uploadItemId = targetItem.id;
+    targetItem = getServiceItems(serviceId).find(candidate => candidate.id === uploadItemId);
     if (!targetItem) throw new Error("저장할 예배 항목을 다시 찾지 못했습니다.");
+    if (slideMode === "replace" && targetItem.memo !== previousMemo) {
+      throw new Error("업로드 중 이미지 항목이 변경됐습니다. 확인 후 다시 선택해 주세요.");
+    }
     previousMemo = targetItem.memo;
     previousModified = targetItem._worshipElementTemplateModified;
     memo = parseServiceItemMemo(previousMemo);
@@ -13355,10 +13437,12 @@ async function uploadPresenterReferenceMediaAsset({ file, imageFiles = null, ser
         ...previousSlides,
         ...uploadedSlides.map((slide, index) => ({ ...slide, order: previousSlides.length + index + 1 })),
       ];
+      const previousFileName = previousAsset.slides?.[0]?.name || previousAsset.url.split("/").pop();
+      const updateFileName = slideMode === "replace" && previousAsset.name === previousFileName;
       memo.asset = {
         ...previousAsset,
         kind,
-        name: previousAsset.name || file.name,
+        name: updateFileName ? file.name : previousAsset.name || file.name,
         url: slides[0].url,
         slides,
       };
@@ -13451,10 +13535,11 @@ async function addAndUploadPresenterReferenceMedia(input, initialItem = null) {
   try {
     if (files.every(file => presenterReferenceMediaKindForFile(file) === "image")) {
       if (!targetItem) targetItem = addPresenterReferenceMedia(serviceId, sectionKey, { focus: false, render: false });
+      const replace = Boolean(input.dataset?.replaceImageId);
       const uploaded = targetItem && await uploadPresenterReferenceMediaAsset({
-        file: files[0], imageFiles: files, serviceId, item: targetItem, silentSuccess: true, slideMode: "append",
+        file: files[0], imageFiles: files, serviceId, item: targetItem, silentSuccess: true, slideMode: replace ? "replace" : "append",
       });
-      if (uploaded) showToast(`이미지 ${files.length}장을 추가했습니다.`);
+      if (uploaded) showToast(replace ? "이미지를 교체했습니다." : `이미지 ${files.length}장을 추가했습니다.`);
       else if (!initialItem && targetItem) {
         const current = getServiceItems(serviceId).find(candidate => candidate.id === targetItem.id);
         if (current && !hasServiceAssetContent(parseServiceItemMemo(current.memo).asset)) {
@@ -13504,97 +13589,9 @@ async function addAndUploadPresenterReferenceMedia(input, initialItem = null) {
   }
 }
 
-function serviceItemSupportsHeaderAudio(item = {}) {
-  return serviceOfferingMode(item) !== "video" && (isSongServiceLabel(item?.label) || isSpecialSongServiceItem(item));
-}
-
-async function uploadServiceItemAudioAsset(input) {
-  const file = input?.files?.[0];
-  const serviceId = input?.dataset?.serviceId || state.selectedServiceId;
-  const index = Number(input?.dataset?.serviceItemIndex);
-  const item = getServiceItems(serviceId)[index];
-  if (!file || !item || !serviceItemSupportsHeaderAudio(item)) {
-    showToast("찬양/특송 항목에만 음원을 붙일 수 있습니다.", "error");
-    if (input) input.value = "";
-    return false;
-  }
-  if (presenterReferenceMediaKindForFile(file) !== "audio") {
-    showToast("음원 파일만 선택해 주세요.", "error");
-    input.value = "";
-    return false;
-  }
-  if (Number(file.size) > presenterMediaMaxBytesForKind("audio")) {
-    showToast(`음원 파일은 ${presenterMediaMaxSizeLabel("audio")} 이하로 올려 주세요.`, "error");
-    input.value = "";
-    return false;
-  }
-  if (!state.client?.storage) {
-    showToast("미디어 저장소에 연결되지 않았습니다. 연결 상태를 확인해 주세요.", "error");
-    input.value = "";
-    return false;
-  }
-
-  input.disabled = true;
-  let uploadedPath = "";
-  try {
-    const path = presenterReferenceMediaUploadPath(serviceId, item, file);
-    uploadedPath = path;
-    const { error } = await state.client.storage
-      .from(PRESENTER_MEDIA_STORAGE_BUCKET)
-      .upload(path, file, { cacheControl: PRESENTER_MEDIA_CACHE_CONTROL, contentType: file.type || undefined, upsert: false });
-    if (error) throw error;
-    const { data } = state.client.storage.from(PRESENTER_MEDIA_STORAGE_BUCKET).getPublicUrl(path);
-    const url = String(data?.publicUrl || "").trim();
-    if (!url) throw new Error("업로드한 음원의 공개 주소를 만들지 못했습니다.");
-
-    const targetItem = currentServiceItemForMutation(serviceId, item);
-    if (!targetItem) throw new Error("찬양 항목을 다시 찾지 못했습니다.");
-    const memo = parseServiceItemMemo(targetItem.memo);
-    memo.audioAsset = { kind: "audio", name: file.name, url };
-    targetItem.memo = serializeServiceItemMemo(memo);
-    targetItem._worshipElementTemplateModified = true;
-    state.dirty.service = true;
-    markServiceElementDirty(serviceId, targetItem);
-    const targetIndex = getServiceItems(serviceId).findIndex((candidate) => candidate.id === targetItem.id);
-    if (targetIndex < 0) throw new Error("저장할 예배 항목을 다시 찾지 못했습니다.");
-    await saveServiceItemMutation(serviceId, targetIndex, { silent: true, renderAfterSave: false, throwOnError: true });
-    renderCurrentServiceModuleDetail();
-    renderServiceList();
-    showToast("음원을 등록했습니다. 입력창 아래에서 관리할 수 있어요.");
-    return true;
-  } catch (error) {
-    if (uploadedPath && state.client?.storage?.from) {
-      try {
-        await state.client.storage.from(PRESENTER_MEDIA_STORAGE_BUCKET).remove([uploadedPath]);
-      } catch (cleanupError) {
-        console.warn("Failed to clean up uploaded service audio after save failure.", cleanupError);
-      }
-    }
-    showToast(error?.message || "음원 파일을 올리지 못했습니다.", "error");
-    return false;
-  } finally {
-    input.disabled = false;
-    input.value = "";
-  }
-}
-
-async function clearServiceItemAudioAsset(serviceId = state.selectedServiceId, index = -1) {
-  const items = getServiceItems(serviceId);
-  const item = items[index];
-  if (!item || !serviceItemSupportsHeaderAudio(item)) return;
-  const memo = parseServiceItemMemo(item.memo);
-  const audioName = normalizeServiceAudioAsset(memo.audioAsset).name || "연결된 음원";
-  if (!window.confirm(`"${audioName}" 음원 연결을 해제할까요?`)) return;
-  memo.audioAsset = { kind: "", name: "", url: "" };
-  item.memo = serializeServiceItemMemo(memo);
-  item._worshipElementTemplateModified = true;
-  state.dirty.service = true;
-  markServiceElementDirty(serviceId, item);
-  refreshPresenterForService(serviceId);
-  await saveServiceItemMutation(serviceId, index, { silent: true, renderAfterSave: false, throwOnError: true });
-  renderCurrentServiceModuleDetail();
-  renderServiceList();
-  showToast("음원 연결을 해제했습니다.");
+function serviceItemSupportsHeaderAudio(item = {}, memo = parseServiceItemMemo(item?.memo)) {
+  return serviceOfferingMode(item, memo) !== "video"
+    && (serviceMemoElementType(memo) === "praise" || isSongServiceLabel(item?.label) || isSpecialSongServiceItem(item));
 }
 
 function addPresenterReferenceMedia(serviceId = state.selectedServiceId, requestedSectionKey = "", options = {}) {
@@ -18350,11 +18347,20 @@ function renderInput(label, field, value, className = "") {
   `;
 }
 
+function songFormPreviewText(value) {
+  const display = songFormDisplayText(value);
+  return display === value ? "" : display;
+}
+
+function renderSongFormPreview(value) {
+  return `<span class="song-form-preview" aria-hidden="true">${escapeHtml(songFormPreviewText(value))}</span>`;
+}
+
 function renderMetadataInput(label, field, value, className = "") {
   return `
     <label class="field ${className}">
       <span>${label}</span>
-      <input type="text" data-song-meta-field="${field}" value="${escapeAttr(value)}" />
+      <input type="text" data-song-meta-field="${field}" value="${escapeAttr(value)}" />${field === "presenter_form" ? renderSongFormPreview(value) : ""}
     </label>
   `;
 }
@@ -21951,12 +21957,9 @@ function publicWorshipDoxologyElement(options = {}) {
 }
 
 function publicWorshipBenedictionElement(options = {}) {
-  const defaultPerson = cleanServiceAssignee(
-    options.defaultPerson
-    || options.person
-    || options.benedictionPerson
-    || defaultServiceBenedictionLeader(options.typeId || options.type_id, options.service),
-  );
+  const defaultPerson = benedictionPerson(options.defaultPerson) || benedictionPerson(options.person)
+    || benedictionPerson(options.benedictionPerson)
+    || defaultServiceBenedictionLeader(options.typeId || options.type_id, options.service);
   return {
     label: "축도",
     name: "축도",
@@ -22403,7 +22406,7 @@ function normalizeServiceItem(item = {}, index = 0) {
     _worshipTemplatePlaceholder: Boolean(item._worshipTemplatePlaceholder),
     _worshipSharedContentDirty: Boolean(item._worshipSharedContentDirty),
   };
-  return applyServicePreparationDefaults(normalized, normalized.service_id);
+  return applyServicePreparationDefaults(normalizeBenedictionItem(normalized), normalized.service_id);
 }
 
 function normalizeServiceDefaultItem(item = {}, index = 0) {
@@ -22875,9 +22878,16 @@ function templateProjectionSectionKey(item = {}) {
 
 function mergeTemplateProjectionItem(templateItem = {}, existingItem = {}) {
   const sectionModified = Boolean(existingItem._worshipSectionTemplateModified);
-  const storedSendingMode = templateProjectionSectionKey(existingItem) === "sending"
+  const differentSendingMode = templateProjectionSectionKey(existingItem) === "sending"
     && serviceItemCanReplaceBenediction(existingItem) && serviceItemCanReplaceBenediction(templateItem)
-    && existingItem.label !== templateItem.label && !serviceSendingConclusionIsTemplateOnly(existingItem);
+    && serviceBenedictionUsesLordsPrayer(existingItem) !== serviceBenedictionUsesLordsPrayer(templateItem);
+  const storedSendingMode = differentSendingMode && (existingItem._worshipElementTemplateModified
+    || !serviceSendingConclusionIsTemplateOnly(existingItem));
+  // Reuse the row identity, never the other mode's placeholder content.
+  if (differentSendingMode && !storedSendingMode) {
+    existingItem = { ...existingItem, raw_title: templateItem.raw_title, assignee: templateItem.assignee,
+      memo: templateItem.memo, _worshipSlotKey: templateItem._worshipSlotKey };
+  }
   const elementModified = Boolean(storedSendingMode || existingItem._worshipElementTemplateModified
     || (templateProjectionSectionKey(existingItem) === "special_song" && existingItem.label === "칸타타")
     || (serviceItemCanToggleOfferingSpecial(existingItem) && serviceOfferingMode(existingItem) !== "hymn"));
@@ -22923,7 +22933,7 @@ function mergeTemplateProjectionItem(templateItem = {}, existingItem = {}) {
     merged.song_id = null; merged.version_id = null; merged.song_version_id = null;
   }
   if (serviceItemCanReplaceBenediction(existingItem)) merged.assignee = existingItem.assignee || "";
-  return merged;
+  return normalizeBenedictionItem(merged);
 }
 
 function templateProjectionRawTitle(templateItem = {}, existingItem = {}, elementModified = false) {
@@ -23518,7 +23528,7 @@ function serviceDocumentPresentationSignature(items = []) {
 function serviceDocumentSourceTextForSnapshot(service = null, items = []) {
   if (typeof service?._worshipSourceTextDraft === "string") {
     const draft = service._worshipSourceTextDraft.trim();
-    if (draft) return draft;
+    if (draft) return normalizeServiceInterludeDraft(draft);
   }
   return buildServiceSourceText(service, { items, ignoreSnapshotFallback: true });
 }
@@ -24019,6 +24029,7 @@ function serviceFormPresetSummary(preset) {
 function renderServiceFormHintInput(item, index, options = {}) {
   if (!item || item._isDefault) return "";
   const formWarnings = serviceFormInputWarnings(item);
+  const value = serviceItemEffectiveFormHint(item);
   return renderServiceFormHelpInput(`
     <input
       class="svc-form-hint${options.compact ? " compact" : ""}${formWarnings.length ? " is-invalid" : ""}"
@@ -24028,10 +24039,10 @@ function renderServiceFormHintInput(item, index, options = {}) {
       data-service-item-field="form_hint"
       data-service-id="${escapeAttr(item.service_id || options.serviceId || state.selectedServiceId || "")}"
       data-service-item-index="${index}"
-      value="${escapeAttr(serviceItemEffectiveFormHint(item))}"
-      placeholder="${escapeAttr(serviceItemDefaultFormHint(item) || options.placeholder || "송폼")}"
+      value="${escapeAttr(value)}"
+      placeholder="${escapeAttr(songFormDisplayText(serviceItemDefaultFormHint(item)) || options.placeholder || "송폼")}"
       aria-label="섹션 송폼/범위"
-    />`, options);
+    />${renderSongFormPreview(value)}`, options);
 }
 
 // A synchronous render asks for the same service's items hundreds of times, and each
@@ -24554,7 +24565,7 @@ function renderPresenterSidebarServiceSummary(service) {
         <div class="service-sidebar-presenter-meta">
           <strong class="service-sidebar-presenter-title" title="${escapeAttr(serviceName)}">${escapeHtml(serviceName)}</strong>
           ${details.length ? `<span class="service-sidebar-presenter-date" title="${escapeAttr(details.join(" · "))}">${escapeHtml(details.join(" · "))}</span>` : ""}
-          <div class="service-recovery-line">${renderServiceDateStatus(service)}${noGathering?'':`<button type="button" data-service-recovery="${escapeAttr(service.id)}">복구본</button>`}</div>
+          <div class="service-recovery-line">${renderServiceDateStatus(service)}${noGathering?'':`<details class="service-more"><summary aria-label="예배 더보기">더보기</summary><button type="button" data-service-recovery="${escapeAttr(service.id)}">복구본</button><span role="status"></span></details>`}</div>
         </div>
         ${noGathering ? '<span class="service-sidebar-presenter-date">집회 없음</span>' : `<button class="svc-present-btn svc-presenter-launch svc-presenter-launch--sidebar svc-presenter-launch--${launchTone}${anyOutputOpen ? " is-stop" : ""}" type="button" data-presenter-action="${escapeAttr(launchAction)}" data-service-id="${escapeAttr(service.id)}" aria-label="${escapeAttr(launchLabel)}" title="${escapeAttr(launchLabel)}">
           <i data-lucide="${escapeAttr(launchIcon)}"></i>
@@ -24786,7 +24797,7 @@ function serviceOutlineStartLabel(slideIndex) {
 function serviceSidebarSectionTitle(group, fallbackItem = null) {
   const sectionKey = String(group?.sectionKey || fallbackItem?._worshipSectionKey || "").trim();
   const rawTitle = String(group?.sectionTitle || fallbackItem?.label || "").trim() || serviceSidebarItemTitle(fallbackItem) || "섹션";
-  return serviceSectionDisplayTitle(sectionKey, rawTitle);
+  return serviceSectionDisplayTitle(sectionKey, rawTitle, Boolean(fallbackItem?._worshipSectionTemplateModified && fallbackItem?._worshipSectionTitle));
 }
 
 function isServiceSidebarSectionMarkerItem(item, group = {}) {
@@ -26054,6 +26065,7 @@ function renderPresenterDetailUnscoped() {
 
   const presenterActive = state.presenter.serviceId === serviceId;
   const presenterSlides = presenterSlidesForService(serviceId);
+  window.MindexOfflineWorship?.schedule?.(serviceId);
   const presenterIndex = presenterActive ? clampPresenterIndex(state.presenter.index, presenterSlides.length) : 0;
   const viewportSnapshot = capturePresenterViewportSnapshot(serviceId);
   const focusedThumb = capturePresenterFocusedThumb(document.getElementById("servicePresenterControls"));
@@ -26205,7 +26217,7 @@ function buildServiceSourceText(service, options = {}) {
 
 function serviceSourceItemIsUserDiscretionary(item = {}, service = null) {
   const memo = parseServiceItemMemo(item.memo);
-  if (serviceItemPresentationHidden(item, memo)) return false;
+  if (memo.templateSuppressed || serviceItemPresentationHidden(item, memo)) return false;
   // Explicit portable sections remain editable through source, even if the
   // presenter has no specialized inline editor for their body/plain-text type.
   if (String(item._worshipSectionKey || item.section_key || "").startsWith("source-")) return true;
@@ -26215,7 +26227,7 @@ function serviceSourceItemIsUserDiscretionary(item = {}, service = null) {
 }
 
 function serviceSourceSectionTitle(item = {}) {
-  return serviceSectionDisplayTitle(item._worshipSectionKey || item.section_key || "", item._worshipSectionTitle || "");
+  return serviceSectionDisplayTitle(item._worshipSectionKey || item.section_key || "", item._worshipSectionTitle || "", item._worshipSectionTemplateModified);
 }
 
 function serviceSourceItemLines(item = {}, service = null, memo = parseServiceItemMemo(item.memo)) {
@@ -29477,12 +29489,17 @@ function renderPresenterAssetUpload(item, index, memo, serviceId) {
     return renderPresenterDeckOriginalActions(asset, serviceId, item.id, replace);
   }
   const acceptsMultiple = reference || kind === "image";
+  const replaceImage = item.id && singlePresenterImageUrl(asset) ? `<label class="svc-reference-media-upload svc-editor-action">
+    <input type="file" accept="image/*" data-service-item-asset-file data-replace-image-id="${escapeAttr(item.id)}"
+      data-service-id="${escapeAttr(serviceId)}" data-service-item-index="${index}" />
+    <i data-lucide="refresh-cw"></i><span>이미지 교체</span>
+  </label>` : "";
   return `${asset.original || asset.pptx ? "" : `<label class="svc-reference-media-upload svc-editor-action">
     <input type="file" ${acceptsMultiple ? "multiple" : ""} accept="${escapeAttr(memo.mediaPlacement ? "image/*" : reference ? PRESENTER_REFERENCE_MEDIA_ACCEPT : serviceAssetFileAcceptForKind(kind))}"
       ${reference ? "data-presenter-reference-media-file" : "data-service-item-asset-file"}
       data-service-id="${escapeAttr(serviceId)}" data-service-item-index="${index}" />
     <i data-lucide="upload"></i><span>${isOfferingVideoItem(item, memo) ? (asset.url ? "영상 교체" : "영상 추가") : kind === "image" ? "이미지 추가" : "파일 선택"}</span>
-  </label>`}${renderPresenterDeckOriginalActions(asset, serviceId, item.id)}${asset.pptx || asset.original ? renderPresenterDeckFileChooser(serviceId, "자료 교체", "", index) : ""}`;
+  </label>`}${replaceImage}${renderPresenterDeckOriginalActions(asset, serviceId, item.id)}${asset.pptx || asset.original ? renderPresenterDeckFileChooser(serviceId, "자료 교체", "", index) : ""}`;
 }
 
 function renderPresenterAssetNameInput(name, index, serviceId, label, className = "", placeholder = label) {
@@ -29840,12 +29857,6 @@ function presenterBoardActiveIndex(slides, active, index) {
   return clampPresenterIndex(index, slides.length);
 }
 
-function presenterSlideRenderKeyText(slide = {}) {
-  const value = `${slide?.title || ""}\u0000${slide?.text || ""}\u0000${slide?.bodyText || ""}`;
-  if (value.length <= 96) return value;
-  return `${value.length}:${value.slice(0, 64)}:${value.slice(-24)}`;
-}
-
 function presenterControllerMode(service, context = {}) {
   if (context.outputOpenElsewhere) return { label: uiText("presenter.mode.otherService"), tone: "other" };
   if (!context.active) return { label: "", tone: "preview" };
@@ -29974,86 +29985,6 @@ function updateServiceMusicTransportControls() {
       repeat.setAttribute("aria-pressed", String(Boolean(music.repeat)));
     }
   });
-}
-
-function handleGlobalPlaybackAction(event) {
-  // Safari does not focus buttons on pointer clicks. Give the native popover
-  // a stable return target without overriding outside-click focus.
-  event.target.closest('.global-playback-trigger')?.focus({ preventScroll: true });
-  const button = event.target.closest("[data-global-playback-action]");
-  if (!button) return;
-  const action = button.dataset.globalPlaybackAction;
-  if (action.startsWith("video-")) { void runPresenterManagedVideoAction(action.slice(6)); return; }
-  if (!["toggle", "stop"].includes(action)) return;
-  const music = state.serviceMusic;
-  const binding = serviceMusicSourceIsSlotOwned() || music.sourceKey === DAWN_BGM.source ? {
-    serviceMusicSource: music.sourceKey,
-    serviceMusicServiceId: music.ownerServiceId,
-    serviceMusicLabel: music.sourceLabel,
-    serviceMusicRepeatAllowed: String(music.repeatAllowed !== false),
-  } : null;
-  void runServiceMusicAction(action, binding);
-}
-
-function visibleGlobalPlaybackTrigger() {
-  return [...document.querySelectorAll(".global-playback-trigger, [data-presenter-music-manager]")].find(button => button.getClientRects().length);
-}
-
-function positionGlobalPlaybackPanel() {
-  const panel = document.getElementById("globalPlaybackPanel");
-  const trigger = visibleGlobalPlaybackTrigger();
-  if (!panel || !trigger) return;
-  const rect = trigger.getBoundingClientRect();
-  const top = Math.min(rect.bottom + 8, window.innerHeight - 40);
-  panel.style.left = `clamp(8px, ${rect.left}px, calc(100vw - min(320px, calc(100vw - 16px)) - 8px))`;
-  panel.style.top = `${top}px`;
-  panel.style.maxHeight = `${Math.max(24, window.innerHeight - top - 8)}px`;
-}
-
-function renderGlobalPlaybackControls() {
-  syncServiceMusicVolumeControls();
-  const root = document.getElementById("globalPlaybackControls");
-  if (!root) return;
-  const music = state.serviceMusic;
-  const hasMusic = Boolean(music.sourceKey && music.audio);
-  const musicState = music.fadeStop ? "음악 서서히 정지 중" : music.pending ? "음악 준비 중" : music.playing ? "음악 재생 중"
-    : music.audio?.currentTime ? "음악 일시정지" : "음악 정지";
-  const toggleLabel = music.pending ? "음악 준비 취소" : music.playing ? "음악 일시정지" : "음악 재생";
-  const icon = music.pending ? "loader-circle" : music.playing ? "pause" : "play";
-  const video = presenterManagedVideoState();
-  const available = hasMusic || !!video || state.module === "presenter";
-  const html = `<button class="icon-btn global-playback-trigger" type="button" popovertarget="globalPlaybackPanel" title="미디어 관리" aria-label="미디어 관리" data-active="${Boolean(music.playing || music.pending || video?.status === "playing")}"><i data-lucide="video"></i><span class="global-playback-indicator" aria-hidden="true"></span></button>
-    <section id="globalPlaybackPanel" class="global-playback-panel" popover aria-label="미디어 관리">
-      <header class="global-playback-panel-head"><strong>미디어 관리</strong><button class="icon-btn" type="button" popovertarget="globalPlaybackPanel" popovertargetaction="hide" aria-label="미디어 관리 닫기"><i data-lucide="x"></i></button></header>
-      <section class="global-media-section" aria-label="음원"><h3>음원</h3>
-      <p class="global-playback-empty" ${hasMusic ? "hidden" : ""}>선택된 음악이 없습니다.</p>
-      <div class="global-playback-group" role="group" aria-label="현재 음악" ${hasMusic ? "" : "hidden"}>
-        <span class="global-playback-label"><span class="global-playback-name">${escapeHtml(music.sourceLabel || music.fileName || "음악")}</span><span class="global-playback-state" role="status">${musicState}</span></span>
-      </div>
-      ${globalThis.MindexSongTiming?.transport() || ""}
-      <div class="global-playback-volume" ${hasMusic ? "" : "hidden"}>${renderServiceMusicVolumeControl()}</div>
-      <div class="global-playback-actions" role="group" aria-label="음악 재생 제어" ${hasMusic ? "" : "hidden"}>
-        <button type="button" class="btn secondary" data-global-playback-action="toggle" title="${toggleLabel}" aria-label="${toggleLabel}" aria-pressed="${Boolean(music.playing)}"><i data-lucide="${icon}"></i><span>${music.pending ? "준비 취소" : music.playing ? "일시정지" : "재생"}</span></button>
-        <button type="button" class="btn secondary global-playback-stop" data-global-playback-action="stop" aria-label="음악 정지" ${music.pending || music.playing || music.audio?.currentTime ? "" : "disabled"}><i data-lucide="square"></i><span>정지</span></button>
-        <label class="global-playback-fade-stop"><input type="checkbox" data-service-music-fade-stop${music.fadeStopEnabled ? " checked" : ""}>페이드아웃 정지</label>
-      </div>
-      </section>
-      ${renderPresenterVideoManagement(video)}
-    </section>`;
-  if (!available) root.querySelector(':popover-open')?.hidePopover();
-  root.hidden = !available;
-  if (root._playbackMarkup === html) { syncPresenterVideoTransport(video); return; }
-  root._playbackMarkup = html;
-  const template = document.createElement("template");
-  template.innerHTML = html;
-  refreshIcons(template.content);
-  if (root.childNodes.length) {
-    const next = root.cloneNode(false);
-    next.append(template.content);
-    patchPresenterControlTree(root, next);
-  } else root.append(template.content);
-  if (root.querySelector(":popover-open")) positionGlobalPlaybackPanel();
-  syncPresenterVideoTransport(video);
 }
 
 // ─── end Service module ───────────────────────────────────────────────────────

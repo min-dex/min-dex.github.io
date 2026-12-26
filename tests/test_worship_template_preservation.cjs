@@ -20,6 +20,19 @@ for(const type of ['children','nursery','special']) {
  state.services=[service];state.templateElementSuppressions.clear();
  const sectionId=crypto.randomUUID();
  const items=['직접 추가','찬양 3','찬양 1','봉헌기도'].map((label,index)=>normalizeServiceItem({id:crypto.randomUUID(),service_id:service.id,label,raw_title:'사용자 '+label,assignee:'담당 '+index,sort_order:index+1,_worshipSectionId:sectionId,_worshipSectionKey:'custom',_worshipSectionTitle:'사용자 순서',_worshipElementOrder:index+1,_worshipSectionTemplateModified:true,_worshipElementTemplateModified:true,memo:serializeServiceItemMemo({elementType:'praise',inputMode:'audio_praise',audioTiming:timing,formPreset:{forms:['V2','C','C','V1'],strength:'manual'},slides:['첫째 가사','둘째 가사']})},index));
+ for(const inputMode of ['manual_praise','audio_praise']){
+  const slides=['[간주]','[Int]','[interlude]','[Instrumental]','[INT]','[후주]','[간주]\\n가사','가사 [INT]'];
+  const expected=[...Array(5).fill('[INT]'),...slides.slice(5)];
+  const direct={...items[0],memo:serializeServiceItemMemo({elementType:'praise',inputMode,slides,audioTiming:timing})};
+  const saved=buildWorshipPersistenceRows(service,[direct]).elements[0];
+  assert.equal(saved.body,expected.join('\\n\\n'));
+  assert.deepEqual(saved.config.bodySlideLengths,expected.map(s=>s.length));
+  assert.deepEqual(JSON.parse(JSON.stringify(saved.config.audioTiming)),timing);
+  const draft=['[[공연]]','[특송]','- 입력: '+inputMode,'- 가사 화면: [Int]','- 가사 화면: |','  [간주]','- 가사 화면: |','  [간주]','  가사','- 가사 화면: [후주]','- 제목: [간주]'].join('\\n');
+  const normalized=serviceDocumentSourceTextForSnapshot({_worshipSourceTextDraft:draft});
+  assert.equal(normalized,draft.replace('[Int]','[INT]').replace('[간주]','[INT]'));
+  assert.equal(normalizeServiceInterludeDraft(normalized),normalized);
+ }
  const before=JSON.stringify(items);
  const visible=projectWorshipServiceItemsFromTemplate(service,items);
  assert.equal(JSON.stringify(items),before,'Opening must not mutate source');

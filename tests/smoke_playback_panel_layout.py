@@ -14,8 +14,9 @@ try:
     page.set_viewport_size({'width':width,'height':900})
     page.wait_for_function('''()=>{const t=document.querySelector('.global-playback-trigger').getBoundingClientRect(),p=document.querySelector('#globalPlaybackPanel').getBoundingClientRect();return Math.abs(p.x-Math.max(8,Math.min(t.x,innerWidth-p.width-8)))<2 && Math.abs(p.y-t.bottom-8)<2}''')
     result=page.evaluate('''()=>{
-     const t=document.querySelector('.global-playback-trigger').getBoundingClientRect(),p=document.querySelector('#globalPlaybackPanel').getBoundingClientRect(),n=document.querySelector('#saveAllBtn').getBoundingClientRect();
+     const t=document.querySelector('.global-playback-trigger').getBoundingClientRect(),p=document.querySelector('#globalPlaybackPanel').getBoundingClientRect(),n=document.querySelector('#refreshDataBtn').getBoundingClientRect(),save=document.querySelector('#saveAllBtn').getBoundingClientRect();
      if(Math.abs(t.y+t.height/2-n.y-n.height/2)>1)throw Error('button alignment');
+     if(Math.abs(save.x-n.right)>1)throw Error('refresh/save spacing '+(save.x-n.right));
      if(Math.abs(n.x-t.right-4)>1)throw Error('button spacing '+(n.x-t.right));
      if(p.right>innerWidth-7 || p.left<7 || p.width>321 || t.left<0 || t.right>innerWidth)throw Error('viewport overflow '+JSON.stringify({t:t.toJSON(),p:p.toJSON(),width:innerWidth}));
      if(document.querySelector('#globalPlaybackPanel').scrollWidth>p.width)throw Error('panel content overflow');

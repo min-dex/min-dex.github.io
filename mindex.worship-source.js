@@ -1,5 +1,33 @@
 /* Worship source text grammar. Dependencies are provided by the app shell. */
 
+// A marker must occupy an entire direct-lyrics screen. Keep outro cues distinct.
+function normalizeServiceInterludeScreen(slide) {
+  return /^\[\s*(?:int|간주|interlude|instrumental)\s*\]$/i.test(String(slide).trim()) ? "[INT]" : slide;
+}
+
+// Preserve the authored document, including unrelated text and whitespace.
+function normalizeServiceInterludeDraft(text) {
+  if (!/^\[\[/m.test(text) || !/\[\s*(?:int|간주|interlude|instrumental)\s*\]/i.test(text)) return text;
+  const lines = text.split("\n");
+  for (const record of parsePortableServiceSourceText(text, {includeRanges:true})) {
+    if (!record.hasLyricSlides || !servicePraiseUsesDirectLyrics(record.inputMode)) continue;
+    let screen = 0;
+    for (let i = record.startLine; i < record.endLine; i++) {
+      const field = lines[i].match(/^-\s*가사\s*화면\s*:\s*(.*)$/);
+      if (!field || !field[1].trim()) continue;
+      const slide = record.lyricSlides[screen++];
+      if (normalizeServiceInterludeScreen(slide) === slide) continue;
+      let j = i;
+      if (field[1].trim() === "|") {
+        j++;
+        while (j < record.endLine && !lines[j].trim()) j++;
+      }
+      if (j < record.endLine) lines[j] = lines[j].replace(slide.trim(), "[INT]");
+    }
+  }
+  return lines.join("\n");
+}
+
 // Values are resolved by the caller; this formatter does not look up app state.
 function serializePortableServiceSourceItem(fields) {
   const { label, value, elementType, inputMode, outputMode, formHint, songTitle,
@@ -33,7 +61,7 @@ function serializePortableServiceSourceItem(fields) {
   if (servicePraiseUsesDirectLyrics(inputMode) && Array.isArray(slides)) {
     // Each block is one screen; internal blank lines and literal --- remain content.
     for (const slide of slides) {
-      lines.push("- 가사 화면: |", ...String(slide).split(/\r?\n/).map(line => `  ${line}`));
+      lines.push("- 가사 화면: |", ...String(normalizeServiceInterludeScreen(slide)).split(/\r?\n/).map(line => `  ${line}`));
     }
     if (!slides.length) lines.push("- 가사 화면: ");
   } else if (lyrics) {
