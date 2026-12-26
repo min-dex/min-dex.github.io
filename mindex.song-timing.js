@@ -36,6 +36,9 @@
     }
     return '';
   }
+  // Older players display the fallback asset. New players resume the original
+  // slide's output context and caption theme until the next photo cue.
+  const restoresBackground = photo => photo?.url?.endsWith('#mindex-restore-background');
   function composePhotos(slides, photos, duration) {
     const timed = slides.filter(s => s.syncTimeline?.serviceTiming && !s.syncTimeline.intro);
     photos = photos?.map(photo => Number.isInteger(photo.slideIndex) ? {...photo,
@@ -56,7 +59,7 @@
         id: continuation ? `${slide.id}:photo:${at}` : slide.id,
         photoTimingBase: slide,
         photoTimingContinuation: continuation,
-        ...(photo ? {formBackgroundImage:photo.url, outputContext:'clean'} : {}),
+        ...(photo && !restoresBackground(photo) ? {formBackgroundImage:photo.url, outputContext:'clean'} : {}),
         syncTimeline:{...sync, start:at, lead:0},
       });
       return [frame(active, start, false), ...photos.filter(p => p.at > start && p.at < end)
