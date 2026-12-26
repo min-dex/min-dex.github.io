@@ -53,6 +53,21 @@ try:
           // The auto trailing blank copies the previous slide, so it inherits captionTheme; it must not
           // be drawn with the caption bar/ornament.
           const lyricSlide = cadaros[cadaros.length - 1];
+          const pages = [lyricSlide, {...lyricSlide,type:'blank',text:''}, lyricSlide].map((slide,i)=>({
+            ...slide, serviceTimingPage:true, syncTimeline:{serviceTiming:true,groupId:'same',page:i+1,start:i*4,lead:0}
+          }));
+          const sequence = MindexSongTiming.composePhotos(pages,[
+            {at:4,url:'https://example.invalid/photo.png'},
+            {at:8,slideIndex:2,url:'https://example.invalid/key.png#mindex-restore-background'}
+          ],12);
+          check(sequence.some(s=>s.formBackgroundImage) && !sequence.at(-1).formBackgroundImage,'photo did not end');
+          for(const [mode,original] of [['',themed],['no-chromakey',full]]){
+            const resumed=mount(sequence,mode);
+            const style=root=>getComputedStyle(root.querySelector('.presenter-slide-text'));
+            const bar=root=>getComputedStyle(root.querySelector('.presenter-slide'),'::before').backgroundImage;
+            check(bar(resumed)===bar(original) && style(resumed).color===style(original).color
+              && style(resumed).fontFamily===style(original).fontFamily,'caption changed after interlude '+mode);
+          }
           const blank = presenterElementTrailingBlankSlide(lyricSlide, 0, null);
           check(blank.type === 'blank', 'trailing blank builder changed');
           check(!renderPresenterSlideFrame(blank).includes('caption-cadaros'), 'blank slide must not carry the Cadaros ornament');
