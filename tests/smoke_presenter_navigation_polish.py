@@ -8,7 +8,7 @@ try:
     with sync_playwright() as p:
         for engine in ("chromium", "webkit"):
             browser = launch_chromium(p) if engine == "chromium" else p.webkit.launch()
-            page = browser.new_page(viewport={"width": 1280, "height": 720})
+            page = browser.new_page(viewport={"width": 1920, "height": 1080})
             page.route("**/*supabase*/**", lambda route: route.abort())
             page.goto(url, wait_until="load")
             page.wait_for_function("typeof renderPresenterServiceTextInputs==='function' && typeof scrollPresenterBoardToServiceItem==='function'")
@@ -54,11 +54,45 @@ try:
                 subtitle.getBoundingClientRect().top<person.getBoundingClientRect().top,'fullscreen fields must occupy separate rows');
               check(parseFloat(getComputedStyle(title).fontSize)>parseFloat(getComputedStyle(subtitle).fontSize) &&
                 getComputedStyle(subtitle).fontSize!==getComputedStyle(person).fontSize,'subtitle needs its own type scale '+[title,subtitle,person].map(e=>getComputedStyle(e).fontSize).join(','));
-              const mini=document.createElement('div');
-              mini.className='svc-slide-mini-output no-chromakey';
-              frame.before(mini);mini.append(frame);
-              check(getComputedStyle(subtitle).display==='none','subtitle leaked into thumbnail');
-              mini.remove();
+              function comparePreview(slide,mode) {
+                const original=service.source_ref.presenter_output_context;
+                service.source_ref.presenter_output_context=mode;
+                const host=document.createElement('div');
+                host.style.cssText='width:480px;height:270px;--presenter-preview-scale:0.25';
+                host.innerHTML=renderPresenterSlideMiniPreview(slide,sid);
+                service.source_ref.presenter_output_context=original;
+                document.body.append(host);
+                const canvas=host.querySelector('.svc-slide-mini-canvas');
+                const visibleText=root=>root.innerText.split(/\\s+/).join('');
+                check(visibleText(canvas)===visibleText(frame),mode+' preview/output text mismatch');
+                const fields=['.presenter-title-content-title','.presenter-title-content-body','.presenter-fullscreen-order-heading',
+                  '.presenter-title-assignee-content','.presenter-title-assignee-person',
+                  '.presenter-sermon-subtitle','.presenter-sermon-subtitle-tab'];
+                for(const selector of fields) {
+                  const actual=canvas.querySelector(selector),expected=frame.querySelector(selector);
+                  const label=mode+' '+selector;
+                  check(!!actual===!!expected,label+' presence mismatch');
+                  if(!expected) continue;
+                  check(actual.textContent===expected.textContent && actual.getBoundingClientRect().height>0 &&
+                    getComputedStyle(actual).visibility==='visible',label+' hidden or changed');
+                  const bounds=(node,root)=>{
+                    const r=node.getBoundingClientRect(),base=root.getBoundingClientRect();
+                    return [r.left-base.left,r.top-base.top,r.width,r.height].map(x=>x*1920/base.width);
+                  };
+                  const a=bounds(actual,canvas),b=bounds(expected,frame);
+                  check(a.every((v,i)=>Math.abs(v-b[i])<2),label+' preview/output '+a+' / '+b);
+                }
+                host.remove();
+              }
+              const [clean]=normalizePresenterSlidesForServiceOutput([sermon],service);
+              frame.innerHTML=renderPresenterSlideFrame(clean,{noChromakey:true});
+              check(frame.querySelector('.presenter-title-content-title + .presenter-sermon-subtitle')?.textContent==='바뀐 부제','normalized sermon lost subtitle');
+              comparePreview(sermon,'clean');
+              comparePreview(clean,'clean');
+              frame.innerHTML=renderPresenterSlideFrame({...clean,sermonSubtitle:''},{noChromakey:true});
+              check(!frame.querySelector('.presenter-sermon-subtitle'),'empty subtitle reserved a row');
+              comparePreview({...sermon,sermonSubtitle:''},'clean');
+              frame.remove();
               frame.innerHTML=renderPresenterTitleAssigneeSlide({...sermon,assignee:''});
               check(frame.querySelector('.presenter-sermon-subtitle')?.textContent==='바뀐 부제','subtitle depends on assignee');
               const chroma=presenterElementSlideFromMemoCore(current,{sectionKey:'sermon',sectionTitle:'설교'},itemIndex,currentMemo,current.raw_title,{...service,source_ref:{presenter_output_context:'chromakey'}});
@@ -70,8 +104,23 @@ try:
               check(tab?.textContent==='바뀐 부제' && !frame.querySelector('.presenter-sermon-subtitle'),'chromakey subtitle must use citation bar only');
               const bar=getComputedStyle(tab);
               check(bar.position==='absolute' && bar.backgroundColor==='rgb(255, 255, 255)' && bar.whiteSpace==='nowrap','chromakey bar geometry');
+              comparePreview(chroma,'chromakey');
               frame.innerHTML=renderPresenterSlideFrame({...chroma,sermonSubtitle:''},{noChromakey:false});
               check(!frame.querySelector('.presenter-sermon-subtitle-tab'),'empty subtitle reserved a bar');
+              comparePreview({...chroma,sermonSubtitle:''},'chromakey');
+              for(const mode of ['clean','chromakey']) {
+                const fixture={...service,source_ref:{presenter_output_context:mode}};
+                frame.className='presenter-output-root'+(mode==='clean'?' no-chromakey':'');
+                for(const slide of normalizePresenterSlidesForServiceOutput([
+                  {type:'lyrics',elementType:'lyrics',layout:'lower_bar_text',text:'첫 줄\\n둘째 줄'},
+                  {type:'scripture',elementType:'scripture_text',layout:'lower_bar_text',title:'요 1:1',text:'본문 확인'},
+                  {type:'title-content',elementType:'title_content',layout:'center_text',title:'대표기도',bodyText:'인도자'},
+                ],fixture)) {
+                  frame.innerHTML=renderPresenterSlideFrame(slide,{noChromakey:mode==='clean'});
+                  check(frame.innerText.trim(),mode+' empty '+slide.type);
+                  comparePreview(slide,mode);
+                }
+              }
               frame.remove();
               const savedPresenter={serviceId:state.presenter.serviceId,slides:state.presenter.slides};
               const liveSlides=buildServicePresenterSlidesUncached(sid),directSlideIndex=liveSlides.findIndex(slide=>slide.elementId===current.id);

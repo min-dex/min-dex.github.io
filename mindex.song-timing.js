@@ -36,6 +36,9 @@
     }
     return '';
   }
+  // Older players display the fallback asset. New players resume the original
+  // slide's output context and caption theme until the next photo cue.
+  const restoresBackground = photo => photo?.restore === true || photo?.url?.endsWith('#mindex-restore-background');
   function composePhotos(slides, photos, duration) {
     const timed = slides.filter(s => s.syncTimeline?.serviceTiming && !s.syncTimeline.intro);
     photos = photos?.map(photo => Number.isInteger(photo.slideIndex) ? {...photo,
@@ -56,7 +59,7 @@
         id: continuation ? `${slide.id}:photo:${at}` : slide.id,
         photoTimingBase: slide,
         photoTimingContinuation: continuation,
-        ...(photo ? {formBackgroundImage:photo.url, outputContext:'clean'} : {}),
+        ...(photo && !restoresBackground(photo) ? {formBackgroundImage:photo.url, outputContext:'clean'} : {}),
         syncTimeline:{...sync, start:at, lead:0},
       });
       return [frame(active, start, false), ...photos.filter(p => p.at > start && p.at < end)
@@ -728,6 +731,8 @@
       ${serviceTiming ? `<fieldset data-photo-section tabindex="-1"><legend>사진 자동 넘김</legend>
         <p>사진을 전환 시각이나 가사 슬라이드에 연결하세요. 가사 시각은 바뀌지 않습니다. 가사 구간에는 하단 자막을, 간주에는 사진만 표시합니다.</p>
         <label>사진 선택 <input type="file" accept="image/*" multiple data-timing-photos></label>
+        <button type="button" class="btn secondary" data-photo-return>원래 자막으로 복귀</button>
+        <p>간주 뒤 가사를 선택하거나 복귀 시각을 입력하세요. 다음 사진이 나올 때까지 원래 자막을 표시합니다.</p>
         <div data-photo-editor></div>
         <button type="button" class="btn secondary" data-photo-sort>시각 순으로 정렬</button>
         <details ${window.MindexDisclosure?.attrs(["timing-bulk"])||""}><summary>시각 일괄 입력</summary><label>사진 전환 초 (한 줄에 한 장, 가사보다 1초 앞당기지 않음)<textarea data-photo-times>${draft.photos.map(p=>p.at).join('\n')}</textarea></label></details>
@@ -765,12 +770,12 @@
     const renderPhotos = () => {
       const editor=dialog.querySelector('[data-photo-editor]'); if(!editor)return;
       editor.innerHTML=photoRows.length ? photoRows.map((photo,i)=>`<article class="song-photo-row">
-        <img src="${escapeAttr(photo.preview || photo.url || '')}" alt="사진 ${i+1} 미리보기">
+        ${restoresBackground(photo) ? '<span>자막 복귀</span>' : `<img src="${escapeAttr(photo.preview || photo.url || '')}" alt="사진 ${i+1} 미리보기">`}
         <div class="song-photo-fields"><strong>${i+1}. ${escapeHtml(photo.name || '사진')}</strong>
         <label>붙일 위치<select data-photo-anchor="${i}" aria-label="사진 ${i+1} 붙일 위치"><option value="">음원 시각 직접 지정</option>${slides.map((slide,j)=>`<option value="${j}" ${photo.slideIndex===j?'selected':''}>${j+1}장 · ${escapeHtml((slide.text || '간주 · 사진만').replace(/\s+/g,' ').slice(0,65))}</option>`).join('')}</select></label>
         <label>전환 시각 (초)<input type="number" min="0" step="0.001" data-photo-at="${i}" aria-label="사진 ${i+1} 전환 초" value="${photoCue(photo) ?? ''}" ${Number.isInteger(photo.slideIndex)?'readonly':''}></label>
         <div class="song-photo-actions"><button type="button" class="btn secondary" data-photo-stamp="${i}">지금 시각 기록</button><button type="button" class="btn secondary" data-photo-preview="${i}">이 시점 듣기</button>
-        <label class="btn secondary">사진 교체<input type="file" accept="image/*" data-photo-replace="${i}" aria-label="사진 ${i+1} 교체"></label><button type="button" class="btn secondary" data-photo-remove="${i}">삭제</button></div></div></article>`).join('') : '<p>추가한 사진이 없습니다.</p>';
+        ${restoresBackground(photo) ? '' : `<label class="btn secondary">사진 교체<input type="file" accept="image/*" data-photo-replace="${i}" aria-label="사진 ${i+1} 교체"></label>`}<button type="button" class="btn secondary" data-photo-remove="${i}">삭제</button></div></div></article>`).join('') : '<p>추가한 사진이 없습니다.</p>';
       syncPhotoTimes();
     };
     const fileRow = (file, previous={}) => {
@@ -817,6 +822,14 @@
     });
     dialog.addEventListener('click',e=>{
       const button=e.target.closest('button');if(!button || busy)return;
+      if(button.hasAttribute('data-photo-return')){
+        if(!photoRows.length || photoRows.length>=200){status.textContent='사진을 먼저 추가하고 복귀 지점을 포함해 200개 이하로 맞춰 주세요.';return;}
+        const last=photoCue(photoRows.at(-1));
+        const next=slides.findIndex((s,j)=>!noLead(s) && Number.isFinite(last) && photoCue({slideIndex:j})>=last+0.2);
+        photoRows.push({name:'원래 자막으로 복귀',restore:true,at:null,...(next>=0?{slideIndex:next}:{})});
+        renderPhotos();
+        dialog.querySelector('[data-photo-anchor="'+(photoRows.length-1)+'"]').focus();
+      }
       if(button.hasAttribute('data-photo-sort')){photoRows.sort((a,b)=>(photoCue(a) ?? Infinity)-(photoCue(b) ?? Infinity));renderPhotos();}
       if(button.hasAttribute('data-photo-remove')){photoRows.splice(Number(button.dataset.photoRemove),1);renderPhotos();}
       if(button.hasAttribute('data-photo-stamp')){
@@ -843,6 +856,11 @@
       const uploaded=[];
       for(let i=0;i<photoRows.length;i++){
         const row=photoRows[i];let url=row.url;
+        if(restoresBackground(row) && !url){
+          const previous=uploaded.at(-1);
+          if(!previous || restoresBackground(previous))throw Error('사진 다음에 자막 복귀 지점을 넣어 주세요.');
+          url=previous.url.split('#')[0]+'#mindex-restore-background';
+        }
         if(row.file){
           url=uploadedPhotos.get(row.file);
           if(!url){

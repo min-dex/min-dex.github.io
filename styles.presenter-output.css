@@ -1135,9 +1135,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.svc-slide-mini-output .presenter-output-root .presenter-sermon-subtitle {
-  display: none;
-}
 :is(.svc-slide-mini-output, .presenter-output-root).no-chromakey .presenter-title-assignee--sermon .presenter-title-assignee-person {
   position: static;
 }
@@ -1260,12 +1257,12 @@
   max-width: min(100%, 44cqw);
 }
 /* A sermon subtitle takes its own row on the fullscreen output. */
-.presenter-output-root.no-chromakey:not(.svc-slide-mini-canvas) .presenter-title-assignee--sermon:has(> .presenter-sermon-subtitle) {
+.presenter-output-root.no-chromakey .presenter-title-assignee--sermon:has(> .presenter-sermon-subtitle) {
   height: auto;
   grid-template-columns: minmax(0, 1fr);
   gap: 1cqh;
 }
-.presenter-output-root.no-chromakey:not(.svc-slide-mini-canvas) .presenter-title-assignee--sermon:has(> .presenter-sermon-subtitle) > .presenter-title-assignee-person {
+.presenter-output-root.no-chromakey .presenter-title-assignee--sermon:has(> .presenter-sermon-subtitle) > .presenter-title-assignee-person {
   justify-self: start;
   text-align: left;
 }

@@ -115,6 +115,11 @@ try:
     check(await frameText('.presenter-sermon-subtitle')==='이전 부제','initial sermon subtitle missing');
     renderPresenterOutput({...sermonOutput,slides:[{...sermon,sermonSubtitle:'새 부제'}]});
     check(await frameText('.presenter-sermon-subtitle')==='새 부제','same-slide refresh kept a stale sermon subtitle');
+    const centered=normalizeCleanPresenterSlideLayout({...sermon,sermonSubtitle:'믿음의 1법칙'});
+    renderPresenterOutput({...output,slides:[centered]});
+    check(await frameText('.presenter-title-content .presenter-sermon-subtitle')==='믿음의 1법칙','centered sermon subtitle missing');
+    renderPresenterOutput({...output,chromakey:true,slides:[{...sermon,outputContext:'chromakey',sermonSubtitle:'부제 탭'}]});
+    check(await frameText('.presenter-sermon-subtitle-tab')==='부제 탭','chromakey sermon subtitle missing');
     stage.remove();clearPresenterOutputAutoAdvanceTimer();
     // A successful refresh preserves a manually engaged freeze.
     remote.service.title='갱신한 예배명';
