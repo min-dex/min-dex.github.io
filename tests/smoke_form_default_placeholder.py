@@ -287,6 +287,15 @@ try:
       if(!expected?.forms?.length)continue;
       const label=element.label||element.name||step.label;
       const row={id:'default-'+backgroundCases,service_id:svc.id,label,_worshipSectionKey:worshipTemplateSectionKey(step.label||step.name,sectionIndex,step),memo:serializeServiceItemMemo({elementType:'praise',inputMode:'lyrics_db',formPresetDisabled:true})};
+      const priorSongs=state.songs;
+      if(type==='young-adult' && date>='2026-11-29' && ['봉헌찬양','파송찬양'].includes(label)){
+       check(input(row).value==='' && !serviceItemTemplateFormDefaults(row).formPreset,'empty slot received a song-specific form');
+       const title=label==='봉헌찬양'?'옥합을 깨뜨려':'주의 진리 위해 십자가 군기';
+       const linked={...song,id:row.id+'-song',title};
+       state.songs=[linked,song];clearSearchCaches();
+       check(!serviceItemTemplateFormDefaults({...row,song_id:song.id}).formPreset,'replacement inherited a different song form');
+       row.song_id=linked.id;row.raw_title=title;
+      }
       const original=JSON.stringify(row);
       const hint=input(row);const wanted=normalizeServiceFormHint(expected.forms);
       check(hint.value===wanted && hint.placeholder==='송폼','background default missing '+type+'/'+label+' '+hint.outerHTML);
@@ -304,6 +313,7 @@ try:
       check(input(legacyAuto).value.endsWith(wanted),'existing stored sequence must be preserved even with legacy default strength');
       const uncertain={...row,memo:serializeServiceItemMemo({elementType:'praise',inputMode:'lyrics_db',formPreset:{forms:['C','V1','C'],strength:'default'}})};
       check(input(uncertain).value.endsWith('C-V1-C'),'unmatched stored legacy form changed');
+      if(state.songs!==priorSongs){state.songs=priorSongs;clearSearchCaches()}
       backgroundCases++;
      }
      const scaffold=buildWorshipServiceScaffold(svc.id,type,{service:svc});
