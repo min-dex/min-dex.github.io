@@ -251,6 +251,65 @@ try{
  await db.HISTORY.prepare("INSERT INTO archives VALUES('worship','old',1,?,unhex(?),1)").bind(createHash('sha256').update(raw).digest('hex'),gzipSync(raw).toString('hex')).run();
  assert.equal((await rpc('read','worship','old',1)).body.old,true);
  console.log('PASS private RPC / 300 slides / concurrent CAS / recovery / retry / rollback / other records / Bible / archive');
+ const {installBulletinClock}=await import('./bulletin-clock.mjs');
+ const APP=db.APP;
+ await APP.prepare("INSERT OR IGNORE INTO heads SELECT kind,id,revision,id,id,0 FROM revisions WHERE kind='praise' AND revision=1 AND id GLOB 'p[0-9]*'").run();
+ const fast=createApi({APP:meter(APP),BULLETIN_CLOCK:'1'});
+ const token=async(id=a.id)=>(await fast.bulletinEditor(id,false)).dependencies;
+ await assert.rejects(token());
+ const writeCost=async()=>{
+  const results=await APP.batch([
+   APP.prepare("DELETE FROM heads WHERE kind='praise' AND id='p1'"),
+   APP.prepare("INSERT INTO heads VALUES('praise','p1',1,'','',0)")
+  ]);
+  return results.map(r=>r.meta.rows_written);
+ };
+ const beforeCost=await writeCost();
+ await installBulletinClock(APP);
+ const afterCost=await writeCost();
+ console.log('D1 delete / insert rows written',beforeCost,afterCost);
+ assert.deepEqual(afterCost,beforeCost.map(n=>n+1));
+ const first=await token();
+ assert.deepEqual((await fast.bulletinEditor(a.id)).row,(await local.bulletinEditor(a.id)).row);
+ assert.equal((await fast.bulletinEditor(a.id)).dependencies,first);
+ const timings=[[],[]],reads=[[],[]];
+ for(let i=0;i<104;i++)for(const side of [i%2,1-i%2]){
+  measured.length=0;
+  const start=performance.now();
+  await [local,fast][side].bulletinEditor(a.id,false);
+  if(i>=4){timings[side].push(performance.now()-start);reads[side].push(measured[0])}
+ }
+ for(const i of [0,1]){
+  const ms=timings[i].sort((a,b)=>a-b);
+  console.log('bulletin',i?'clock':'scan','reads',Math.max(...reads[i]),'median',ms[49].toFixed(2),'p95',ms[94].toFixed(2));
+ }
+ assert.ok(Math.min(...reads[0])>=1905 && Math.max(...reads[1])===1);
+ const other=await token('other');
+ for(const n of [2,3]){
+  const save=()=>createApi({APP,BULLETIN_CLOCK:"1"}).save({...bulletin,expected:n,requestId:'clock'+n,body:{...bulletin.body,revision:n+1}});
+  assert.equal((await save()).revision,n+1);
+  assert.equal(await token(),first);
+  const changed=await token('other');
+  assert.notEqual(changed,other);
+  assert.equal((await save()).replayed,true);
+  assert.equal(await token('other'),changed);
+ }
+ const remove=APP.prepare("DELETE FROM heads WHERE kind='praise' AND id='p1'");
+ await assert.rejects(APP.batch([remove,APP.prepare("INSERT INTO bulletin_clock SELECT * FROM bulletin_clock")]));
+ assert.equal(await token(),first);
+ await remove.run();
+ const next=await token();
+ assert.notEqual(next,first);
+ await APP.prepare("INSERT INTO heads VALUES('praise','p1',1,'','',0)").run();
+ assert.notEqual(await token(),next);
+ const afterInsert=await token();
+ const beforeOther=await token('other');
+ await APP.prepare("DELETE FROM heads WHERE kind='bulletin' AND id=?").bind(a.id).run();
+ assert.equal(await token(),afterInsert);
+ assert.notEqual(await token('other'),beforeOther);
+ await APP.prepare('DELETE FROM bulletin_clock').run();
+ await assert.rejects(token(),/MISSING_BULLETIN_CLOCK/);
+ console.log('PASS clock isolation, retry, transaction failure, delete and reinsert');
 }finally{await mf.dispose()}
 
 // Transient connection failures may retry exactly once, on this lookup only.

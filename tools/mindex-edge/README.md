@@ -680,3 +680,20 @@ DB 중단 시 먼저 복사된 파일은 남으며 재실행 시 재사용된다
 원본 Storage는 SDK 인터페이스를 모사한 별도 Miniflare 버킷이다.
 운영 Storage 및 운영 RPC의 실제 쓰기 권한, 대형 멀티파트, 삭제·병합,
 새 예배 생성과 기존 예배의 구조 변경은 이 검사만으로 보장하지 않는다.
+
+### Optional bulletin dependency clock
+
+For isolated D1 after import, pause writers and run
+`await installBulletinClock(APP)` from `bulletin-clock.mjs` once. Enable
+`BULLETIN_CLOCK=1` on the private binding only after verifying the three
+triggers and singleton. Leave unset to use the existing ordered scan.
+No user data or stored revision is rewritten. Never reset a clock under
+an existing epoch. Rebuild with a fresh epoch after replacing the heads table.
+
+Each tracked head insert, revision change or removal advances one row in the
+same transaction. The row remembers the tick just before the current run of
+edits to one bulletin. Its editor sees that earlier tick while other editors
+see the current tick. The dependency token remains an opaque SHA-256.
+A missing clock fails the read. Disable the flag before removing triggers.
+The old path may cause one extra refresh on switching. Run `node test.mjs`
+with local Miniflare to compare reads and writes and exercise retries.

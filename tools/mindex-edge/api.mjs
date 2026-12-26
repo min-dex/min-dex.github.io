@@ -26,14 +26,17 @@ function unpack(row) {
   return Array.isArray(value)?value:{...meta,...value};
 }
 const snapshot = 'revision, saved_at, sha256, hex(payload) AS packed';
-export function api({APP,BIBLE,HISTORY,ROLLBACK_CAPTURE,worshipReplay=false}) {
+export function api({APP,BIBLE,HISTORY,BULLETIN_CLOCK,ROLLBACK_CAPTURE,worshipReplay=false}) {
   return {
     // Own bulletin is not part of its source history. Read the row and dependency
     // revisions in one transaction so a concurrent write cannot mask a change.
     async bulletinEditor(id,includeRow=true) {
-      const stamp=APP.prepare("SELECT kind,id,revision FROM heads WHERE kind IN ('worship','praise','calendar','schedule','bulletin') AND NOT(kind='bulletin' AND id=?) ORDER BY kind,id").bind(key(id));
+      const fast=BULLETIN_CLOCK==='1';
+      const stamp=fast?APP.prepare("SELECT epoch,CASE WHEN owner=? THEN prior ELSE tick END AS version FROM bulletin_clock WHERE slot=1").bind(key(id)):
+        APP.prepare("SELECT kind,id,revision FROM heads WHERE kind IN ('worship','praise','calendar','schedule','bulletin') AND NOT(kind='bulletin' AND id=?) ORDER BY kind,id").bind(key(id));
       const [refs,row]=includeRow ? await APP.batch([stamp,APP.prepare('SELECT '+snapshot+
         " FROM revisions WHERE kind='bulletin' AND id=? ORDER BY revision DESC LIMIT 1").bind(id)]) : [await stamp.all()];
+      if(fast && refs.results.length!==1)throw Error("MISSING_BULLETIN_CLOCK");
       return {dependencies:digest(JSON.stringify(refs.results)),row:unpack(row?.results[0])?.body??null};
     },
     async receipt(scope,id){
