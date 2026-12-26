@@ -496,11 +496,11 @@ function presenterElementSlideFromMemoCore(item, section, index, memo, displayTe
     const sermonSubtitle = sermonTitle ? String(memo.sermonSubtitle || "").trim() : "";
     const contentTitle = sermonTitle
       ? presenterSermonContentTitle(displayText)
-      : compactLabel === "특송"
+      : ["특송", "칸타타"].includes(compactLabel)
         ? String(displayText || "").trim()
       : "";
     const slideTitle = sermonTitle ? contentTitle : titleText;
-    const threePartAssignee = sermonTitle || compactLabel === "특송"
+    const threePartAssignee = sermonTitle || ["특송", "칸타타"].includes(compactLabel)
       ? cleanPresenterAssignee(item.assignee) || legacyTitlePersonFallback?.assignee || ""
       : assigneeText;
     const hasThreeParts = Boolean(orderTitle && contentTitle && threePartAssignee);
@@ -752,7 +752,7 @@ function presenterTitleAssigneeTitle(item = {}, label = "", displayText = "", el
   if (isCreedPresenterItem(item, label, displayText)) return "신앙고백";
   if (compact === "대표기도" || compact === "기도") return "대표기도";
   if (compact === "성경봉독") return "성경봉독";
-  if (compact === "특송") return "특송";
+  if (["특송", "칸타타"].includes(compact)) return compact;
   if (compact === "봉헌기도") return "봉헌기도";
   if (compact === "축도") return "축도";
   if (compact === "교회소식" || compact === "광고") return "교회소식";
@@ -775,7 +775,7 @@ function presenterTitleAssigneePerson(item = {}, label = "", displayText = "", t
   if (compact === "설교제목") return cleanList([presenterSermonContentTitle(text), assignee]).join("\n");
   if (assignee) return assignee;
   if (!text || compactSearchValue(text) === compactSearchValue(titleText)) return "";
-  if (["대표기도", "기도", "성경봉독", "특송", "봉헌기도", "축도"].includes(compact)) return text;
+  if (["대표기도", "기도", "성경봉독", "특송", "칸타타", "봉헌기도", "축도"].includes(compact)) return text;
   return "";
 }
 
@@ -1378,7 +1378,7 @@ function presenterSectionLabelForServiceItem(item = {}, fallbackLabel = "") {
     hymn_praise: "찬송",
     prayer: "대표기도",
     scripture_reading: "성경봉독",
-    special_song: "특송",
+    special_song: "특별찬양", cantata: "특별찬양",
     sermon: "설교",
     response_song: "결단",
     offering: "봉헌",
@@ -1605,7 +1605,7 @@ function isSongServiceLabel(label) {
   if (!compact) return false;
   if (compact === "봉헌") return true;
   if (compact === "결단" || compact === "파송") return true;
-  if (/찬양|찬송|특송|송영/.test(compact)) return true;
+  if (/찬양|찬송|특송|칸타타|송영/.test(compact)) return true;
   return /^(결단|봉헌|파송)(찬양|찬송)$/.test(compact);
 }
 

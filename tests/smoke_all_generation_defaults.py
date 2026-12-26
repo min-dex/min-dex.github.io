@@ -18,7 +18,13 @@ SCRIPT='''()=>{
  const projected=projectWorshipServiceItemsFromTemplate(service,inherited);
  check(!projected.some(row=>row.label==='입례찬양'),'inherited entrance survived');
  check(!projected.some(row=>row.assignee==='할렐루야 찬양대'),'inherited choir survived');
- check(!projected.some(row=>['참회기도','사도신경','공동체고백','봉헌찬송','폐회찬송'].includes(row.label)),'other regular-only default survived');
+ check(!projected.some(row=>['참회기도','사도신경','공동체고백'].includes(row.label)),'other regular-only default survived');
+ check(projected.filter(row=>row.label==='봉헌찬송').length===1,'shared hymn absent or duplicated without replacement');
+ check(projected.some(row=>row.label==='폐회찬송'&&row.raw_title==='352 십자가 군병들아'),'populated closing hymn lost');
+ const emptyClosing=inherited.map(row=>row.label==='폐회찬송'?{...row,raw_title:''}:row);
+ check(!projectWorshipServiceItemsFromTemplate(service,emptyClosing).some(row=>row.label==='폐회찬송'),'empty inherited closing hymn survived');
+ const replacement={...service,date:'2026-08-23'};
+ check(!projectWorshipServiceItemsFromTemplate(replacement,inherited).some(row=>row.label==='봉헌찬송'),'replacement inherited an empty hymn');
  check(JSON.stringify(inherited)===before,'projection mutated source records');
  check(projected.some(row=>row.label==='특송'),'special slot removed');
  const edited=inherited.map(row=>({...row,_worshipElementTemplateModified:true}));

@@ -21,8 +21,8 @@ assert.deepEqual(praiseDefaults(priorYoungAdult),[
  {label:'파송찬양',title:'피난처 되시는 주 예수',forms:['V','C1','C2']},
 ]);
 assert.deepEqual(praiseDefaults(revisedYoungAdult),[
- {label:'봉헌찬양',title:'내게 있는 향유 옥합',forms:[]},
- {label:'파송찬양',title:'주의 진리 위해 십자가 군기',forms:[]},
+ {label:'봉헌찬양',title:'옥합을 깨뜨려',forms:['V','C1']},
+ {label:'파송찬양',title:'주의 진리 위해 십자가 군기',forms:['V1','V2','C','V3','V4','C','C']},
 ]);
 assert.equal(resolvePublicWorshipTemplateVersion('young-adult',{service:{type_id:'young-adult',date:'2026-11-22'}}).version,PUBLIC_WORSHIP_TEMPLATE_VERSION);
 assert.equal(resolvePublicWorshipTemplateVersion('young-adult',{service:{type_id:'young-adult',date:'2026-11-29'}}).version,'2026-q4-young-adult-praise');
@@ -30,20 +30,24 @@ const songsBefore=state.songs;
 state.songs=[];
 const titleOnlyRows=buildWorshipServiceScaffold('young-adult-title-only','young-adult',{service:{id:'young-adult-title-only',type_id:'young-adult',date:'2026-11-29'}});
 const titleOnlyOffering=titleOnlyRows.elements.find(element=>element.source_ref.label==='봉헌찬양');
-assert.equal(titleOnlyOffering.title,'내게 있는 향유 옥합');
+assert.equal(titleOnlyOffering.title,'옥합을 깨뜨려');
 assert.equal(titleOnlyOffering.song_id,null);
 assert.equal(titleOnlyOffering.song_version_id,null);
 assert.deepEqual(Array.from(titleOnlyOffering.config?.formPreset?.forms||[]),[]);
 state.songs=[
- {id:'offering-song',title:'내게 있는 향유 옥합',versions:[{id:'offering-version',name:'D',_worshipVersionPersisted:true}]},
+ {id:'offering-song',title:'옥합을 깨뜨려',versions:[{id:'offering-version',name:'D',_worshipVersionPersisted:true}]},
  {id:'sending-song',title:'주의 진리 위해 십자가 군기',versions:[{id:'sending-version',name:'G',_worshipVersionPersisted:true}]},
 ];
 const revisedRows=buildWorshipServiceScaffold('young-adult-revised','young-adult',{service:{id:'young-adult-revised',type_id:'young-adult',date:'2026-11-29'}});
-const revisedPraiseRows=Array.from(revisedRows.elements.filter(element=>['봉헌찬양','파송찬양'].includes(element.source_ref.label)),element=>({label:element.source_ref.label,songId:element.song_id,versionId:element.song_version_id,forms:element.config?.formPreset?.forms||[]}));
+state.services.push({id:'young-adult-revised',type_id:'young-adult',date:'2026-11-29'});
+const revisedItems=groupWorshipElements(revisedRows.sections,revisedRows.elements)['young-adult-revised'];
+const revisedPraiseRows=Array.from(revisedRows.elements.filter(element=>['봉헌찬양','파송찬양'].includes(element.source_ref.label)),element=>({label:element.source_ref.label,songId:element.song_id,versionId:element.song_version_id,forms:serviceItemTemplateFormDefaults(revisedItems.find(item=>item.id===element.id)).formPreset?.forms||[]}));
 assert.deepEqual(revisedPraiseRows,[
- {label:'봉헌찬양',songId:'offering-song',versionId:'offering-version',forms:[]},
- {label:'파송찬양',songId:'sending-song',versionId:'sending-version',forms:[]},
+ {label:'봉헌찬양',songId:'offering-song',versionId:'offering-version',forms:['V','C1']},
+ {label:'파송찬양',songId:'sending-song',versionId:'sending-version',forms:['V1','V2','C','V3','V4','C','C']},
 ]);
+assert.equal(serviceItemTemplateFormDefaults({...revisedItems.find(item=>item.label==='봉헌찬양'),song_id:'sending-song'}).formPreset,undefined);
+state.services.pop();
 state.songs=songsBefore;
 const praise=rows.sections.find(s=>s.section_key==='praise');
 assert.equal(rows.elements.filter(e=>e.section_id===praise.id).length,4);
