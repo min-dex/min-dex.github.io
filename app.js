@@ -24410,7 +24410,7 @@ function getServiceSidebarServices() {
 
   const today = upcomingServiceBaseDate();
   const end = new Date(today);
-  end.setDate(today.getDate() + SERVICE_FUTURE_LOOKAHEAD_DAYS);
+  end.setDate(today.getDate() + SERVICE_FUTURE_LOOKAHEAD_DAYS - 1);
   const first = worshipPeriodDateKey(today), last = worshipPeriodDateKey(end);
   return serviceUpcomingDisplayServices(getFilteredServices(s => worshipServiceOverlapsDates(s, first, last))).slice(0, 36);
 }
@@ -24420,17 +24420,14 @@ function getRecentServiceShortcuts(limit = 8) {
 }
 
 function getUpcomingServiceShortcuts(baseDate = new Date()) {
-  const today = upcomingServiceBaseDate(baseDate), key = toLocalDateStr(today);
-  return sortServicesByDate(serviceUpcomingDisplayServices(state.services).filter((service) => {
-    return worshipAppServiceTypeId(service.type_id) !== "external" && worshipServicePeriod(service, today).end >= key;
-  }));
+  return getHomeSidebarRecentServiceShortcuts(upcomingServiceBaseDate(baseDate));
 }
 
 function homeSidebarServiceWeekRange(baseDate = new Date()) {
   const start = new Date(baseDate);
   start.setHours(0, 0, 0, 0);
   const end = new Date(start);
-  end.setDate(start.getDate() + 6);
+  end.setDate(start.getDate() + SERVICE_FUTURE_LOOKAHEAD_DAYS - 1);
   return { start, end };
 }
 
@@ -24663,7 +24660,7 @@ function renderServiceSidebarCard(service, options = {}) {
       class="service-sidebar-card${showDate ? "" : " service-sidebar-card--compact"}${active}${noGathering ? " is-no-gathering" : ""}"
       type="button"
       ${noGathering ? 'disabled aria-disabled="true"' : `data-service-id="${escapeAttr(targetId)}"`}
-      aria-label="${escapeAttr(`${formatServiceDate(service, { compact: true })} ${alias ? title + " " + alias : title} ${noGathering ? "집회 없음" : "열기"}`)}"
+      aria-label="${escapeAttr(`${formatServiceDate(service, { compact: true })} ${alias ? title + " " + alias : title}${noGathering ? (title.includes("집회 없음") ? "" : " 집회 없음") : " 열기"}`)}"
     >
       ${showDate ? `<span class="service-sidebar-date">${escapeHtml(formatServiceDate(service, { compact: true }))}</span>` : ""}
       <span class="service-sidebar-title">${escapeHtml(title)}${alias ? ` <small class="service-sidebar-alias">${escapeHtml(alias)}</small>` : ""}</span>

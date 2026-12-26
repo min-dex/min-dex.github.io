@@ -31,13 +31,25 @@ try:
     state.services=[marker,christmas];
     const cards=getHomeSidebarRecentServiceShortcuts(new Date(2026,11,20)).map(readLabel);
     if(cards.length!==1||cards[0][0]!=='성탄예배'||state.services.length!==2)throw Error(JSON.stringify(cards));
+    const holiday={id:'new-year',type_id:'monthly',date:'2027-01-01',alias:'신정 · 집회 없음',_worshipSourceRef:{no_gathering:true}};
+    const moved={id:'moved',type_id:'monthly',date:'2027-01-08',alias:'온세대 월삭예배'};
+    state.services=[moved,holiday];
+    const [title,aria]=readLabel(holiday);
+    if(title!=='신정 · 집회 없음'||aria.includes('월삭')||aria.split('집회 없음').length!==2)throw Error('holiday marker '+aria);
+    for(const shortcuts of [getUpcomingServiceShortcuts,getHomeSidebarRecentServiceShortcuts]){
+      for(const [day,want] of [[new Date(2026,11,27,1),'new-year'],[new Date(2027,0,1),'new-year'],[new Date(2027,0,2),'moved']]){
+        if(shortcuts(day).map(s=>s.id).join()!==want)throw Error('holiday window '+day);
+      }
+    }
+    if(!readLabel(moved)[0].includes('월삭예배')||state.services.length!==2)throw Error('moved service lost');
     const external={id:'school',date:'2026-11-01',type_id:'external',alias:'학교 채플'};
     const ninth={id:'ninth',date:'2026-11-06',type_id:'friday',title:'금요기도회'};
     const later={id:'later',date:'2026-11-08',type_id:'wednesday'};
     const past={id:'past',date:'2026-10-31',type_id:'wednesday'};
     state.services=[later,ninth,external,past,...rows];
     const date=new Date(2026,10,1,12);
-    for(const [shortcuts,count,last] of [[getUpcomingServiceShortcuts,10,'later'],[getHomeSidebarRecentServiceShortcuts,9,'ninth']]){
+    for(const [shortcuts,count,last] of [[getUpcomingServiceShortcuts,9,'ninth'],[getHomeSidebarRecentServiceShortcuts,9,'ninth']]){
+      if(!shortcuts(new Date(2026,10,2)).some(s=>s.id==='later'))throw Error('seventh day missing');
       const list=shortcuts(date);
       if(list.length!==count||list.at(-1).id!==last||list.some(s=>s.id==='school'||s.id==='past'))throw Error('upcoming count, dates or filter');
       const host=document.createElement('div');host.innerHTML=renderServiceSidebarDateGroups(list,{upcoming:true});
