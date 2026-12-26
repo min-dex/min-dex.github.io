@@ -5,6 +5,7 @@ import {api} from './api.mjs';
 export default class MindexReadStage extends WorkerEntrypoint {
   fetch() { return new Response(null,{status:404}); }
   worshipHead(id){return api(this.env).worshipHead(id)}
+  praiseIndex(){return api(this.env).praiseIndex()}
   praiseStatus(){return api(this.env).praiseStatus()}
   pollRevisions(sid,ids){return api(this.env).pollRevisions(sid,ids)}
   bulletinEditor(id,includeRow=true) { return api(this.env).bulletinEditor(id,includeRow); }

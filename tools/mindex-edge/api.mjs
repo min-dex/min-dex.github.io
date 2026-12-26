@@ -29,6 +29,19 @@ const snapshot = 'revision, saved_at, sha256, hex(payload) AS packed';
 // Cache only metadata. A hit must match the same D1 clock installation and
 // committed tick. A cold read binds its result and clock in a single D1 batch.
 const polls=new Map();
+let catalogSnapshot;
+async function compactIndex(db){
+  const prior=catalogSnapshot;
+  const row=await db.prepare('SELECT tag,CASE WHEN tag<>? THEN entries END AS entries FROM praise_poll WHERE slot=1').bind(prior?.tag??'').first();
+  if(!row)return null;
+  if(row.tag===prior?.tag)return prior;
+  if(row.entries==null)return null;
+  const map=JSON.parse(row.entries);
+  const all=Object.keys(map).sort().map(id=>({id:key(id),revision:number(map[id])}));
+  const status={protocol:1,phase:all.length?'native':'legacy',recordCount:all.length,
+    epoch:'local',manifest:digest(JSON.stringify(all)),catalogIndex:1};
+  return catalogSnapshot={tag:row.tag,all,status};
+}
 async function poll(db,enabled,name,queries,project){
   if(!enabled)return project(await db.batch(queries));
   const clock=db.prepare('SELECT epoch,tick FROM bulletin_clock WHERE slot=1').bind();
@@ -46,7 +59,7 @@ async function poll(db,enabled,name,queries,project){
   polls.set(name,{epoch:row.epoch,tick:row.tick,value});
   return value;
 }
-export function api({APP,BIBLE,HISTORY,BULLETIN_CLOCK,ROLLBACK_CAPTURE,worshipReplay=false}) {
+export function api({APP,BIBLE,HISTORY,BULLETIN_CLOCK,PRAISE_POLL,ROLLBACK_CAPTURE,worshipReplay=false}) {
   return {
     // Own bulletin is not part of its source history. Read the row and dependency
     // revisions in one transaction so a concurrent write cannot mask a change.
@@ -116,6 +129,10 @@ export function api({APP,BIBLE,HISTORY,BULLETIN_CLOCK,ROLLBACK_CAPTURE,worshipRe
       });
     },
     async praiseStatus(){
+      if(PRAISE_POLL==='1'){
+        const cached=await compactIndex(APP);
+        if(cached)return cached.status;
+      }
       const q=APP.prepare("SELECT id,revision FROM heads WHERE kind='praise' ORDER BY id").bind();
       return poll(APP,BULLETIN_CLOCK==='1','status',[q],([{results}])=>({
         protocol:1,phase:results.length?'native':'legacy',recordCount:results.length,
@@ -142,6 +159,10 @@ export function api({APP,BIBLE,HISTORY,BULLETIN_CLOCK,ROLLBACK_CAPTURE,worshipRe
       });
     },
     async praiseIndex(){
+      if(PRAISE_POLL==='1'){
+        const cached=await compactIndex(APP);
+        if(cached)return cached.all;
+      }
       return (await APP.prepare("SELECT id,revision FROM heads WHERE kind='praise' ORDER BY id").all()).results;
     },
     async list(kind,after=null,limit=100) {

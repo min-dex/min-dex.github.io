@@ -1,6 +1,6 @@
 import bridge from './bridge.mjs';
 import pagesStage from './pages-stage.mjs';
-import {readPraise} from './praise-transport.mjs';
+import {readPraise,sendLabRequest} from './praise-transport.mjs';
 import {api as createApi} from './api.mjs';
 import {createRequire} from 'node:module';
 import {readFileSync} from 'node:fs';
@@ -303,6 +303,15 @@ try{
  const status=()=>callLive('get_praise_storage_status_v1',{});
  const rev=String(await liveApi.revision('worship',a.id));
  const changes=()=>callLive('get_presenter_live_changes_v1',{sid:a.id,known_revision:rev,known_praise:{p2:1,p1:1}});
+ const {installPraisePoll}=await import('./praise-poll.mjs');
+ await installPraisePoll(APP);
+ const compact=createApi({APP,BULLETIN_CLOCK:'1',PRAISE_POLL:'1'});
+ const comparePoll=async()=>{
+   const index=await liveApi.praiseIndex();
+   assert.deepEqual(await compact.praiseIndex(),index);
+   assert.deepEqual(await compact.praiseStatus(),await status());
+ };
+ await comparePoll();
  const originalStatus=await status();
  assert.deepEqual(originalStatus,await callLive('get_praise_storage_status_v1',{}, {praiseIndex:liveApi.praiseIndex}));
  assert.deepEqual(await changes(),{worshipChanged:false,praise:{missing:[],changed:[]}});
@@ -325,13 +334,16 @@ try{
  const remove=APP.prepare("DELETE FROM heads WHERE kind='praise' AND id='p1'");
  await assert.rejects(APP.batch([remove,APP.prepare("INSERT INTO bulletin_clock SELECT * FROM bulletin_clock")]));
  assert.equal(await token(),first);
+ await comparePoll();
  await remove.run();
+ await comparePoll();
  assert.deepEqual((await changes()).praise.missing,['p1']);
  assert.notEqual((await status()).manifest,originalStatus.manifest);
  const next=await token();
  assert.notEqual(next,first);
  await APP.prepare("INSERT INTO heads VALUES('praise','p1',1,'','',0)").run();
  assert.notEqual(await token(),next);
+ await comparePoll();
  assert.deepEqual(await status(),originalStatus);
  assert.deepEqual((await changes()).praise.missing,[]);
  const afterInsert=await token();
@@ -340,9 +352,16 @@ try{
  assert.equal(await token(),afterInsert);
  assert.notEqual(await token('other'),beforeOther);
  await liveApi.save({...a,kind:'praise',id:'p1',body:{revision:2},expected:1,requestId:'changed'});
+ await comparePoll();
  assert.deepEqual((await changes()).praise.changed,[{revision:2}]);
+ const tag=()=>APP.prepare("SELECT tag FROM praise_poll").first('tag');
+ const previousTag=await tag();
  await liveApi.save({...a,expected:Number(rev),requestId:'worship-edit'});
  assert.deepEqual(await changes(),{worshipChanged:true});
+ assert.equal(await tag(),previousTag);
+ await APP.prepare('UPDATE praise_poll SET entries=NULL,tag=hex(randomblob(16))').run();
+ await comparePoll();
+ console.log('PASS cold praise manifest, insert, delete, replay, update, unrelated writes and fallback');
  const head=async()=> (await bridge.fetch(new Request('https://local.invalid/rest/v1/mindex_worship_services?select=id,save_revision&id=eq.legacy'),{API:liveApi})).json();
  assert.deepEqual(await head(),[]);
  for(const n of [0,1]){
@@ -377,4 +396,43 @@ try{
  assert.equal(res.status,503);
  assert.equal(calls,3);
  console.log('PASS scoped read retry, abort, authorization, backoff and write rejection');
+}
+
+{
+ const root='http://127.0.0.1:18701/rest/v1/';
+ const song=root+'rpc/get_praise_catalog_brief_v1';
+ const editor=root+'mindex_worship_services?select=id,save_revision&id=eq.test';
+ const post={method:'POST',body:Buffer.from('{}')};
+ for(const [url,opts,headers,count] of [
+   [song,post,{},2],[editor,{method:'GET'},{},2],[editor,post,{},1],
+   [song,post,{'Retry-After':'2'},1],[song,post,{'X-Mindex-D1':'daily-limit'},1],
+   [root+'rpc/save_worship',post,{},1]
+ ]){
+   let calls=0;
+   const send=async()=>new Response(null,{status:++calls===1?503:200,headers});
+   const r=await sendLabRequest(send,url,opts);
+   assert.equal(calls,count);
+   assert.equal(r.status,count===2?200:503);
+ }
+ console.log('PASS lab transient 503, quota and write isolation');
+}
+{
+ const url='http://127.0.0.1:18701/rest/v1/rpc/get_praise_catalog_brief_v1';
+ const ids=Array.from({length:169},(_,i)=>String(i));
+ const options={method:'POST',body:Buffer.from(JSON.stringify({ids,expected_epoch:'local'}))};
+ for(const failure of [0,429,502]){
+   const sizes=[];
+   const result=await sendLabRequest(async(_,opts)=>{
+     const page=JSON.parse(opts.body);
+     assert.equal(page.expected_epoch,'local');
+     sizes.push(page.ids.length);
+     if(sizes.length===1)return Response.json({code:1102},{status:503});
+     if(failure&&sizes.length===3)return failure===429?new Response(null,{status:429}):Response.json([]);
+     return Response.json(page.ids.map(id=>[id,1]));
+   },url,options);
+   assert.equal(result.status,failure||200);
+   assert.deepEqual(sizes,failure?[169,50,50]:[169,50,50,50,19]);
+   if(!failure)assert.deepEqual(await result.json(),ids.map(id=>[id,1]));
+ }
+ console.log('PASS oversized page recovery, ordering and partial failure');
 }

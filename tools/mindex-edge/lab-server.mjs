@@ -2,6 +2,7 @@ import {createRequire} from 'node:module';
 const {WebSocket,WebSocketServer}=createRequire(import.meta.url)('ws');
 import {createServer} from 'node:https';
 import {readFileSync} from 'node:fs';
+import {sendLabRequest} from './praise-transport.mjs';
 import {staticAsset} from './preview.mjs';
 const dir=process.argv[2];
 if(!/^\/private\/tmp\/mindex-lab-[a-zA-Z0-9]{6}$/.test(dir))throw Error('Unexpected session');
@@ -87,9 +88,10 @@ const server=createServer({key:readFileSync(dir+'/key'),cert:readFileSync(dir+'/
   const send=media&&sim?sim.dispatchFetch.bind(sim):fetch;
   const r=media&&!replica&&req.method==='POST'&&body.length>10485760
    ? await parallelUpload(send,base+url.pathname,headers,body)
-   : await send(base+url.pathname+url.search,{method:req.method,headers,body,redirect:'error',signal:AbortSignal.timeout(media?120000:20000)});
+   : await sendLabRequest(send,base+url.pathname+url.search,{method:req.method,headers,body,redirect:'error',signal:AbortSignal.timeout(media?120000:20000)});
   for(const h of ['content-type','content-range','accept-ranges','etag','server-timing','x-published'])if(r.headers.has(h))res.setHeader(h,r.headers.get(h));
   res.statusCode=r.status;
+  if(r.headers.has('retry-after'))res.setHeader('retry-after',r.headers.get('retry-after'));
   if(r.headers.get('x-mindex-d1')==='daily-limit'){
    for(const h of ['x-mindex-d1','retry-after','cache-control'])res.setHeader(h,r.headers.get(h));
   }

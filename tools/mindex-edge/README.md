@@ -769,3 +769,38 @@ One editor comparison request returned HTTP 503 without per-side timings.
 A fresh preview warmed up before resuming at pair 16. First misses cost
 3 rows for editor, 1908 for status and 10/45 for live 8/43. These are
 repeated unchanged checks, not cold launch or production app timings.
+
+### Cold praise catalog · private staging · 2026-12-27 KST
+
+Read-stage f8e6e236-6762-4383-a51c-2f64ef264c2e enables PRAISE_POLL.
+Run installPraisePoll once on a fresh staging replica after importing heads.
+It creates one metadata map and three transactional triggers, with a random
+tag per change. Every hit checks D1. Unsupported IDs or an oversized map
+disable the compact path until rebuilt. Disable PRAISE_POLL on all readers
+before retiring the triggers. The previous stage is 4623735c-02c1-4128-84de-d0ef01123bb4.
+Installation cost 1,909 reads, 6 writes and 53,248 bytes.
+
+15 alternating, completed pairs on remote D1, empty client state and
+status cache reset at start. The sequence measures outer preview wall time
+for status, index, ten brief pages in five lanes and final status. It
+includes fixture lookup and returns hashes instead of delivering full bodies
+to the UI. All 13 hashes matched per pair. Counts exclude fixture lookups.
+Individual operations use Worker elapsed time. P95 is the maximum at n=15.
+Editor and synthetic saves used 20 pairs each.
+
+| Operation | Median reads | Writes | Median ms | P95 ms |
+|---|---:|---:|---:|---:|
+| Cold status | 1908 → 1 | 0 | 175 → 180 | 202 → 202 |
+| Cold sequence | 26698 → 3825 | 0 | 3865 → 3825 | 8409 → 4871 |
+| Praise save | 11 → 12 | 8 → 9 | 385 → 390.5 | 401 → 404 |
+| Editor revision | 676 → 1 | 0 | 1837.5 → 160.5 | 3339 → 163 |
+
+Excluded incomplete runs include preview interruption and HTTP 503
+on legacy brief pages (Worker resource limit 1102). A timed-out save
+was verified absent on both sides before resuming. All 1926 synthetic
+revision payloads matched. The previous editor 503 did not recur and
+its original cause remains unknown. The local lab proxy retries only
+specific transient reads. For large brief pages it retries in ordered
+groups of 50. Injecting 503 for pages 8 and 10 and querying the private
+service binding recovered both original hashes. Preserve final manifest
+verification. No production route or installed client was changed.
