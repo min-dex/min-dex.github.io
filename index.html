@@ -4,10 +4,10 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Mindex</title>
-    <link rel="icon" type="image/png" sizes="32x32" href="./assets/favicon-dawn.png" />
-    <link rel="shortcut icon" href="./assets/favicon-dawn.ico" />
-    <link rel="apple-touch-icon" sizes="180x180" href="./assets/apple-touch-icon-dawn.png" />
-    <link rel="manifest" href="./manifest.webmanifest?v=dawn2" />
+    <link rel="icon" type="image/png" sizes="32x32" href="./assets/favicon-dawn.png?v=epiphany" />
+    <link rel="shortcut icon" href="./assets/favicon-dawn.ico?v=epiphany" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./assets/apple-touch-icon-dawn.png?v=epiphany" />
+    <link rel="manifest" href="./manifest.webmanifest?v=epiphany" />
     <meta name="theme-color" content="#191b17" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Mindex" />
@@ -52,10 +52,11 @@
       .mindex-boot-cross {
         width: 45px;
         height: 55px;
-        background: linear-gradient(45deg, #0068aa, #a27fc9 50%, #ff8bc2);
+        background: #fff;
         -webkit-mask: url("./assets/mindex-cross.svg") center / contain no-repeat;
         mask: url("./assets/mindex-cross.svg") center / contain no-repeat;
       }
+      html[data-theme="light"] .mindex-boot-cross { background: center / contain no-repeat url("./assets/favicon.svg?v=epiphany"); -webkit-mask: none; mask: none; }
       .mindex-boot-wordmark {
         padding-left: 5px;
         font: 700 22px/1 system-ui, sans-serif;
@@ -262,9 +263,9 @@
     </script>
     <script>
       (() => {
-        const fallbackVersion = "20261226-special-143";
+        const fallbackVersion = "20261227-epiphany-150";
         globalThis.MINDEX_SINGLE_SONG_BOOTSTRAP_READY = true;
-        const compiledAppVersion = "20261226-special-143";
+        const compiledAppVersion = "20261227-epiphany-150";
         // Pages staging fills this with content hashes of the published files.
         // Unchanged files then keep their URL across releases; source stays {}.
         const fallbackAssets = {};

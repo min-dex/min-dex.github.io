@@ -4863,7 +4863,7 @@ body.is-chromium .svc-slide-thumb.active:hover .svc-slide-thumb-frame {
   display: block;
   width: var(--ui-icon-size);
   height: var(--ui-icon-size);
-  background: linear-gradient(45deg, #0068aa, #a27fc9 50%, #ff8bc2);
+  background: #fff;
   -webkit-mask: url("./assets/mindex-cross.svg") center / contain no-repeat;
   mask: url("./assets/mindex-cross.svg") center / contain no-repeat;
 }
@@ -6396,3 +6396,5 @@ body[data-module="presenter"] .song-list:has(.service-sidebar-section--presenter
 .recovery-comparison label {min-width:0}
 .recovery-comparison textarea {height:clamp(120px,31vh,300px);resize:vertical}
 .service-recovery .draft-handoff-tools {justify-content:flex-end}
+
+body[data-theme="light"] .topbar-brand-icon { background: center / contain no-repeat url("./assets/favicon.svg?v=epiphany"); -webkit-mask: none; mask: none; }

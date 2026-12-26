@@ -655,6 +655,16 @@ window.MINDEX_MANUALS = Object.freeze([
     "sections": [
       {
         "category": "주요 버전",
+        "title": "1.5.0 Epiphany",
+        "items": [
+          "예배 순서를 옮겨도 선택한 항목을 유지하고, 왼쪽에서 편집을 열면 입력칸이 보이도록 이동합니다.",
+          "다가오는 예배에는 기준일을 포함해 7일 동안의 일정이 표시됩니다. 신정 휴회와 월삭예배를 구분합니다.",
+          "Mac에서 검증된 화면 업데이트를 다시 실행할 때 불러옵니다. 이전 Mac 버전에서는 이번 설치본으로 앱을 교체해 주세요.",
+          "민덱스와 리모트의 십자가 아이콘을 흰색으로 통일했습니다."
+        ]
+      },
+      {
+        "category": "주요 버전",
         "title": "1.4.3",
         "items": [
           "특별찬양에서 특송과 칸타타를 선택해도 곡과 담당자, 송폼은 유지됩니다.",
@@ -681,7 +691,7 @@ window.MINDEX_MANUALS = Object.freeze([
       },
       {
         "category": "주요 버전",
-        "title": "1.4.0",
+        "title": "1.4.0 Daylight",
         "items": [
           "예배 송출 화면을 PPTX 또는 PDF로 내보낼 수 있습니다.",
           "어린이부 설교에서 인용할 구절을 선택할 수 있습니다."
@@ -689,7 +699,7 @@ window.MINDEX_MANUALS = Object.freeze([
       },
       {
         "category": "주요 버전",
-        "title": "1.3.0",
+        "title": "1.3.0 Christmas",
         "items": [
           "오프라인 예배 준비와 Keynote 재생, 음원 동기화 상태 표시, 예배별 찬양 인도자 기본값을 지원합니다."
         ]
