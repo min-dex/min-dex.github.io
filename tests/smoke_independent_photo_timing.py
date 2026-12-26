@@ -109,6 +109,11 @@ try:
    d.get_by_text('시각 일괄 입력',exact=True).click()
    d.locator('[data-photo-times]').fill('6\n7.5\n11')
    assert d.locator('.song-photo-row').count()==3
+   d.locator('[data-photo-return]').click()
+   assert d.locator('.song-photo-row').count()==4
+   d.locator('[data-photo-anchor="3"]').select_option('2')
+   assert d.locator('[data-photo-at="3"]').input_value()=='9'
+   d.locator('[data-photo-remove="3"]').click()
    d.locator('[data-photo-anchor="0"]').select_option('1')
    d.locator('[data-timing-start="1"]').fill('6.5')
    assert d.locator('[data-photo-at="0"]').input_value()=='6.5'
@@ -124,6 +129,8 @@ try:
    page.set_viewport_size({'width':1280,'height':900})
 
 
+   d.locator('[data-photo-return]').click()
+   d.locator('[data-photo-at="3"]').fill('16')
    page.evaluate('window.failSave=true');d.locator('[data-timing-save]').click();page.wait_for_function("!document.querySelector('[data-timing-save]').disabled")
    page.wait_for_function("document.querySelector('[data-timing-status]').textContent.includes('injected failure')")
    page.evaluate('window.failSave=false');d.locator('[data-timing-save]').click();page.wait_for_function("document.querySelector('[data-timing-status]').textContent.includes('이 예배의 음원·가사·전환 시각을 저장했습니다.')")
@@ -151,6 +158,8 @@ try:
       const frame=presenterOutputFrameStateForSlide(actual,{});
       if(!frame.formBackground || !frame.showBackground || frame.blankOutput)throw Error('photo output/blank');
     }
+    const resumed=presenterSyncedLyricsTargetForTime(slides,first,16.1).slide;
+    if(resumed.formBackgroundImage || resumed.text!=='마지막 가사')throw Error('saved caption return');
     const item=state.serviceItems[sid][0],original=item.memo,m=parseServiceItemMemo(original);
     m.slides[0]='수정';item.memo=serializeServiceItemMemo(m);
     if(MindexSongTiming.pagesFor(presenterSlidesForService(sid)).some(s=>s.syncTimeline))throw Error('changed lyrics inherited timing');item.memo=original;

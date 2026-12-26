@@ -41,3 +41,16 @@ assert.equal(anchored[0].at,6);
 const lyricLinked=T.composePhotos(pages,[{at:10,url:'https://a/lyric.png',slideIndex:2}],20);
 assert.equal(lyricLinked.find(p=>p.formBackgroundImage).syncTimeline.start,9);
 console.log('PASS linked photo follows lyric display cue; absolute photos and original records stay unchanged');
+
+const restore={at:9,slideIndex:2,url:'https://a/key.png#mindex-restore-background'};
+const special=pages.map(p=>({...p,captionTheme:'cadaros',outputContext:'chromakey'}));
+const interlude=T.composePhotos(special,[...photos.slice(0,2),restore],20);
+assert.deepEqual(interlude.map(s=>s.formBackgroundImage),[undefined,photos[0].url,photos[1].url,undefined]);
+assert.equal(interlude.at(-1).outputContext,'chromakey');
+assert.equal(interlude.at(-1).captionTheme,'cadaros');
+assert.equal(interlude.at(-1).syncTimeline.start,9);
+assert.equal(T.fingerprint(interlude),T.fingerprint(special));
+const resumed=T.composePhotos(moved,[photos[1],restore,photos[4]],20);
+assert.equal(resumed.at(-2).formBackgroundImage,undefined);
+assert.equal(resumed.at(-1).formBackgroundImage,photos[4].url);
+console.log('PASS interlude ends at linked lyric, native caption and later photos restored');
