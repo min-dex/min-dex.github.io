@@ -27,11 +27,12 @@ for (const date of ['2026-07-17','2026-09-11','2026-09-18','2026-10-09',
 }
 assert.equal(context.fridayServiceVariantForDate('2026-09-13'), null);
 assert.equal(context.fridayServiceVariantForDate('2026-07-03'), null);
-for (const date of ['2026-08-07', '2026-09-04', '2026-10-02', '2027-01-01']) {
+for (const date of ['2026-08-07', '2026-09-04', '2026-10-02', '2027-01-08']) {
   const target = context.autoFridayServiceTarget(date);
   assert.equal(target.typeId, 'monthly');
   assert.equal(target.alias, '온세대 월삭예배', date);
 }
+assert.equal(context.autoFridayServiceTarget('2027-01-01'), null);
 assert.equal(context.fridayServiceVariantForDate('2026-12-25'), null);
 assert.deepEqual(structuredClone(context.autoFridayServiceTarget('2026-12-25')),
   {typeId:'special',date:'2026-12-25',alias:'성탄예배',sourceRef:{start_time:'10:30'}});

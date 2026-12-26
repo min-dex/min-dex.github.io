@@ -4318,6 +4318,8 @@ function fridayWeekOfMonth(dateValue = "") {
 function fridayServiceVariantForDate(dateValue = "") {
   const date = String(dateValue || "").trim().slice(0, 10);
   if (!date || date < FRIDAY_SERVICE_VARIANT_START_DATE) return null;
+  if (date === "2027-01-01") return null;
+  if (date === "2027-01-08") return FRIDAY_SERVICE_VARIANTS[1];
   const week = fridayWeekOfMonth(date);
   if (week === 4 && !DISTRICT_UNION_FRIDAYS.has(date)) return null;
   if ((week === 2 || week === 3) && date.slice(0, 7) !== "2026-08") return null;
@@ -4325,6 +4327,7 @@ function fridayServiceVariantForDate(dateValue = "") {
 }
 
 function autoFridayServiceTarget(date = "") {
+  if (date === "2027-01-01") return null;
   if (date === "2026-12-25") {
     return { typeId: "special", date, alias: "성탄예배", sourceRef: { start_time: "10:30" } };
   }
@@ -11455,16 +11458,6 @@ function replaceServiceOfferingSpecial(item, enabled) {
   return true;
 }
 
-function renderServiceOfferingSpecialToggle(item, service) {
-  if (!serviceItemCanToggleOfferingSpecial(item)) return "";
-  const selected = offeringPraiseKind(item);
-  return `<div class="service-offering-modes" role="group" aria-label="봉헌찬양 설정">${Object.entries(SERVICE_OFFERING_MODE_LABELS)
-    .filter(([mode]) => mode !== "video")
-    .map(([mode, label]) => `<button class="btn ghost" type="button" aria-pressed="${selected === mode}"
-      data-service-offering-toggle="${mode}" data-service-id="${escapeAttr(service.id)}"
-      data-service-item-id="${escapeAttr(item.id)}">${mode === "hymn" && item.label === "봉헌찬양" ? item.label : label}</button>`).join("")}</div>`;
-}
-
 async function setServiceOfferingSpecial(serviceId, itemId, enabled, options = {}) {
   if (state.saving) return waitForServiceSave({},
     (id) => setServiceOfferingSpecial(serviceId, id, enabled, options), itemId);
@@ -11472,14 +11465,17 @@ async function setServiceOfferingSpecial(serviceId, itemId, enabled, options = {
   const items = getServiceItems(serviceId);
   const index = items.findIndex((candidate) => candidate.id === itemId);
   const item = items[index];
-  if (!service || !item || !serviceItemCanToggleOfferingSpecial(item)) return false;
+  const specialLabel = options.specialLabel;
+  if (!service || !item || (specialLabel ? !canChooseSpecialSongLabel(item) || !["특송", "칸타타"].includes(specialLabel)
+    : !serviceItemCanToggleOfferingSpecial(item))) return false;
+  if (specialLabel && specialLabel === item.label) return true;
   const videoKindOnly = options.preserveVideo && isOfferingVideoItem(item, parseServiceItemMemo(item.memo));
   if (videoKindOnly && offeringPraiseKind(item) === enabled) return true;
   if (serviceSourceTextHasPendingChanges(serviceSourceTextareaForService(serviceId))) {
     showToast("편집 중인 예배 원문을 먼저 반영한 뒤 변경해 주세요.", "info");
     return false;
   }
-  if (serviceOfferingMode(item) === (typeof enabled === "boolean" ? (enabled ? "special" : "hymn") : enabled)) return true;
+  if (!specialLabel && serviceOfferingMode(item) === (typeof enabled === "boolean" ? (enabled ? "special" : "hymn") : enabled)) return true;
   for (const field of refs.detailPane?.querySelectorAll("[data-service-item-field]") || []) {
     if ((field.dataset.serviceId || state.selectedServiceId) !== serviceId
       || Number(field.dataset.serviceItemIndex) !== index) continue;
@@ -11490,7 +11486,8 @@ async function setServiceOfferingSpecial(serviceId, itemId, enabled, options = {
   }
   const current = getServiceItems(serviceId).find((candidate) => candidate.id === itemId);
   const before = options.draft && serviceEditSnapshot([current], serviceVideoPickFields);
-  if (videoKindOnly) current.label = SERVICE_OFFERING_MODE_LABELS[enabled];
+  if (specialLabel) current.label = specialLabel;
+  else if (videoKindOnly) current.label = SERVICE_OFFERING_MODE_LABELS[enabled];
   else if (!replaceServiceOfferingSpecial(current, enabled)) return false;
   if (enabled === "video" && options.videoTitle) {
     applyServiceItemMetadataField(current, {dataset:{serviceItemField:"offering_video_title"},value:options.videoTitle}, service);
@@ -12177,11 +12174,11 @@ function serviceItemEditorModel(item = {}, options = {}) {
   const editableAssignee =
     !isDefault
     && !preparation
-    && (!song || compactLabel === "특송" || specialSong)
+    && (!song || ["특송", "칸타타"].includes(compactLabel) || specialSong)
     && (
       worshipLeaderItem
       || titlePerson
-      || ["대표기도", "기도", "성경봉독", "특송", "설교", "봉헌기도", "축도"].includes(compactLabel)
+      || ["대표기도", "기도", "성경봉독", "특송", "칸타타", "설교", "봉헌기도", "축도"].includes(compactLabel)
       || specialSong
       || Boolean(String(item.assignee || "").trim())
     );
@@ -12251,7 +12248,7 @@ function serviceTitlePersonNeedsTitleInput(item = {}, memo = parseServiceItemMem
   if (serviceTitlePersonRawTitleAssignee(item, memo)) return false;
   const rawTitle = String(item.raw_title || item.title || "").trim();
   if (rawTitle && !presenterTitleAssigneeTitleIsGeneric(rawTitle, item.label || "") && !looksLikePersonOrGroup(rawTitle)) return true;
-  return /설교|설교제목|특송|공동기도/.test(label);
+  return /설교|설교제목|특송|칸타타|공동기도/.test(label);
 }
 
 function serviceTitlePersonDisallowsTitleInput(item = {}, memo = parseServiceItemMemo(item.memo)) {
@@ -14185,7 +14182,7 @@ function worshipTemplateElementSteps(step = {}, label = "") {
   if (elements.length) return elements.filter((element) => element && typeof element === "object");
   return [{
     ...step,
-    label,
+    label: step.sectionKey === "special_song" && label === "특별찬양" ? "특송" : label,
   }];
 }
 
@@ -14272,7 +14269,7 @@ function worshipTemplateSectionKey(label, index = 0, step = {}) {
     "대표기도": "prayer",
     "성경봉독": "scripture_reading",
     "성경": "scripture_reading",
-    "특송": "special_song",
+    "특송": "special_song", "특별찬양": "special_song",
     "설교": "sermon",
     "말씀": "sermon",
     "말씀선포": "sermon",
@@ -14312,7 +14309,7 @@ function worshipTemplateElementType(step = {}, label = "") {
   if (/설교|말씀/.test(compact)) return "body";
   if (compact === "참회기도" || compact === "참회의기도") return "title";
   if (compact === "사도신경" || compact === "주기도문") return "body";
-  if (/기도|특송|축도/.test(compact)) return "title_person";
+  if (/기도|특송|칸타타|축도/.test(compact)) return "title_person";
   if (/마무리|마침/.test(compact)) return "image";
   if (/교회소식|광고/.test(compact)) return "plain_text";
   return "plain_text";
@@ -21604,8 +21601,8 @@ function publicWorshipSpecialSongStep(options = {}) {
   const defaultText = String(options.defaultText || "").trim();
   const defaultAssignee = String(options.defaultAssignee || "").trim();
   return {
-    label: "특송",
-    name: "특송",
+    label: "특별찬양",
+    name: "특별찬양",
     required: false,
     flex: true,
     sectionKey: "special_song",
@@ -21829,9 +21826,10 @@ function youthWorshipTemplate({ revisedOrder = false } = {}) {
 
 function youngAdultWorshipTemplate(options = {}) {
   const revisedPraiseDefaults = Boolean(options.revisedPraiseDefaults);
-  const praiseDefault = (currentTitle, revisedTitle, forms) => revisedPraiseDefaults
-    ? { default_text: revisedTitle, defaultSong: { title: revisedTitle } }
-    : { default_text: currentTitle, defaultSong: { title: currentTitle }, formHint: forms.join("-"), formPreset: { forms, strength: "default" }, defaultStrength: "default" };
+  const praiseDefault = (title, forms) => ({
+    default_text: title, defaultSong: { title }, formHint: forms.join("-"),
+    formPreset: { forms, strength: "default" }, defaultStrength: "default",
+  });
   return [
     publicWorshipReadyStep(),
     publicWorshipCreedStep(),
@@ -21851,7 +21849,7 @@ function youngAdultWorshipTemplate(options = {}) {
           label: "봉헌찬양",
           name: "봉헌찬양",
           elementType: "praise",
-          ...praiseDefault("임재", "내게 있는 향유 옥합", ["V", "C"]),
+          ...(revisedPraiseDefaults ? praiseDefault("옥합을 깨뜨려", ["V", "C1"]) : praiseDefault("임재", ["V", "C"])),
         },
         { label: "봉헌기도", name: "봉헌기도", elementType: "title_person", person: defaultServiceOfferingPrayerLeader("young-adult") },
       ],
@@ -21864,7 +21862,8 @@ function youngAdultWorshipTemplate(options = {}) {
         label: "파송찬양",
         name: "파송찬양",
         elementType: "praise",
-        ...praiseDefault("피난처 되시는 주 예수", "주의 진리 위해 십자가 군기", ["V", "C1", "C2"]),
+        ...(revisedPraiseDefaults ? praiseDefault("주의 진리 위해 십자가 군기", ["V1", "V2", "C", "V3", "V4", "C", "C"])
+          : praiseDefault("피난처 되시는 주 예수", ["V", "C1", "C2"])),
       }],
     }),
     departmentFellowshipStep("셀 모임"),
@@ -22364,7 +22363,7 @@ const SERVICE_ORDER_TEMPLATE_FALLBACKS = {
   monthly: publicMonthlyTemplate(),
   "holy-week-dawn": ["찬양", "기도", "성경봉독", "설교",
     { label: "기도", config: { slotKey: "response.prayer" } }],
-  omer: ["찬양", "기도", "특송", "결단"],
+  omer: ["찬양", "기도", publicWorshipSpecialSongStep(), "결단"],
   special: [],
   children: childrenWorshipTemplate(),
   nursery: ["사도신경", "찬양", "예배의 부름", "성경봉독", "설교", "결단기도", "봉헌", "봉헌찬양", "봉헌기도", "나래파송", "주기도문", "광고", "교제"],
@@ -22863,6 +22862,7 @@ function serviceItemTemplateProjectionKey(item = {}, options = {}) {
   const rawLabelKey = compactSearchValue(rawLabel);
   const offeringPraise = sectionKey === "offering" && serviceItemCanToggleOfferingSpecial(item);
   const labelKey = sectionKey === "sending" && ["축도", "주기도문"].includes(rawLabelKey) ? "파송기도"
+    : sectionKey === "special_song" && rawLabelKey === "칸타타" ? "특송"
     : offeringPraise ? "봉헌찬양"
     : sectionKey === "sermon" && rawLabelKey === "설교제목" ? "설교" : rawLabelKey;
   return `${sectionKey}:${labelKey}`;
@@ -22879,6 +22879,7 @@ function mergeTemplateProjectionItem(templateItem = {}, existingItem = {}) {
     && serviceItemCanReplaceBenediction(existingItem) && serviceItemCanReplaceBenediction(templateItem)
     && existingItem.label !== templateItem.label && !serviceSendingConclusionIsTemplateOnly(existingItem);
   const elementModified = Boolean(storedSendingMode || existingItem._worshipElementTemplateModified
+    || (templateProjectionSectionKey(existingItem) === "special_song" && existingItem.label === "칸타타")
     || (serviceItemCanToggleOfferingSpecial(existingItem) && serviceOfferingMode(existingItem) !== "hymn"));
   const templateLabel = String(templateItem.label || "").trim();
   const existingLabel = String(existingItem.label || "").trim();
@@ -23969,6 +23970,10 @@ function serviceItemTemplateFormDefaults(item = {}) {
   const match = exact.length === 1 ? exact[0] : matches.length === 1 ? matches[0] : null;
   if (!match) return {};
   const element = match.element;
+  if (service.type_id === "young-adult" && element.defaultSong?.title && service.date >= "2026-11-29") {
+    const song = serviceItemLinkedSong(item);
+    if (compactSearchValue(song?.title || "") !== compactSearchValue(element.defaultSong.title)) return {};
+  }
   return {
     formPreset: normalizeServiceFormPreset(element.formPreset || element.form_preset, element.formHint || element.form_hint, element.defaultStrength || element.default_strength),
     formPresetRules: normalizeServiceFormPresetRules(element.formPresetRules || element.form_preset_rules),
@@ -25063,7 +25068,7 @@ function isSetlistPraiseCandidate(candidate = {}) {
     candidate.raw_label,
     candidate.raw_title,
   ].map((value) => String(value || "")).join(" ");
-  return text.toLowerCase().includes("praise") || /찬양|특송/.test(text);
+  return text.toLowerCase().includes("praise") || /찬양|특송|칸타타/.test(text);
 }
 
 function setlistCandidateDisplayOrder(candidate = {}) {
@@ -25072,7 +25077,7 @@ function setlistCandidateDisplayOrder(candidate = {}) {
   const label = normalizeTitle(candidate.raw_label || "");
   if (key === "praise" || label === "찬양") return 10;
   if (key === "entrance_praise" || label.includes("입례")) return 15;
-  if (key === "special_song" || label.includes("특송")) return 30;
+  if (key === "special_song" || /특송|칸타타/.test(label)) return 30;
   if (key === "offering" || label.includes("봉헌")) return 50;
   if (key === "response_song" || label.includes("결단")) return 70;
   if (key === "sending" || label.includes("파송") || label.includes("송영")) return 90;
@@ -28208,7 +28213,7 @@ function stripServicePraiseTrailingMusicKey(value = "") {
 
 function stripServiceSongInputPrefix(value = "") {
   let text = String(value || "").normalize("NFKC").replace(/\s+/g, " ").trim();
-  const prefix = /^(?:response|결단찬양|봉헌찬양|봉헌찬송|파송찬양|파송찬송|폐회찬송|입례찬양|기도\s*찬양|특송|찬양|찬송)(?:\s*\d+)?(?:\s+|[/：:·ㆍ•.-]\s*)/iu;
+  const prefix = /^(?:response|결단찬양|봉헌찬양|봉헌찬송|파송찬양|파송찬송|폐회찬송|입례찬양|기도\s*찬양|특송|칸타타|찬양|찬송)(?:\s*\d+)?(?:\s+|[/：:·ㆍ•.-]\s*)/iu;
   for (let i = 0; i < 2; i += 1) {
     const next = text.replace(prefix, "").trim();
     if (next === text) break;
@@ -28407,7 +28412,7 @@ function inferServiceItemAssignee(item) {
   const label = String(item?.label || "").replace(/\s+/g, "");
   const note = String(item?.raw_title || "").trim();
   if (!label) return "";
-  if (/특송/.test(label)) return "담당";
+  if (/특송|칸타타/.test(label)) return "담당";
   if (/말씀|설교/.test(label)) return "담임목사";
   if (/^기도$/.test(label) && looksLikePersonOrGroup(note)) return "담당";
   return "";
@@ -29178,6 +29183,7 @@ function presenterServiceInputIsStatic(item = {}, memo = parseServiceItemMemo(it
 }
 
 function renderPresenterServiceChoices(item, service, mode) {
+  if (canChooseSpecialSongLabel(item)) return renderSpecialSongChoices(item, service);
   if (mode !== "benediction") return renderServiceOfferingSpecialToggle(item, service);
   return `<div class="service-offering-modes" role="group" aria-label="파송 기도">${[[false,"축도"],[true,"주기도문"]].map(([prayer,label]) => `
     <button class="btn ghost" type="button" aria-pressed="${serviceBenedictionUsesLordsPrayer(item) === prayer}"
@@ -29220,7 +29226,7 @@ function presenterServiceTextInputSpec(item, model, memo) {
   const manualPraise = servicePraiseUsesDirectLyrics(servicePraiseInputMode(item, memo, model?.service));
   const genericTitle = presenterTitleAssigneeTitleIsGeneric(item.raw_title || "", item.label || "");
   const needsTitle = manualPraise
-    || (!monthlyCorporatePrayerGroup && /설교(?:제목)?|특송|공동기도/.test(label))
+    || (!monthlyCorporatePrayerGroup && /설교(?:제목)?|특송|칸타타|공동기도/.test(label))
     || serviceTitlePersonNeedsTitleInput(item, memo)
     || specialSong
     || isAnnouncementTextInputItem(item)

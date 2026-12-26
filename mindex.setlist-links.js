@@ -61,7 +61,7 @@
   }
   function isExcluded(candidate, serviceType = "") {
     const label = String(candidate.raw_label || "").replace(/\s+/gu, "");
-    if (!label.includes("특송")) return false;
+    if (!/특송|칸타타/.test(label)) return false;
     if (label.includes("3부")) return true;
     return ["sun_3rd", "sunday-main"].includes(serviceType) && !/[12]부/u.test(label);
   }

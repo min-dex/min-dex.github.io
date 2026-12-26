@@ -11,7 +11,7 @@ try:
             page = browser.new_page()
             page.route("**/*supabase*/**", lambda route: route.abort())
             page.goto(url, wait_until="domcontentloaded")
-            page.wait_for_function("typeof sundaySharedContentTypesForItem === 'function'")
+            page.wait_for_function("typeof normalizeServiceItem === 'function' && typeof sundaySharedContentTypesForItem === 'function' && typeof renderPresenterSharedLink === 'function' && typeof renderPresenterBoardItemActions === 'function'")
             print(engine, page.evaluate("""() => {
               const check = (value, label) => { if (!value) throw Error(label); };
               const first = { id: '__first__', type_id: 'sunday-first', date: '2099-07-05' };
@@ -37,6 +37,25 @@ try:
                   check(JSON.stringify(sundaySharedContentTypesForItem(body,service))===JSON.stringify(['sunday-second','sunday-main']),'reading must link only second/third: '+slot);
                 }
               }
+              state.services = [first,second,third];
+              const link = renderPresenterSharedLink;
+              check(!link(sermon, first), 'independent first');
+              check(renderPresenterBoardItemActions(second.id,{service:second,item:sermon,index:0}).includes('↔ 3부 설교'), 'controller sermon');
+              check(link(reading,third).includes('↔ 2부 성경봉독'), 'reading');
+              const praise = normalizeServiceItem({label:'찬양 3',_worshipSlotKey:'praise.song.3',_worshipSectionKey:'praise',
+                memo: serializeServiceItemMemo({elementType:'praise'})});
+              const hymn = {...praise,label:'찬송',_worshipSlotKey:'hymn.main',_worshipSectionKey:'hymn_praise'};
+              check(link(praise,second).includes('→ 3부 찬송') && link(praise,second).includes('↔ 1부'), 'praise directions');
+              check(link(hymn,third).includes('← 2부 찬양 3') && !link(hymn,third).includes('연동 ↔'), 'receive only');
+              third.alias='온세대 찬양예배';
+              check(link(sermon,second).includes('별도 편집') && !link(reading,third).includes('↔'), 'special service');
+              third.alias='';
+              third.date='2099-07-12';
+              check(!link(sermon,second),'different week');
+              third.date=second.date;
+              state.loadedWorshipServiceIds.add(third.id);
+              state.serviceItems[third.id]=[reading,reading];
+              check(!link(reading,second) && !link(sermon,second),'ambiguous or missing');
               return 'PASS first sermon stays independent; second and third stay linked';
             }"""), flush=True)
             browser.close()

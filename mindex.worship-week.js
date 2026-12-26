@@ -180,7 +180,7 @@ function serviceUpcomingDisplayServices(services, sourceServices = state.service
 
 function manualWorshipServiceType(typeId, date, alias) {
   const target = autoFridayServiceTarget(date);
-  return worshipAppServiceTypeId(typeId) === "friday" && target.typeId === "monthly"
+  return worshipAppServiceTypeId(typeId) === "friday" && target?.typeId === "monthly"
     && compactSearchValue(alias || "") === compactSearchValue(target.alias)
     ? target.typeId : typeId;
 }

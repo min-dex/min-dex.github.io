@@ -1,6 +1,6 @@
 {
   "generator": "terser@5.44.0",
-  "version": "20261226-interlude-142",
+  "version": "20261226-special-143",
   "options": {
     "compress": false,
     "mangle": {
@@ -14,10 +14,10 @@
       "comments": "@license|@preserve|^!"
     }
   },
-  "source_sha256": "185a1cffe264f2c31a4ab7c7227c5b685709f3ee17ba9947bd6f2b9597e7a84f",
-  "runtime_sha256": "45fdd93f556a4f9243d382f6c699c95e1db1d4ade135f63228c1086d74fd032c",
-  "source_bytes": 1367932,
-  "runtime_bytes": 974354,
-  "source_gzip": 316688,
-  "runtime_gzip": 247783
+  "source_sha256": "a8c832b0f6f5ffcad4bcae2e5fb894b6d975ec9043498d30deb9cddd5781419b",
+  "runtime_sha256": "8b71828cfc75e47004ecb01f2384fadd5b2fedb0cdc51502e142b6f5e00df342",
+  "source_bytes": 1368463,
+  "runtime_bytes": 974673,
+  "source_gzip": 316866,
+  "runtime_gzip": 247921
 }

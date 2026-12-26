@@ -68,6 +68,20 @@ def run(browser, url):
         writes = []; fail = false;
         return service;
       };
+      const regular = fixture('sunday-second');
+      const special = getServiceItems(sid).find(x=>x.label==='특송');
+      check(special._worshipSectionTitle==='특별찬양','special section heading');
+      const picker = renderPresenterServiceChoices(special,regular,'praise');
+      check(picker.includes('data-special-song-label="칸타타"') && picker.includes('data-special-song-label="특송"'),'special picker');
+      special.assignee='찬양대'; special.raw_title='테스트';
+      for (const specialLabel of ['칸타타','특송']) {
+        check(await setServiceOfferingSpecial(sid,special.id,null,{specialLabel}),'label save');
+        const request=writes.at(-1);
+        check(request.document.sourceText.includes('[[특별찬양]]') && request.document.sourceText.includes('['+specialLabel+']'),'source heading');
+        const projected=projectWorshipServiceItemsFromTemplate(regular,getServiceItems(sid)).filter(x=>x._worshipSectionKey==='special_song');
+        check(projected.length===1 && projected[0].label===specialLabel && projected[0].id===special.id,'reopen label');
+        check(projected[0].raw_title==='테스트' && projected[0].assignee==='찬양대','reopen content');
+      }
       const service = fixture('sunday-second');
       let target = getServiceItems(sid).find(x => x.label === '봉헌찬송');
       const other = clone(target);

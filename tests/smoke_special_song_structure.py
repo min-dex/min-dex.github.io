@@ -12,10 +12,10 @@ def main():
             page.wait_for_function("typeof buildPresenterCustomSlides === 'function' && typeof parseServiceItemMemo === 'function' && !document.body.classList.contains('ui-booting')")
             result = page.evaluate(r'''() => {
               const results=[];
-              for (const label of ['특송','봉헌특송','봉헌찬송']) {
+              for (const label of ['특송','칸타타','봉헌특송','봉헌찬송']) {
                 const special=label!=='봉헌찬송';
                 const item={id:'fixture',label,raw_title:'테스트 곡',assignee:'찬양대',
-                  _worshipSectionKey:label==='특송'?'special_song':'offering',
+                  _worshipSectionKey:['특송','칸타타'].includes(label)?'special_song':'offering',
                   memo:JSON.stringify({inputMode:'manual_praise',elementType:'praise',
                     slides:['[Verse 1]\n첫 줄\n둘째 줄','[간주]','[Bridge]\n마지막 줄']})};
                 const section={sectionKey:item._worshipSectionKey,sectionLabel:label,sectionTitle:'테스트 곡'};

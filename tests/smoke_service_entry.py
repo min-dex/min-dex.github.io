@@ -13,7 +13,8 @@ try:
    page.route('**/*supabase*/**',lambda r:r.abort())
    page.route('**/app.runtime.js*',lambda r:r.fulfill(path=str(Path(__file__).resolve().parents[1]/'app.js'),content_type='text/javascript'))
    page.goto(url+'?mindexSmokeRaw=1',wait_until='load')
-   page.wait_for_function("!!window.MINDEX_SERVICE_ENTRY")
+   # The entry and installed scripture scripts load independently.
+   page.wait_for_function("!!window.MINDEX_SERVICE_ENTRY && typeof window.MindexInstalledScripture?.restoreReader === 'function'")
    prepare_server_state_fixture(page)
    print(engine,page.evaluate('''async()=>{
     const check=(v,m)=>{if(!v)throw Error(m)};
