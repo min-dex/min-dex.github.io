@@ -4572,6 +4572,7 @@ function renderPresenterTitleContentSlide(slide, options = {}) {
   const orderHeading = options.noChromakey && presenterTitleAssigneeIsSermon(slide)
     ? String(slide.orderTitle || slide.sectionTitle || "설교").trim()
     : "";
+  const sermonSubtitle = orderHeading ? String(slide.sermonSubtitle || "").trim() : "";
   const noteTitle = slide.fullscreenSongTitle && slide.fullscreenSongTitleStyle === "note-title";
   const bodyLines = presenterTitleContentLines(slide);
   const titleChars = presenterLineCharEstimate(title);
@@ -4581,6 +4582,7 @@ function renderPresenterTitleContentSlide(slide, options = {}) {
       ${noteTitle ? `<span class="presenter-fullscreen-song-heading" aria-label="찬양">${PRESENTER_SONG_NOTE}</span>`
         : slide.fullscreenSongTitle && slide.songTitleContent?.orderTitle ? `<span class="presenter-fullscreen-song-heading">${escapeHtml(presenterOrderDisplayLabel(slide.songTitleContent.orderTitle))}</span>` : ""}
       <span class="presenter-title-content-title" style="--line-chars: ${escapeAttr(titleChars)}">${slide.fullscreenSongTitle ? renderPresenterSongText(title, slide) : escapeHtml(title)}</span>
+      ${sermonSubtitle ? `<span class="presenter-sermon-subtitle">${escapeHtml(sermonSubtitle)}</span>` : ""}
       ${slide.fullscreenSongTitle && !slide.fullscreenSongTitleHideDetail && slide.songTitleContent?.detail ? `<span class="presenter-fullscreen-song-detail">${slide.songTitleContent.detailKind === "subtitle" ? `(${escapeHtml(slide.songTitleContent.detail)})` : escapeHtml(slide.songTitleContent.detail)}</span>` : ""}
       ${slide.fullscreenSongTitle ? "" : `<div class="presenter-title-content-body">
         ${bodyLines.map((line) => `<span style="--line-chars: ${presenterLineCharEstimate(line)}">${escapePresenterSlideLine(line, slide)}</span>`).join("")}
