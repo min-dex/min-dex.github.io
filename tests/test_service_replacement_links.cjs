@@ -17,9 +17,17 @@ for (const [date,start] of [['2026-12-30','19:10'],['2027-01-06','19:30'],['2027
 const janWed=autoUpcomingPublicServiceTargets(new Date(2027,0,4,12)).find(t=>t.typeId==='wednesday');
 assert.equal(janWed.date,'2027-01-06');
 assert.equal(janWed.sourceRef.start_time,'19:30');
+const regularFriday = {type_id:'friday', date:'2027-01-15'};
+assert.equal(presenterServiceUsesChromakey(regularFriday),true);
+assert.equal(presenterServiceUsesChromakey({service_type_id:'fri',service_date:'2027-12-31'}),true);
+assert.equal(servicePreparationDefaultRoleForService('',regularFriday),'waiting_loop');
+assert.equal(presenterServiceUsesChromakey({...regularFriday,date:'2026-12-18'}),false);
+assert.equal(presenterServiceUsesChromakey({...regularFriday,alias:'삼삼오오예배'}),false);
+assert.equal(presenterServiceUsesChromakey({...regularFriday,source_ref:{presenter_output_context:'clean'}}),false);
 assert.equal(autoFridayServiceTarget('2027-01-01'),null);
 assert.ok(!autoUpcomingPublicServiceTargets(new Date(2026,11,28,12)).some(t=>t.date==='2027-01-01'));
 assert.equal(autoFridayServiceTarget('2027-01-08').typeId,'monthly');
+assert.equal(serviceStartSortMinutes({type_id:'wednesday',date:'2027-12-29'}),1170);
 const christmasTargets=autoUpcomingPublicServiceTargets(new Date(2026,11,21,12)).filter(t=>t.date==='2026-12-25');
 assert.equal(christmasTargets.length,1);
 const christmas=christmasTargets[0];

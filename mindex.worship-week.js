@@ -122,7 +122,11 @@ function serviceNavigationDetails(service = {}, names) {
 function serviceNavigationName(service = {}) { return serviceNavigationDetails(service).name; }
 // Every upcoming surface uses the service type first, followed by its alias.
 function serviceUpcomingNavigationDetails(service = {}, names) {
-  const {base, name} = serviceNavigationDetails(service, names);
+  const {base, name, absent} = serviceNavigationDetails(service, names);
+  if (absent && (service.date || service.service_date) === '2027-01-01'
+      && ['monthly','friday'].includes(worshipAppServiceTypeId(service.type_id || service.service_type_id))) {
+    return {title:"신정 · 집회 없음", alias:""};
+  }
   if (service.date === '2026-12-25' && service.type_id === 'special' && name === '성탄예배') {
     return {title:name, alias:""};
   }

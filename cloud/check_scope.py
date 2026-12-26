@@ -25,7 +25,7 @@ CSS_SCREENS = {
     'styles.calendar.css': ('smoke_operations_live.py', 'smoke_home_start.py',
                             'smoke_module_landings.py', 'smoke_theme_switch.py'),
     'styles.monitor.css': ('smoke_monitor.py', 'smoke_monitor_session.py',
-                           'smoke_monitor_isolation.py', 'smoke_theme_switch.py'),
+                           'smoke_monitor_hardening.py', 'smoke_monitor_isolation.py', 'smoke_theme_switch.py'),
     'remote.css': ('smoke_presenter_remote.py', 'smoke_remote_phone.py',
                    'smoke_remote_preview.py', 'smoke_remote_lifecycle.py', 'smoke_remote_video.py'),
     'remote.shared.css': ('smoke_presenter_remote.py', 'smoke_remote_phone.py',

@@ -11,13 +11,20 @@ const mime = {js:'application/javascript',css:'text/css',json:'application/json'
   mp4:'video/mp4',mov:'video/quicktime',mp3:'audio/mpeg',m4a:'audio/mp4',wav:'audio/wav',woff:'font/woff',woff2:'font/woff2'};
 const incomplete = 'Keynote 재생 자료가 누락되거나 손상됐어요. 연결을 확인하고 다시 준비해 주세요.';
 
-async function reuseVerified(source, destination, expected) {
+async function verifyFile(source, expected) {
   try {
     const stat = await fsp.lstat(source);
     if (!stat.isFile() || stat.size !== expected.size) return false;
+    if (!expected.sha256) return true; // Older snapshots recorded size only.
     const hash = createHash('sha256');
     for await (const chunk of fs.createReadStream(source)) hash.update(chunk);
-    if (hash.digest('hex') !== expected.sha256) return false;
+    return hash.digest('hex') === expected.sha256;
+  } catch { return false; }
+}
+
+async function reuseVerified(source, destination, expected) {
+  try {
+    if (!expected.sha256 || !await verifyFile(source,expected)) return false;
     await fsp.link(source,destination);
     return true;
   } catch { return false; }
@@ -78,7 +85,7 @@ async function prepareKeynotes(payload, target, fetchAsset, publicAsset, previou
       const file = () => 'k' + decks.size + '-' + entries.length + '.bin';
       const name = file(), local = path.join(target,name);
       const size = await download(url.href,local,{sha256:key},fetchAsset,reuse.get('manifest.json'));
-      entries.push({name:'manifest.json',file:name,size});
+      entries.push({name:'manifest.json',file:name,size,sha256:key});
       const manifest = engine.validateKeynoteHtmlManifest(JSON.parse(await fsp.readFile(local,'utf8')),descriptor);
       engine.assertKnownKeynoteHtmlRuntime(manifest);
       const jobs = [];
@@ -86,7 +93,7 @@ async function prepareKeynotes(payload, target, fetchAsset, publicAsset, previou
         if (resource === 'index.html') continue;
         for (const part of entry.parts || [{...entry,path:resource}]) {
           const dest = file();
-          entries.push({name:part.path,file:dest,size:part.size});
+          entries.push({name:part.path,file:dest,size:part.size,sha256:part.sha256});
           jobs.push(async()=>download(publicAsset(new URL(part.path,url).href).href,path.join(target,dest),part,fetchAsset,reuse.get(part.path)));
         }
       }
@@ -139,11 +146,10 @@ function createKeynoteReader() {
     const entries = new Map();
     for (const [hash,files] of Object.entries(decks)) {
       if (!/^[a-f0-9]{64}$/.test(hash) || !Array.isArray(files)) throw Error(incomplete);
-      for (const {file,name,size} of files) {
+      for (const {file,name,size,sha256} of files) {
         if (!/^k\d+-\d+\.bin$/.test(file)) throw Error(incomplete);
         const location = path.join(dir,file);
-        const stat = await fsp.lstat(location);
-        if (!stat.isFile() || stat.size !== size) throw Error(incomplete);
+        if (!await verifyFile(location,{size,sha256})) throw Error(incomplete);
         const type = mime[path.extname(name).slice(1).toLowerCase()] || 'application/octet-stream';
         entries.set(prefix+hash+'/'+name,{location,size,type});
       }
@@ -176,5 +182,6 @@ function createKeynoteReader() {
 }
 module.exports = {prepareKeynotes,createKeynoteReader};
 
+module.exports.verifyFile = verifyFile;
 module.exports.reuseVerified = reuseVerified;
 module.exports.drainDownloads = drainDownloads;

@@ -341,6 +341,12 @@ function isControllerRequest(event) {
     && event.senderFrame === mainWindow.webContents.mainFrame);
 }
 
+ipcMain.handle('mindex:prepare-video-upload', (event, source, size, mtime) => {
+  if (!isControllerRequest(event) || event.senderFrame.url.split(/[?#]/)[0] !== pathToFileURL(indexPath()).href) return null;
+  const ffmpeg = path.join(process.resourcesPath, 'broadcast-engine', process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg');
+  return require('./upload-video').uploadCopy(ffmpeg, source, size, mtime);
+});
+
 function scripturePackRequest(event, action, ...args) {
   if (!isControllerRequest(event) || event.senderFrame.url.split(/[?#]/)[0] !== pathToFileURL(indexPath()).href) return null;
   return scripturePacks[action](...args);

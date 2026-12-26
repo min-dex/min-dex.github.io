@@ -64,7 +64,7 @@ try:
     for(const slide of lastSlides){
       lastFrame.innerHTML=renderPresenterSlideFrame(slide,{noChromakey:true});
       const label=lastFrame.querySelector('.presenter-lyric-song-steps [aria-current="step"]');
-      check(label?.textContent==='Verse 4' && getComputedStyle(label).fontWeight==='400','VL number and regular weight');
+      check(label?.textContent==='Verse 4' && getComputedStyle(label).fontWeight==='500','VL number and fullscreen metadata weight');
       check(!renderPresenterSlideFrame(slide,{noChromakey:false}).includes('presenter-lyric-song-steps'),'VL stays hidden on chromakey');
     }
     lastFrame.remove();

@@ -146,6 +146,7 @@
     recordTab(); resumeReady=true; void upload();
   }
   async function upload() {
+    if (window.MINDEX_BACKEND === "local-d1") return;
     if (!resumeReady || !enabled || uploading || Date.now() < retryAt || !state.client) return;
     const serial = shareSerial; uploading = true;
     try {

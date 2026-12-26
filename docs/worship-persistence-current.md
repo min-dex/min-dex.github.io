@@ -1,5 +1,12 @@
 # Current Worship Persistence Contract
 
+## Direct lyrics · 2026-12-22
+
+Save standalone interlude screens in manual and audio praise as `[INT]`.
+Accept case-insensitive `[Int]`, `[간주]`, `[Interlude]` and `[Instrumental]`.
+Preserve `[후주]`, mixed lyric text, screen order and audio timing. Use the
+same canonical spelling for the body, screen lengths and portable source.
+
 ## Server-state implementation · 2026-10-19
 
 The deployed server-state path replaces browser journals with confirmed private
@@ -850,3 +857,9 @@ retain other source metadata. Reproject on any mismatch. Always compare
 the current target against the submitted signature and preserve sibling
 edits. The final clean fingerprint uses the updated canonical rows.
 Full saves do not consume a song pick.
+
+## 예배 복구본 열기
+
+예배와 송출의 현재 예배 영역에서 더보기 → 복구본을 직접 선택할 때만 비교창을 연다.
+현재 입력과 같은 사본은 비교 목록에서 제외한다. 다른 사본이 없으면 메뉴 안에서 안내한다.
+자동 보관과 저장 실패·충돌 안내는 유지한다. 복구 후에도 직접 저장해야 서버 예배에 반영된다.

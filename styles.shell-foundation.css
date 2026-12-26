@@ -159,3 +159,35 @@ body:not(.presenter-output-body) :is(.svc-form-help-panel, .svc-presenter-help-p
   border-radius: var(--r);
   outline-offset: -2px;
 }
+
+/* Global search and clear control */
+.global-search-wrap {
+  position: relative;
+  max-width: none;
+  min-width: 200px;
+  height: 30px;
+  width: 100%;
+}
+.global-search-wrap input:not(:placeholder-shown) {
+  box-sizing: border-box;
+  padding-inline-end: 30px;
+}
+#clearSearchBtn {
+  position: absolute;
+  inset-inline-end: 4px;
+  width: 28px;
+  height: 28px;
+  display: inline-grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--r);
+  padding: 0;
+  background: transparent;
+  color: var(--sidebar-sub);
+}
+#searchInput:placeholder-shown + #clearSearchBtn { display: none; }
+#clearSearchBtn:is(:hover, :focus-visible) {
+  background: var(--ui-surface-panel);
+  color: var(--sidebar-ink);
+}
+#clearSearchBtn:focus-visible { outline-offset: -2px; }

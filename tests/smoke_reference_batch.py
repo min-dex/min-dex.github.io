@@ -61,6 +61,21 @@ def main():
                     new File(['original video bytes'],'two.mp4',{type:'video/mp4'}),
                     new File(['original JPEG bytes'],'three.jpg',{type:'image/jpeg'})];
                   const input=fs=>({files:fs,dataset:{serviceId:id,presenterReferenceMediaSection:'announcements'},disabled:false,value:'chosen'});
+                  {
+                    const previous=window.mindexElectron;
+                    const big=new File([new Uint8Array(20*1024*1024)],'big.mp4',{type:'video/mp4'});
+                    let conversions=0;
+                    window.mindexElectron={prepareVideoUpload:async f=>{conversions++;return new Uint8Array([1,2,3])}};
+                    check(await preparePresenterUpload(files[1])===files[1]&&conversions===0,'small original');
+                    reset();await addAndUploadPresenterReferenceMedia(input([big]));
+                    check(conversions===1&&sent[0]?.name===big.name&&sent[0].size===3&&sent[0].type===big.type,'prepared upload');
+                    window.mindexElectron.prepareVideoUpload=async()=>{throw Error('encoder failed')};
+                    check(await preparePresenterUpload(big)===big,'encoder fallback');
+                    window.mindexElectron.prepareVideoUpload=async()=>new Uint8Array(18*1024*1024);
+                    check(await preparePresenterUpload(big)===big,'insufficient savings');
+                    window.mindexElectron=previous;
+                    sent.length=0;
+                  }
                   reset();const control=input(files);await addAndUploadPresenterReferenceMedia(control);
                   check(getServiceItems(id).length===2,'one reference item for the selected files');
                   check(parseServiceItemMemo(getServiceItems(id)[1].memo).asset.slides.map(s=>s.name).join(',')==='one.png,two.mp4,three.jpg','slide order');

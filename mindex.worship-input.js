@@ -565,7 +565,7 @@ function updateServiceItemField(field, options = {}) {
       item.memo = serializeServiceItemMemo(parsed);
     }
   }
-  if (key === "background_video" || key === "memo_note" || key === "sermon_subtitle" || key === "offering_video_title" || key === "slide_overrides" || key === "manual_praise_lyrics" || key === "form_hint" || key === "element_type" || key === "component_type" || key === "input_mode" || key === "asset_name" || key === "asset_url" || key === "presenter_role" || key === "auto_advance_at") {
+  if (key === "background_video" || key === "praise_footer" || key === "memo_note" || key === "sermon_subtitle" || key === "offering_video_title" || key === "slide_overrides" || key === "manual_praise_lyrics" || key === "form_hint" || key === "element_type" || key === "component_type" || key === "input_mode" || key === "asset_name" || key === "asset_url" || key === "presenter_role" || key === "auto_advance_at") {
     applyServiceItemMetadataField(item, field, service);
   }
   if (key === "label") {
@@ -680,9 +680,10 @@ function applyServiceItemMetadataField(item, field, service) {
   if (key === "offering_video_title" && isOfferingVideoItem(item, parsed)) {
     parsed.introSlide = normalizeServiceIntroSlide({ ...parsed.introSlide, title: String(field.value || "").trim() });
   }
-  if (key === "background_video") {
+  if (key === "background_video" || key === "praise_footer") {
     const presentation = { ...(parsed.presentation || {}) };
-    presentation.backgroundVideo = field.value;
+    if (key === "praise_footer") presentation.praiseFooter = field.value;
+    else presentation.backgroundVideo = field.value;
     parsed.presentation = normalizeServicePresentation(presentation);
   }
   if (key === "slide_overrides") parsed.slides = parseServiceSlideOverrideInput(field.value);
@@ -1835,6 +1836,7 @@ function renderServiceFormHelpInput(input, options = {}) {
     <section id="${id}" class="svc-form-help-panel" popover aria-label="송폼 입력 도움말">
       <header><strong>송폼 입력</strong><button type="button" class="icon-btn" data-form-help-close aria-label="송폼 도움말 닫기">×</button></header>
       <p>순서는 <b>-</b>로 구분해요. 풀네임·소문자는 정식 약어로 정리돼요.</p>
+      <p>같은 한 글자 기호가 이어지면 붙여 보여요. <code>CCC</code>는 편집할 때 <code>C-C-C</code>로 입력해요.</p>
       <dl><dt>T · Title</dt><dd>제목 슬라이드</dd><dt>V · Verse / VL</dt><dd>절 / 마지막 절</dd><dt>PC · Pre-Chorus</dt><dd>프리코러스</dd><dt>C · Chorus</dt><dd>후렴</dd><dt>B · Bridge</dt><dd>브리지</dd><dt>Int · Interlude</dt><dd>간주</dd><dt>Coda</dt><dd>마무리</dd><dt>Tag / Tags</dt><dd>후렴 마지막 줄 1회 / 2회</dd><dt>L · Lyrics</dt><dd>가사 블록</dd></dl>
       <p>구간은 A(상반)와 B(하반)만 쓸 수 있어요. @는 변주 표시예요.</p>
       <ul>${examples.map(raw => `<li><code>${escapeHtml(raw)}</code> → <code>${escapeHtml(normalizeServiceFormHint(raw))}</code></li>`).join('')}</ul>

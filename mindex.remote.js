@@ -1,8 +1,14 @@
 (() => {
  'use strict';
  if(isPresenterOutputRoute())return;
- const trigger=document.createElement('button');trigger.type='button';trigger.className='icon-btn';trigger.id='remotePanelBtn';trigger.innerHTML='<i data-lucide="smartphone"></i>';trigger.title='원격 조작';trigger.setAttribute('aria-label','원격 조작');
- document.getElementById('desktopBroadcastBtn')?.before(trigger);window.lucide?.createIcons({root:trigger});
+ const trigger=document.createElement('button');trigger.type='button';trigger.id='remotePanelBtn';trigger.innerHTML='<i data-lucide="smartphone"></i>';
+ const monitor=document.querySelector('.monitor-panel');
+ trigger.className='btn secondary';
+ trigger.append('원격 연결');
+ trigger.title='원격 연결';
+ trigger.setAttribute('aria-label',trigger.title);
+ monitor?.querySelector('[data-close]')?.before(trigger);
+ window.lucide?.createIcons({root:trigger});
  let citationSave=null;
  let ending=false,remoteRevision=0,remoteBusy=false,remoteState={code:'',connected:false,available:false};
  const buttonLabel=()=>remoteState.code||'원격 조작';
@@ -26,7 +32,7 @@
  $('[data-remote-link]').href=location.protocol==='file:'?'https://min-dex.github.io/remote.html':new URL('remote.html',location.href).href;
  $('[data-remote-close]').onclick=()=>panel.close();
  function activate(){if(ending)return;void ensureRegistry();panel.showModal();void registry?.tick?.();}
- trigger.onclick=activate;document.addEventListener('click',event=>{if(event.target.closest('[data-presenter-remote]'))activate();});
+ trigger.onclick=()=>{if(!ending){monitor.close();activate();}};document.addEventListener('click',event=>{if(event.target.closest('[data-presenter-remote]'))activate();});
  $('[data-remote-end]').onclick=async()=>{if(ending)return;ending=true;paintPanel();try{await registry?.disconnectGuest();}finally{ending=false;paintPanel();}};
  // Share shipped/public image URLs; never expose local paths or private blob/data payloads.
  function previewImageUrl(value){

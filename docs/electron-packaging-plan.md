@@ -415,6 +415,7 @@ Electron safeStorage protects the cached receipt for the current OS user.
 It is not an independent publisher signature. Never load UI from the Pages status
 check. Unsupported changes and failed verification use the manual installer flow.
 The controller and output use one verified in-memory snapshot across the process.
+On both macOS and Windows, the file-based boot loader requests that snapshot before loading scripts or styles. Test the effective manual content as well as the update receipt. Mac builds through 1.4.3 require a full installer to receive the corrected loader.
 The next start tries staged data once. A failed boot restores the previous snapshot
 or bundled UI on restart. After controller startup, remove only unused pack blobs.
 Keep native installer security markings. After successful load, prune completed

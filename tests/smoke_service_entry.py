@@ -76,6 +76,13 @@ try:
     state.serviceMusic.playing=false;duringAtomic=null;
 
     aggregate.revision='2';
+    const refresh=document.querySelector('#refreshDataBtn'),beforeClick=conditionalReads;
+    dirty=true;refresh.click();dirty=false;live=true;refresh.click();live=false;
+    check(!refresh.disabled&&conditionalReads===beforeClick,'manual refresh bypassed draft/output guard');
+    refresh.click();refresh.click();
+    check(refresh.disabled&&refresh.getAttribute('aria-busy')==='true','manual refresh not busy');
+    for(let i=0;i<100&&refresh.disabled;i++)await new Promise(resolve=>setTimeout(resolve,10));
+    check(!refresh.disabled&&!refresh.hasAttribute('aria-busy')&&conditionalReads===beforeClick+1,'manual refresh did not finish exactly once');
     const noChangeRenders=renders,requestsBefore=conditionalReads,bodiesBefore=bodyReads;
     check(await MINDEX_SERVICE_ENTRY.enter(sid,{background:true}),'same-revision tab entry failed');
     check(conditionalReads===requestsBefore+1&&bodyReads===bodiesBefore,'unchanged tab read a body');

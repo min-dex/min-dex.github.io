@@ -15,7 +15,7 @@ p { overflow-wrap: anywhere; }
   width: 26px;
   height: 26px;
   flex: 0 0 26px;
-  background: linear-gradient(45deg, #0068aa, #a27fc9 50%, #ff8bc2);
+  background: #fff;
   -webkit-mask: url("./assets/mindex-cross.svg") center / contain no-repeat;
   mask: url("./assets/mindex-cross.svg") center / contain no-repeat;
 }
@@ -200,3 +200,5 @@ button :is([data-lucide], svg.lucide) { width: var(--ui-icon-size); height: var(
   html:has(#controller:not([hidden],[data-output-state="standby"],[data-output-state="starting"])) { scroll-padding-bottom:var(--phone-controls-clearance); }
   #controller:has(input:focus) .slide-stepper { display:none; }
 }
+
+:root:not([data-theme="dark"]) .brand-mark { background: center / contain no-repeat url("./assets/favicon.svg?v=epiphany"); -webkit-mask: none; mask: none; }

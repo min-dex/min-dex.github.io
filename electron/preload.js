@@ -39,6 +39,10 @@ contextBridge.exposeInMainWorld("mindexElectron", {
   installUpdate: () => ipcRenderer.invoke("mindex:install-update"),
   importKeynoteDeck: (payload) => ipcRenderer.invoke("mindex:import-keynote-deck", payload),
   keynoteBridgeRequest: (payload) => ipcRenderer.invoke('mindex:keynote-bridge-request',payload),
+  prepareVideoUpload: file => {
+    const source = webUtils.getPathForFile(file);
+    return source ? ipcRenderer.invoke('mindex:prepare-video-upload', source, file.size, file.lastModified) : null;
+  },
   filePathForFile: (file) => webUtils.getPathForFile(file),
   getUpdateState: () => ipcRenderer.invoke("mindex:get-update-state"),
   onUpdateState: (callback) => {

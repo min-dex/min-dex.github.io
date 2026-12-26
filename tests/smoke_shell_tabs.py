@@ -21,11 +21,12 @@ def main():
                 page.evaluate("""()=>{
                   const standardMark = el => {
                     const style=getComputedStyle(el);
-                    return style.maskImage.includes('mindex-cross.svg') && style.backgroundImage.includes('linear-gradient');
+                    return (style.maskImage.includes('mindex-cross.svg') && style.backgroundColor==='rgb(255, 255, 255)' && style.backgroundImage==='none')
+                      || style.backgroundImage.includes('favicon.svg?v=epiphany');
                   };
                   if(!standardMark(document.querySelector('.topbar-brand-icon'))
                     || !standardMark(document.querySelector('.mindex-boot-cross'))
-                    || !document.querySelector('link[rel="icon"]').href.endsWith('/favicon-dawn.png'))throw Error('Dawn mark mismatch');
+                    || !document.querySelector('link[rel="icon"]').href.endsWith('/favicon-dawn.png?v=epiphany'))throw Error('Epiphany mark mismatch');
                   const box=selector=>{
                     const {width,height}=document.querySelector(selector).getBoundingClientRect();
                     return `${width}x${height}`;
@@ -99,15 +100,15 @@ def main():
                     assert boundary.locator('html').evaluate(
                         "e=>e.classList.contains('presenter-output-document')"
                     ) == bool(params)
-                    assert boundary.locator('link[rel=icon]').get_attribute('href') == './assets/favicon-dawn.png'
+                    assert boundary.locator('link[rel=icon]').get_attribute('href') == './assets/favicon-dawn.png?v=epiphany'
                     boundary.close()
                 remote = browser.new_page()
                 remote.route('**/*supabase*/**', lambda route: route.abort())
                 remote.goto(url.replace('index.html', 'remote.html'), wait_until='load')
                 assert remote.locator('.brand-mark').evaluate(
-                    "el=>getComputedStyle(el).maskImage.includes('mindex-cross.svg')"
+                    "el=>getComputedStyle(el).backgroundImage.includes('favicon.svg?v=epiphany') || (getComputedStyle(el).maskImage.includes('mindex-cross.svg') && getComputedStyle(el).backgroundColor==='rgb(255, 255, 255)')"
                 )
-                assert remote.locator('link[rel=icon]').get_attribute('href') == 'assets/favicon-dawn.png'
+                assert remote.locator('link[rel=icon]').get_attribute('href') == 'assets/favicon-dawn.png?v=epiphany'
                 remote.close()
                 page.evaluate('''() => {
                   confirmSaveBeforeLeaving=async()=>true;
@@ -233,6 +234,21 @@ def main():
                   }
                 }''')
                 print('PASS desktop tabs at 320/390/560, desktop resize, switch/close/add/reload', engine)
+                touch = browser.new_page(has_touch=True, viewport={'width': 1024, 'height': 800})
+                touch.route('**/*supabase*/**', lambda route: route.abort())
+                touch.goto(url, wait_until='load')
+                touch.wait_for_function("typeof renderPageTabs === 'function'")
+                prepare_server_state_fixture(touch)
+                touch.locator('#bootStatus').wait_for(state='hidden')
+                touch.evaluate("""() => {
+                  state.pageTabs=[newPageTab({module:'home'}),newPageTab({module:'home'})];
+                  state.pageTabIndex=1;
+                  renderPageTabs();
+                }""")
+                close=touch.locator('.page-tab:not(.active) .page-tab-close').first
+                assert close.is_visible(),touch.evaluate("['(hover:none)','(pointer:coarse)'].map(q=>matchMedia(q).matches)")
+                close.tap()
+                touch.wait_for_function("state.pageTabs.length===1 && state.pageTabIndex===0")
                 browser.close()
     finally:
         server.shutdown()

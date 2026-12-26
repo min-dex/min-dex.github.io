@@ -99,7 +99,7 @@
       }
       return true;
     }
-    if (window.MindexOfflineWorship?.has(serviceId)) return true;
+    if (window.MindexOfflineWorship?.has(serviceId) || window.MindexOfflineWorship?.canStart?.(serviceId)) return true;
     if (pending) return false;
     // Reserve inside the click gesture, but never send slides before verification.
     const reserved = !window.mindexElectron?.openPresenterOutput ? window.open('about:blank', 'mindexPresenterOutput', presenterOutputWindowFeatures(resolvePresenterTargetScreenRect())) : null;

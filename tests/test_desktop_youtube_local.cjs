@@ -120,13 +120,13 @@ async function main() {
     }
     const left = main.locator('.topbar-module-strip button:visible');
     assert.equal(await left.count(), 6, 'Desktop left toolbar must have six actions');
-    const ids = ['saveAllBtn','themeBtn','remotePanelBtn','desktopBroadcastBtn','desktopUpdateBtn','monitorPanelBtn'];
+    const ids = ['refreshDataBtn','saveAllBtn','themeBtn','desktopBroadcastBtn','desktopUpdateBtn','monitorPanelBtn'];
     const boxes = await Promise.all(ids.map(id => main.locator('#'+id).boundingBox()));
     assert(boxes.every((box,index) => box && (index === 0 ||
       Math.abs(box.y-boxes[0].y)<1 && box.x>boxes[index-1].x)),
     'Desktop right toolbar must have six ordered actions on one row');
     for (const [id, label] of [
-      ['remotePanelBtn','원격 조작'],
+      ['refreshDataBtn','데이터 새로고침'],
       ['desktopBroadcastBtn','유튜브 송출'],
       ['desktopUpdateBtn','업데이트 확인'],
       ['monitorPanelBtn','접속 현황'],

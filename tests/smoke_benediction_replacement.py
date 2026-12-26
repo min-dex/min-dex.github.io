@@ -108,11 +108,27 @@ def run(browser, url):
       check(projected.label==='주기도문' && projected.raw_title===storedPrayer.raw_title && serviceMemoElementType(parseServiceItemMemo(projected.memo))==='body','stored prayer mixed with benediction template');
       check(projected._worshipSlotKey==='sending.lords_prayer','stored prayer lost slot');
       check(serviceElementContentStateForSave(projected).state!=='missing','prayer incorrectly missing');
+      const template={...authored[0],raw_title:'',assignee:'기본 목사',_worshipSlotKey:'sending.benediction',
+        memo:serializeServiceItemMemo({elementType:'title_person',inputMode:'text'})};
+      const placeholder={...storedPrayer,memo:serializeServiceItemMemo({elementType:'body',introSlide:{title:'주기도문'}}),raw_title:'주기도문',assignee:'주기도문',_worshipTemplatePlaceholder:true};
+      const generated=mergeTemplateProjectionItem(template,placeholder);
+      check(generated.label==='축도' && generated.assignee==='기본 목사' && !generated.raw_title,'prayer placeholder leaked into benediction');
+      check(!parseServiceItemMemo(generated.memo).introSlide?.title,'prayer intro leaked into benediction');
+      const stale=normalizeServiceItem({...template,assignee:'주 기도문',raw_title:'주기도문'});
+      check(!stale.assignee && !stale.raw_title,'legacy benediction retained prayer marker');
+      check(serviceItemEditableAssigneeValue(stale,{type_id:'wednesday'})===defaultServiceBenedictionLeader('wednesday'),'default minister missing');
+      check(normalizeServiceItem({...template,assignee:'주기도문 담당 목사'}).assignee==='주기도문 담당 목사','real name lost');
+      check(publicWorshipBenedictionElement({typeId:'wednesday',person:'주기도문'}).person===defaultServiceBenedictionLeader('wednesday'),'invalid template person');
       const legacy={...authored[1],memo:serializeServiceItemMemo({benedictionReplacement:{version:1,original:{label:'축도',raw_title:'옛 제목',assignee:'옛 담당',memo:'보관 메모'}}})};
       check(replaceServiceBenediction(legacy,false) && legacy.raw_title==='옛 제목' && legacy.assignee==='옛 담당','legacy explicit switch lost');
       check(!parseServiceItemMemo(legacy.memo).benedictionReplacement,'legacy snapshot regenerated');
       const service = fixture('wednesday');
       let target = getServiceItems(sid).find(x => x.label === '축도');
+      const contaminated={...target,assignee:'주기도문',raw_title:'주기도문'};
+      const sanitized=buildWorshipPersistenceRows(service,[contaminated],{},{},{elementTypedStateColumns:columns});
+      check(sanitized.elements.length===1 && !sanitized.elements[0].person && !sanitized.elements[0].title,'prayer marker persisted');
+      check(contaminated.assignee==='주기도문','save mutated original input');
+      check(!JSON.stringify(buildPresenterSlidesForServiceItem(generated,service,0)).includes('주기도문'),'prayer leaked into output');
       const other = clone(target);
       check(await setServiceBenedictionReplacement(sid, target.id, true), 'save failed');
       check(writes.some(x => x.rows.elements.some(e => e.source_ref.label === '주기도문')), 'selected mode not sent to RPC');

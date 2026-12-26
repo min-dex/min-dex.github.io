@@ -36,7 +36,7 @@ class ElectronRuntimeFilesTests(unittest.TestCase):
         package = json.loads((root / 'package.json').read_text(encoding="utf-8"))
         self.assertIn('electron/**/*', package['build']['files'])
         for name in ['electron/updater.js', 'electron/internal-updater.js', 'electron/internal-installer.js',
-                     'electron/main.js', 'electron/preload.js',
+                     'electron/main.js', 'electron/preload.js', 'electron/upload-video.js',
                      'scripts/release-electron.mjs', 'scripts/verify-release.mjs']:
             self.assertTrue((root / name).is_file(), name)
         self.assertIn('zip', package['build']['mac']['target'])

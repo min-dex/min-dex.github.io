@@ -140,7 +140,28 @@ async function serviceList() {
   }),2), /Invalid service list cursor/);
 }
 
-Promise.all([sourceLoader(),linkedSongDelta(),serviceList()]).then(()=>console.log("PASS bulletin source and per-song deltas, legacy fallback and stable list cursor"),error=>{
+async function editorRead(){
+  context.window.MINDEX_BACKEND="local-d1";
+  let reads=0;
+  const load=createSourceLoader({rpc:async name=>{
+    if(name==="get_bulletin_editor_v1")return {data:{row:{service_id:"service-a"},dependencies:"a"}};
+    assert.equal(name,"get_bulletin_source_delta_v1");
+    reads++;
+    return {data:{tokens:initialTokens,changed:values,dependencies:"a"}};
+  }},async (_,settings,data)=>({data,settings}));
+  delete context.window.MINDEX_BACKEND;
+  await load("service-a");
+  const editor=await load.readEditor("service-a");
+  const fresh=await load("service-a",{custom:true},editor);
+  assert.equal(fresh.settings.custom,true);
+  assert.equal(reads,1);
+  await load("service-a",{eventsMonth:"2027-01"},editor);
+  assert.equal(reads,2);
+  await load("service-a",{},{...editor,dependencies:"b"});
+  assert.equal(reads,3);
+}
+
+Promise.all([sourceLoader(),linkedSongDelta(),serviceList(),editorRead()]).then(()=>console.log("PASS bulletin source and per-song deltas, legacy fallback and stable list cursor"),error=>{
   console.error(error);
   process.exitCode=1;
 });

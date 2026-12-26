@@ -20,7 +20,7 @@ try:
       if not retry:r.abort();return
      if path in ('/app.js','/app.runtime.js'):
       extra="\nwindow.qaAppExecutions=(window.qaAppExecutions||0)+1;"
-      if case=='slow-data':extra+='''\nconnectClient=()=>{state.client={};};canUseClientData=()=>true;
+      if case=='slow-data':extra+='''\nMINDEX_SERVER_STORAGE.initialize=async()=>{};connectClient=()=>{state.client={};};canUseClientData=()=>true;
 loadInitialData=()=>{window.qaInitialPending=true;return new Promise(resolve=>window.qaReleaseInitial=()=>{window.qaInitialPending=false;resolve()})};'''
       r.fulfill(body=Path(path.lstrip('/')).read_text()+extra,content_type='text/javascript');return
      r.continue_()
