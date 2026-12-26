@@ -56,7 +56,7 @@ function createOfflineWorship(root, appRoot, { fetchAsset = globalThis.fetch } =
   }
   async function list() {
     const ids = await fsp.readdir(root).catch(error => { if (error.code !== "ENOENT") throw error; return []; });
-    const entries = (await Promise.all(ids.filter(id => uuid.test(id)).map(current))).filter(Boolean);
+    const entries = (await Promise.all(ids.filter(id => uuid.test(id)).map(id=>current(id)))).filter(Boolean);
     return entries.map(({id,title,date,preparedAt})=>({id,title,date,preparedAt})).sort((a,b)=>b.date.localeCompare(a.date));
   }
   async function open(id) {
