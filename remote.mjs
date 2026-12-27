@@ -113,6 +113,7 @@ function paint(){
  connectionForms();
  screenAwake.update({active:!!session?.connected,visible:!document.hidden});
  const usable=session?.usable&&!document.hidden;
+ if(digits&&!canNumberJump())clearDigits();
  $('allSlidesOpen').disabled=$('slidesOpen').disabled=!usable||!view?.allowed?.includes('jump');
  paintSlides(usable);
  const group=selectedMedia?.key===view?.catalogKey?selectedMedia:null;
@@ -140,6 +141,7 @@ function paint(){
  $('backOutputs').disabled=ending||opening;
 }
 function state(value){
+ if(digits&&(value?.catalogKey!==view?.catalogKey||value?.total!==view?.total||value?.index!==view?.index))clearDigits();
  view=value;$('controller').hidden=!value;
  $('controller').dataset.outputState=value?.outputState||'';
  const saveStatus={saving:'말씀 저장 중…',saved:'말씀 저장됨',failed:'말씀 저장 실패 · 주소를 확인하고 다시 송출해 주세요.'}[value?.scriptureSave]||'';
@@ -264,11 +266,7 @@ function renderSlides(data){
    const line=document.createElement('small');
    line.className='match-line';line.textContent=item.matchLine;b.append(line);
   }
-  b.onclick=async()=>{
-   if(!session?.usable||jumpPending||data.key!==view?.catalogKey)return;
-   feedbackAction='';jumpPending=true;$('slidesStatus').textContent='이동 중…';paint();
-   try{await session.command('jump',{index:item.index,key:data.key});}catch(e){jumpPending=false;$('slidesStatus').textContent=e.message;paint();}
-  };
+  b.onclick=()=>jumpSlide(item.index,data.key,$('slidesStatus'));
  }
  if(restoreFocus){
   const target=data.mode==='groups'?list.querySelector(`[data-index="${slidesReturnIndex}"]`):(list.querySelector('[data-index="'+view.index+'"]')||list.querySelector('button'));
@@ -328,6 +326,85 @@ async function disconnectController(){
 }
 $('disconnect').onclick=disconnectController;
 $('backOutputs').onclick=disconnectController;
+let digits='',digitTimer;
+function clearDigits(){
+ clearTimeout(digitTimer);
+ digits='';
+ $('numberJump').hidden=true;
+}
+function canNumberJump(){
+ return session?.usable&&!document.hidden&&!jumpPending&&view?.catalogKey&&view.total>0&&
+  view.allowed?.includes('jump')&&!['standby','starting'].includes(view.outputState);
+}
+async function jumpSlide(index,key,status){
+ if(!session?.usable||jumpPending||key!==view?.catalogKey)return;
+ feedbackAction='';jumpPending=true;status.textContent='이동 중…';paint();
+ try{await session.command('jump',{index,key});}catch(e){jumpPending=false;status.textContent=e.message;paint();}
+}
+function numberKey(event){
+ const digit=/^[0-9]$/.test(event.key);
+ if(!digit&&!(digits&&['Backspace','Escape','Enter'].includes(event.key)))return false;
+ if(!canNumberJump()){clearDigits();return false;}
+ event.preventDefault();
+ if(event.repeat)return true;
+ if(event.key==='Escape'){clearDigits();return true;}
+ if(digit)digits+=event.key;
+ if(event.key==='Backspace')digits=digits.slice(0,-1);
+ if(!digits){clearDigits();return true;}
+ const n=Number(digits),valid=Number.isSafeInteger(n)&&n>=1&&n<=view.total;
+ if(event.key==='Enter'&&valid){
+  clearDigits();
+  void jumpSlide(n-1,view.catalogKey,$('result'));
+  return true;
+ }
+ const prompt=$('numberJump');
+ prompt.textContent=valid?digits+'번 · Enter로 이동 · Esc 취소':'1~'+view.total+' 사이의 번호를 입력하세요';
+ prompt.hidden=false;
+ prompt.focus({preventScroll:true});
+ clearTimeout(digitTimer);
+ digitTimer=setTimeout(clearDigits,5000);
+ return true;
+}
+window.addEventListener('blur',clearDigits);
+document.addEventListener('pointerdown',clearDigits,true);
+$('numberJump').addEventListener('blur',clearDigits);
+const stepKeys=new Map([['ArrowLeft','prev'],['PageUp','prev'],['ArrowRight','next'],['PageDown','next']]);
+function stepButton(action){
+ if(!session?.usable||document.hidden||['standby','starting'].includes(view?.outputState))return;
+ const button=document.querySelector('.slide-stepper [data-action="'+action+'"]');
+ if(button&&!button.disabled&&button.getClientRects().length)return button;
+}
+document.addEventListener('keydown',event=>{
+ const action=stepKeys.get(event.key);
+ if(event.defaultPrevented||event.isComposing||event.keyCode===229||
+    event.ctrlKey||event.altKey||event.metaKey||event.shiftKey)return;
+ if(event.target.closest?.('input,textarea,select,[role="textbox"],[role="slider"],[role="combobox"],dialog')||
+    event.target.isContentEditable||document.querySelector('dialog[open]'))return;
+ if(numberKey(event)||!action)return;
+ clearDigits();
+ const button=stepButton(action);
+ if(!button)return;
+ event.preventDefault();
+ if(!event.repeat)button.click();
+});
+
+// Only a deliberate horizontal touch on the live preview can step the output.
+const livePreview=$('current');
+let swipe=null;
+livePreview.addEventListener('pointerdown',event=>{
+ swipe=null;
+ if(event.pointerType!=='touch'||!event.isPrimary||!session?.usable)return;
+ swipe={id:event.pointerId,x:event.clientX,y:event.clientY,time:event.timeStamp,session,index:view?.index,key:view?.catalogKey};
+});
+livePreview.addEventListener('pointercancel',()=>{swipe=null;});
+livePreview.addEventListener('pointerup',event=>{
+ const start=swipe;
+ swipe=null;
+ if(!start||start.id!==event.pointerId||start.session!==session||start.index!==view?.index||
+    start.key!==view?.catalogKey||event.timeStamp-start.time>800)return;
+ const dx=event.clientX-start.x,dy=event.clientY-start.y;
+ if(Math.abs(dx)>=60&&Math.abs(dx)>2*Math.abs(dy))stepButton(dx<0?'next':'prev')?.click();
+});
 for(const button of document.querySelectorAll('[data-action]'))button.onclick=async()=>{
  if(button.dataset.action==='output-stop'&&!confirm('송출을 종료할까요?'))return;
  feedbackAction=button.dataset.action;const feedback=$(['scripture-show','sermon-title'].includes(feedbackAction)?'scriptureFeedback':'result');

@@ -42,7 +42,7 @@ try:
     const {createOutputRegistry}=await import('./mindex.remote-admin.mjs?v=3');
     window.hosts=['첫째 예배','둘째 예배'].map((title,i)=>{
      const h={live:true,index:0,version:0,title};
-     h.registry=createOutputRegistry(()=>h.live?{key:title,client:remoteClient,info:{title,device:'송출 PC',position:String(h.index+1)},adapter:{read:()=>({live:h.live,index:h.index,total:5,current:title,next:'다음',music:'음원 없음',version:h.version,allowed:['next','prev','output-stop']}),execute:async action=>{calls.push([i,action]);h.version++;if(action==='next')h.index++;if(action==='prev')h.index--;if(action==='output-stop')h.live=false;}}}:null,{interval:100});return h;
+     h.registry=createOutputRegistry(()=>h.live?{key:title,client:remoteClient,info:{title,device:'송출 PC',position:String(h.index+1)},adapter:{read:()=>({live:h.live,index:h.index,total:5,current:title,next:'다음',music:'음원 없음',version:h.version,catalogKey:'admin-list',allowed:['next','prev','jump','output-stop']}),execute:async (action,target)=>{if(action==='jump')h.index=target.index;calls.push([i,action]);h.version++;if(action==='next')h.index++;if(action==='prev')h.index--;if(action==='output-stop')h.live=false;}}}:null,{interval:100});return h;
     });
    }''')
    page.locator('#outputList button').filter(has_text='첫째 예배').click()
@@ -61,6 +61,13 @@ try:
    page.locator('#outputList button').filter(has_text='첫째 예배').click()
    page.wait_for_function("!document.querySelector('[data-action=next]').disabled")
    page.click('[data-action=next]');page.wait_for_function('hosts[0].index===1')
+   for key,expected in (('ArrowLeft',0),('PageDown',1)):
+    page.wait_for_function("!document.querySelector('[data-action=prev]').disabled")
+    page.keyboard.press(key)
+    page.wait_for_function(f'hosts[0].index==={expected}')
+   page.wait_for_function("!document.querySelector('[data-action=next]').disabled")
+   page.keyboard.press('5');page.keyboard.press('Enter')
+   page.wait_for_function('hosts[0].index===4',timeout=5000)
    assert page.evaluate('hosts[1].index')==0
    assert page.locator('#stopOutput').count()==0
    assert page.locator('#disconnect').inner_text()=='원격 연결 종료'
