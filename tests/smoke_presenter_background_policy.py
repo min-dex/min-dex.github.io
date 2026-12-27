@@ -75,6 +75,25 @@ def main():
                   }
                   return {allowed:allowed.length,denied:denied.length};
                 }''')
+                page.evaluate('''()=> {
+                  const root=document.getElementById('presenterOutputRoot');
+                  for(const [type_id,alias,date] of [
+                    ['monthly','온세대 월삭예배','2027-01-08'],['friday','삼삼오오예배','2027-01-15'],
+                    ['friday','구역연합예배','2027-01-22'],['friday','금요기도회','2027-01-29']
+                  ]){
+                    const service={id:date,type_id,alias,date};
+                    state.services=[service];
+                    const payload=presenterStatePayload(service.id);
+                    const slide={type:'lyrics',layout:'lower_bar_text',elementType:'praise',text:'테스트'};
+                    const mini=document.createElement('div');
+                    mini.innerHTML=renderPresenterSlideMiniPreview(slide,service.id);
+                    applyPresenterOutputFrameState(root,presenterOutputFrameStateForSlide(slide,payload));
+                    if(!payload.chromakey||servicePreparationDefaultRoleForService('',service)!=='waiting_loop')
+                      throw Error('Friday default '+alias);
+                    for(const el of [root,mini.querySelector('.svc-slide-mini-canvas')])
+                      if(el.matches('.has-background,.no-chromakey'))throw Error('Friday preview/output '+alias);
+                  }
+                }''')
                 print('PASS', engine, result, flush=True)
                 browser.close()
     finally:

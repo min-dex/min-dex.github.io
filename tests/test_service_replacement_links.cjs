@@ -22,7 +22,22 @@ assert.equal(presenterServiceUsesChromakey(regularFriday),true);
 assert.equal(presenterServiceUsesChromakey({service_type_id:'fri',service_date:'2027-12-31'}),true);
 assert.equal(servicePreparationDefaultRoleForService('',regularFriday),'waiting_loop');
 assert.equal(presenterServiceUsesChromakey({...regularFriday,date:'2026-12-18'}),false);
-assert.equal(presenterServiceUsesChromakey({...regularFriday,alias:'삼삼오오예배'}),false);
+for (const [type_id,alias,date] of [
+ ['monthly','온세대 월삭예배','2027-01-08'], ['friday','삼삼오오예배','2027-01-15'],
+ ['friday','구역연합예배','2027-01-22'], ['friday','문화예배','2027-02-12'],
+ ['월삭예배','','2028-01-07'], ['금요기도회','','2028-01-21']
+]) {
+ const row={type_id,alias,date};
+ assert.equal(worshipServiceOutputContext(row),'chromakey');
+ assert.equal(presenterServiceUsesChromakey(row),true);
+ assert.equal(presenterServiceUsesChromakey({service_type_id:type_id,service_alias:alias,service_date:date}),true);
+ assert.equal(presenterServiceUsesChromakey({...row,_worshipSourceRef:{presenter_output_context:'clean'}}),false);
+ assert.equal(worshipServiceOutputContext({...row,date:'2026-12-18'}),'');
+}
+assert.equal(worshipServiceOutputContext({type_id:'special',date:'2027-01-15',source_ref:{friday_variant:'3355'}}),'chromakey');
+assert.equal(worshipServiceOutputContext({type_id:'special',date:'2027-01-15',title:'문화예배 안내'}),'');
+assert.equal(worshipServiceOutputContext({type_id:'sunday-first',date:'2027-01-03'}),'');
+assert.equal(presenterServiceUsesChromakey({...regularFriday,date:'2026-12-18',alias:'삼삼오오예배'}),false);
 assert.equal(presenterServiceUsesChromakey({...regularFriday,source_ref:{presenter_output_context:'clean'}}),false);
 assert.equal(autoFridayServiceTarget('2027-01-01'),null);
 assert.ok(!autoUpcomingPublicServiceTargets(new Date(2026,11,28,12)).some(t=>t.date==='2027-01-01'));

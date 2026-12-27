@@ -855,11 +855,11 @@ Small visual polish that does not alter behavior does not need an entry.
 - Department and special services have no inferred time window. Until they
   carry explicit timing metadata, Home falls back to their service date.
 
-### 2027년 정기 금요기도회 송출 · 2026-12-25
+### 2027년 이후 금요 계열 송출 · 2026-12-27
 
-2027년부터 일반 금요기도회는 크로마키를 기본으로 사용한다. 개별 예배의
-명시적 송출 설정을 우선하며 이전 기록과 월삭·문화·삼삼오오·구역연합예배의
-규칙은 유지한다. 1월 1일은 월삭예배, 1월 8일은 정기 금요기도회다.
+2027년부터 금요기도회·월삭예배·문화예배·삼삼오오예배·구역연합예배 등
+금요 계열 전체에 크로마키를 기본 적용한다. 개별 예배의 명시적 송출 설정과
+이전 연도 기록을 유지한다. 2027년 1월 1일은 신정 휴회이며 1월 8일은 온세대 월삭예배다.
 수요예배는 1월 6일부터 19:30에 시작하고 20:30에 마친다.
 
 ### Default Ministers
