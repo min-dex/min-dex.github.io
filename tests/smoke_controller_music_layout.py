@@ -70,6 +70,30 @@ try:
    if os.environ.get('MINDEX_CAPTURE_MUSIC_LAYOUT'):
     Path(os.environ['MINDEX_CAPTURE_MUSIC_LAYOUT']).mkdir(parents=True,exist_ok=True)
     page.locator('#music-layout').screenshot(path=os.environ['MINDEX_CAPTURE_MUSIC_LAYOUT']+'/'+engine+'.png')
+   page.evaluate('''()=>{
+    refs.detailPane.innerHTML=renderServiceMusicPlayer();
+    window.bgmCalls=[];
+    window.mindexElectron={bgm:async(...args)=>{bgmCalls.push(args);return true},onBgmState:f=>window.bgmStatus=f};
+    state.serviceMusic.audio=null;state.serviceMusic.pending=false;state.serviceMusic.playing=false;
+   }''')
+   page.locator('[data-service-music-action="choose"]').click()
+   pop=page.locator('.svc-bgm-panel')
+   pop.locator('[data-link]').click()
+   page.evaluate("()=>bgmStatus('ready')")
+   pop.locator('form input').fill('https://www.youtube.com/playlist?list=PL0123456789')
+   pop.locator('form button').click()
+   page.evaluate("()=>bgmStatus('queued')")
+   pop.locator('[data-slot="1"]').click()
+   assert pop.locator('form input').input_value()==''
+   pop.locator('[data-slot="0"]').click()
+   assert pop.locator('form input').input_value().endswith('PL0123456789')
+   pop.locator('[data-action="play"]').click()
+   assert page.evaluate("bgmCalls.map(c=>c[0]).join(',')")=='open,volume,cue,play'
+   page.evaluate("()=>bgmStatus('hidden')")
+   assert pop.locator('[data-action="play"]').is_disabled()
+   with page.expect_file_chooser():
+    pop.locator('[data-file]').click()
+   assert not pop.is_visible()
    print('PASS',engine,'owner-bound slot seek, content-driven wrapping, both themes and 4 host widths',flush=True)
    browser.close()
 finally:server.shutdown()

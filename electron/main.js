@@ -16,6 +16,11 @@ const scripturePacks = createScripturePackReader([
 const keynoteBridge = require('./keynote-bridge').createKeynoteBridge({isController:event=>isControllerRequest(event)
   && event.senderFrame.url.split(/[?#]/)[0]===pathToFileURL(indexPath()).href});
 
+const closeBgm = require('./bgm/channel.cjs')({
+  ipcMain, shell:require('electron').shell,
+  allowed:event=>!testIsolation && isControllerRequest(event)
+    && event.senderFrame.url.split(/[?#]/)[0]===pathToFileURL(indexPath()).href,
+});
 let mainWindow = null;
 let presenterWindow = null;
 let updateController = null;
@@ -110,6 +115,9 @@ function createMainWindow() {
   });
 
   const controller = mainWindow;
+  controller.webContents.on('did-start-navigation', (_event,_url,inPlace,main)=>{if(main&&!inPlace)closeBgm()});
+  controller.webContents.on('render-process-gone',closeBgm);
+  controller.once('closed',closeBgm);
   let lastRecovery = -Infinity;
   controller.webContents.on('render-process-gone', (_, details) => {
     if (controller !== mainWindow || controller.isDestroyed() || details.reason === 'clean-exit') return;

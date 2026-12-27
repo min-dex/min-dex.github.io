@@ -6445,3 +6445,23 @@ body[data-module="presenter"] .song-list:has(.service-sidebar-section--presenter
 
 body[data-theme="light"] .topbar-brand-icon { background: center / contain no-repeat url("./assets/favicon.svg?v=epiphany"); -webkit-mask: none; mask: none; }
 .service-more:not([open]) > :not(summary) { display:none; }
+
+.svc-bgm-panel {
+  inset:auto; margin:0; width:min(386px, calc(100vw - 16px)); max-height:calc(100vh - 16px);
+  padding:14px; border:1px solid var(--line); border-radius:10px;
+  background:var(--panel); color:var(--ink); box-shadow:0 10px 32px #0003;
+}
+.svc-bgm-panel:popover-open { display:grid; gap:10px; }
+.svc-bgm-panel :is(div,form,label) { display:flex; align-items:center; gap:6px; margin:0; }
+.svc-bgm-panel strong { margin-right:auto; }
+.svc-bgm-panel button { flex:auto; padding:7px; background:var(--panel-2); color:inherit; border:0; border-radius:6px; font-size:13px; }
+.svc-bgm-panel button:disabled { opacity:.45; }
+.svc-bgm-panel button:is([aria-pressed=true],:enabled:hover) { background:var(--accent-soft); color:var(--accent); }
+.svc-bgm-panel input { min-width:0; flex:1; accent-color:var(--accent); }
+.svc-bgm-panel input[type=url] { background:var(--panel-2); padding:8px; font-size:13px; border-radius:6px; }
+.svc-bgm-panel output { color:var(--accent); font-size:13px; }
+.svc-bgm-panel small { color:var(--ink-3); line-height:1.5; }
+.svc-bgm-panel form button { flex:0 0 auto; padding-inline:16px; }
+.svc-bgm-panel input[type=range] { width:0; padding:0; }
+.svc-bgm-panel button { white-space:nowrap; cursor:pointer; }
+.svc-bgm-panel button:disabled { cursor:default; }

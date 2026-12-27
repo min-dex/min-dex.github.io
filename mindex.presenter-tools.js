@@ -189,3 +189,105 @@ function loadServiceMusicFile(file) {
   audio.volume = state.serviceMusic.volumeLevel / 5;
   renderPresenterControlState();
 }
+
+// Only the desktop controller can launch the system browser. Keep the same
+// file picker on the web and on older desktop bridges.
+globalThis.MindexBgm = (() => {
+  let panel, status = "offline", slot = 0, prepared = -1, pending = -1, timer;
+  const labels = {
+    offline:"기본 브라우저에서 Premium 로그인을 확인해 주세요.",
+    waiting:"브라우저 연결 중…", ready:"주소를 입력하고 준비를 눌러 주세요.",
+    queued:"재생 준비 완료", playing:"재생 중", paused:"일시 정지", ended:"재생 종료",
+    buffering:"불러오는 중…", hidden:"브라우저의 플레이어 탭을 다시 열어 주세요.",
+    blocked:"브라우저에서 영상의 재생 버튼을 눌러 주세요.",
+    error:"연결 또는 외부 재생을 확인해 주세요.",
+  };
+  const urls = ["",""];
+  const find = selector => panel.querySelector(selector);
+  const send = (action,value) => window.mindexElectron.bgm(action,value).catch(()=>false);
+  const pause = () => {
+    if (panel && !["offline","waiting"].includes(status)) void send("pause");
+  };
+  function update(value) {
+    status = value;
+    if (value !== "waiting") clearTimeout(timer);
+    if (value === "offline") prepared = pending = -1;
+    if (value === "queued" && pending >= 0) { prepared = pending; pending = -1; }
+    if (value === "playing" && (state.serviceMusic.pending || serviceMusicHasActivePlayback())) pause();
+    const offline = value === "offline";
+    find('[data-link]').textContent = offline ? "YouTube 열기 ↗" : "연결 종료";
+    find('output').textContent = (prepared < 0 ? "" : prepared ? "예배 후 · " : "예배 전 · ") + labels[value];
+    const disabled = offline || value === "hidden" || value === "waiting";
+    for (const control of panel.querySelectorAll("form button, [data-action], input[type=range]")) {
+      control.disabled = disabled || (!!control.dataset.action && prepared < 0);
+    }
+  }
+  function build() {
+    panel=document.createElement("div");
+    panel.className="svc-bgm-panel";
+    panel.popover="auto";
+    panel.setAttribute("role","dialog");
+    panel.setAttribute("aria-label","예배 전후 BGM");
+    panel.innerHTML=`
+      <div><strong>BGM</strong><button type="button" data-file>음원 파일 선택</button><button type="button" data-link>YouTube 열기 ↗</button></div>
+      <div><button type="button" data-slot="0" aria-pressed="true">예배 전</button><button type="button" data-slot="1" aria-pressed="false">예배 후</button></div>
+      <form><input type="url" required placeholder="YouTube 영상 또는 재생목록 주소" aria-label="YouTube 주소"><button type="submit">준비</button></form>
+      <div><button data-action="previous">이전</button><button data-action="play">재생</button><button data-action="pause">일시 정지</button><button data-action="stop">정지</button><button data-action="next">다음</button></div>
+      <label>볼륨<input type="range" min="0" max="100" value="40"><span>40</span></label>
+      <output aria-live="polite"></output>
+      <small>플레이어 탭이 보이는 상태로 두세요. 광고 여부는 재생 전에 확인하세요.</small>`;
+    panel.addEventListener("keydown",event=>event.stopPropagation());
+    document.body.append(panel);
+    const input=find('input[type=url]');
+    input.oninput=()=>{urls[slot]=input.value};
+    for(const b of panel.querySelectorAll("[data-slot]"))b.onclick=()=>{
+      slot=Number(b.dataset.slot);
+      input.value=urls[slot];
+      for(const x of panel.querySelectorAll("[data-slot]"))x.setAttribute("aria-pressed",String(x===b));
+    };
+    find("[data-file]").onclick=()=>{
+      panel.hidePopover();
+      document.querySelector("[data-service-music-file]")?.click();
+    };
+    find("[data-link]").onclick=async()=>{
+      if(status!=="offline"){await send("close");update("offline");return}
+      update("waiting");
+      timer=setTimeout(()=>{void send("close");update("offline");find("output").textContent="연결 시간이 초과됐어요. 다시 열어 주세요."},20000);
+      if(!await send("open"))update("offline");
+    };
+    find("form").onsubmit=async e=>{
+      e.preventDefault();
+      pending=slot;
+      if(!await send("cue",input.value)){
+        pending=-1;
+        find("output").textContent="연결 상태와 YouTube 주소를 확인해 주세요.";
+      }
+    };
+    for(const b of panel.querySelectorAll("[data-action]"))b.onclick=()=>{
+      const action=b.dataset.action;
+      if(["play","next","previous"].includes(action)&&(state.serviceMusic.pending||serviceMusicHasActivePlayback())){
+        find("output").textContent="재생 중인 음원을 먼저 멈춰 주세요.";return;
+      }
+      void send(action);
+    };
+    find("input[type=range]").oninput=e=>{
+      find("label span").textContent=e.target.value;
+      void send("volume",Number(e.target.value));
+    };
+    window.mindexElectron.onBgmState(value=>{
+      update(value);
+      if(value==="ready")void send("volume",Number(find("input[type=range]").value));
+    });
+    update("offline");
+  }
+  function open() {
+    if(!window.mindexElectron?.bgm || !window.mindexElectron.onBgmState || !HTMLElement.prototype.showPopover)return false;
+    if(!panel)build();
+    const box=document.querySelector('[data-service-music-action="choose"]')?.getBoundingClientRect();
+    panel.showPopover();
+    panel.style.left=Math.max(8,Math.min(box?.left||8,innerWidth-panel.offsetWidth-8))+"px";
+    panel.style.top=Math.max(8,Math.min((box?.bottom||0)+6,innerHeight-panel.offsetHeight-8))+"px";
+    return true;
+  }
+  return {open,pause};
+})();

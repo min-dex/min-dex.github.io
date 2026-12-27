@@ -26,6 +26,7 @@ function getServiceMusicAudio(source = "") {
     on("mindexprecisionunavailable", () => {
       showToast("정밀 탐색을 준비하지 못해 기본 음원 재생을 사용합니다.");
     });
+    on("play", () => globalThis.MindexBgm?.pause());
     on("pause", () => {
       scheduleServiceMusicResume("pause");
     });
@@ -254,6 +255,7 @@ function runServiceMusicAction(action, binding = null) {
     return;
   }
   if (action === "choose") {
+    if (globalThis.MindexBgm?.open()) return;
     document.querySelector("[data-service-music-file]")?.click();
     return;
   }
