@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Mindex Remote">
 <link rel="stylesheet" href="remote.shared.css?v=4">
-<link rel="stylesheet" href="remote.css?v=epiphany-33">
+<link rel="stylesheet" href="remote.css?v=epiphany-34">
 <script>const theme=matchMedia("(prefers-color-scheme: dark)");function applyTheme(){document.documentElement.dataset.theme=theme.matches?"dark":"light";document.querySelector('meta[name="theme-color"]').content=theme.matches?"#181816":"#ffffff";}applyTheme();theme.addEventListener("change",applyTheme);</script>
 </head>
 <body>
@@ -23,8 +23,9 @@
 </form>
 <section id="controller" hidden aria-label="송출 조작">
 <div id="adminContext" hidden><button id="backOutputs" type="button"><i data-lucide="arrow-left"></i><span>예배 선택</span></button><div class="selected-output"><strong id="selectedOutputTitle"></strong><span id="selectedOutputCode" class="output-code"></span></div></div>
+<output id="numberJump" hidden tabindex="-1" aria-live="polite"></output>
 <section class="current-slide" aria-label="현재 슬라이드 조작">
-<h2>현재 슬라이드 <small class="step-hint"><span>← → 키로 이동</span><span>좌우로 밀어 이동</span></small><span id="position"></span></h2>
+<h2>현재 슬라이드 <small class="step-hint"><span>← → 이동 · 번호 + Enter</span><span>좌우로 밀어 이동</span></small><span id="position"></span></h2>
 <div class="navigation"><div id="current" class="slide-preview"></div><div class="slide-stepper"><button data-action="prev" aria-label="이전 슬라이드" aria-keyshortcuts="ArrowLeft PageUp" title="이전 슬라이드 (ArrowLeft / PageUp)"><i data-lucide="chevron-left"></i><span class="phone-step-label">이전</span></button><span id="phonePosition" aria-label="현재 장 번호"></span><button data-action="next" class="primary" aria-label="다음 슬라이드" aria-keyshortcuts="ArrowRight PageDown" title="다음 슬라이드 (ArrowRight / PageDown)"><span class="phone-step-label">다음</span><i data-lucide="chevron-right"></i></button></div></div>
 </section>
 <details id="nextPreview"><summary><span class="next-label">다음 슬라이드</span><span id="nextTitle">마지막 슬라이드</span></summary><div id="next" class="slide-preview"></div></details>
@@ -69,5 +70,5 @@
 <script src="mindex.icons.js?v=remote-controls1"></script>
 <script src="vendor/supabase-js.min.js"></script>
 <script src="mindex.public-config.js"></script>
-<script type="module" src="remote.mjs?v=45"></script>
+<script type="module" src="remote.mjs?v=46"></script>
 </body></html>

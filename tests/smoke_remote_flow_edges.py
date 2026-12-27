@@ -80,6 +80,22 @@ try:
    page.keyboard.press('ArrowLeft')
    assert page.evaluate('commands.length')==8
    page.evaluate("setRemoteState({...currentState,index:1,allowed:['prev','next','jump']})")
+   page.keyboard.press('2');page.keyboard.press('6');page.keyboard.press('Backspace');page.keyboard.press('5')
+   assert '25번' in page.locator('#numberJump').inner_text() and page.evaluate('commands.length')==8
+   page.keyboard.press('Enter')
+   assert page.evaluate('commands[8]')=={'action':'jump','target':{'index':24,'key':'fixture'}}
+   page.evaluate("setRemoteResult({ok:true,message:'처리 완료'})")
+   for key in ('0','Enter','Escape','6','1','Enter','Escape','5','Escape','Enter'):
+    page.keyboard.press(key)
+   assert page.evaluate('commands.length')==9 and page.locator('#numberJump').is_hidden()
+   page.keyboard.press('3')
+   page.evaluate("setRemoteState({...currentState,catalogKey:'new-list'})")
+   assert page.locator('#numberJump').is_hidden()
+   page.keyboard.press('Enter')
+   page.locator('#slidesQuery').focus();page.keyboard.press('2')
+   assert page.locator('#numberJump').is_hidden() and page.evaluate('commands.length')==9
+   page.locator('#slidesQuery').blur()
+   page.evaluate("setRemoteState({...currentState,index:1,allowed:['prev','next','jump']})")
    page.set_viewport_size({'width':900,'height':844});assert page.locator('#phonePosition').is_hidden() and page.locator('#position').is_visible()
    page.set_viewport_size({'width':390,'height':844})
    for output_state in ('standby','starting'):

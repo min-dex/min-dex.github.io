@@ -64,6 +64,11 @@ input::placeholder { color: var(--placeholder-ink); opacity: .55; font-weight: 4
   .step-hint span:first-child { display:none; }
   .step-hint span:last-child { display:inline; }
 }
+#numberJump {
+  position:fixed; top:calc(16px + env(safe-area-inset-top, 0px)); left:50%; transform:translateX(-50%); z-index:3;
+  width:max-content; max-width:94vw; padding:10px 16px; border-radius:var(--r);
+  color:var(--accent-ink); background:var(--accent); font-weight:600; font-variant-numeric:tabular-nums;
+}
 #current { touch-action: pan-y pinch-zoom; }
 .navigation .slide-preview { grid-column:2; grid-row:1; margin:0; align-self:center; }
 .navigation button { min-width:0; min-height:70px; padding:10px; }
