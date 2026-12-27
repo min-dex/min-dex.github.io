@@ -29,7 +29,12 @@ export async function beginRollbackWindow(db){
     SELECT 1 FROM worship_replay w JOIN revisions r USING(id,revision,request_id)
     WHERE r.kind='worship' AND w.id=NEW.id AND w.revision=NEW.revision)
    BEGIN SELECT RAISE(ABORT,'missing worship intent'); END`),
-  "CREATE TRIGGER reverse_no_delete BEFORE DELETE ON heads WHEN OLD.kind IN ('worship','praise','bulletin','schedule','template') BEGIN SELECT RAISE(ABORT,'unsupported rollback deletion'); END",
+  // A successful write outside the replay set would silently disappear on rollback.
+  ...['INSERT','UPDATE'].map(op=>`CREATE TRIGGER reverse_scope_${op} BEFORE ${op} ON heads
+   WHEN NOT (NEW.${tracked}) BEGIN SELECT RAISE(ABORT,'unsupported rollback scope'); END`),
+  `CREATE TRIGGER reverse_scope_revision BEFORE INSERT ON revisions
+   WHEN NOT (NEW.${tracked}) BEGIN SELECT RAISE(ABORT,'unsupported rollback scope'); END`,
+  "CREATE TRIGGER reverse_no_delete BEFORE DELETE ON heads BEGIN SELECT RAISE(ABORT,'unsupported rollback deletion'); END",
   "CREATE TRIGGER reverse_track AFTER INSERT ON revisions WHEN NEW.kind IN ('worship','praise','bulletin','schedule','template') BEGIN SELECT CASE WHEN (SELECT sealed FROM reverse_window WHERE id=1) IS NOT 0 THEN RAISE(ABORT,'reverse window closed') END; INSERT INTO reverse_events(kind,id,revision,request_id,sha256) VALUES(NEW.kind,NEW.id,NEW.revision,NEW.request_id,NEW.sha256); END"];
  await db.batch(sql.map(q=>db.prepare(q)));
 }

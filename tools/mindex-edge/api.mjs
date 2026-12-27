@@ -281,6 +281,11 @@ export function api({APP,BIBLE,HISTORY,BULLETIN_CLOCK,PRAISE_POLL,ROLLBACK_CAPTU
       if((worshipReplay || ROLLBACK_CAPTURE==='1') && kind==='worship'){
         requireInput(intent?.serviceId===id && intent.requestId===requestId &&
           intent.protocolVersion===1 && intent.document && typeof intent.document==='object' && !Array.isArray(intent.document) &&
+          typeof intent.document.sourceText==='string' &&
+          (!Object.hasOwn(intent.document,'serviceId') || intent.document.serviceId===id) &&
+          (!Object.hasOwn(intent.document,'serviceDate') || intent.document.serviceDate===body.service.service_date) &&
+          ['sourceRecords','slides','exceptions'].every(k=>!Object.hasOwn(intent.document,k) ||
+            (Array.isArray(intent.document[k]) && intent.document[k].every(row=>row && typeof row==='object' && !Array.isArray(row)))) &&
           (expected===0 ? intent.expectedRevision==null : intent.expectedRevision===String(expected)));
         const input=Buffer.from(JSON.stringify(intent));
         if(input.length>4194304) throw Error('TOO_LARGE');

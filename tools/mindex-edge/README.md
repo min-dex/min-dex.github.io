@@ -804,3 +804,23 @@ specific transient reads. For large brief pages it retries in ordered
 groups of 50. Injecting 503 for pages 8 and 10 and querying the private
 service binding recovered both original hashes. Preserve final manifest
 verification. No production route or installed client was changed.
+
+### 전환 직전 문서 대조
+
+비공개 로컬 폴더에서 같은 범위로 추출한 원본 변환 결과와 복제본을
+`node replica-delta.mjs source.json replica.json`으로 비교한다. 각 파일은
+`{kind,id,revision,doc,sha256}` 객체의 배열이다. doc은 gzip JSON의 hex,
+sha256은 압축 전 바이트의 체크섬이다. 구형 곡 목록 등 버전이 없는 자료는
+양쪽 모두 같은 고정 버전을 사용한다. 비교할 때 JSON 키 순서는 무시하고
+배열 순서는 유지한다. 버전이 같아도 본문이 다르면 drift로 집계한다.
+차이가 있으면 종료 코드 1을 반환한다. replicaOnly, ahead, drift는 기존
+이력을 덮어쓰지 않고 격리된 새 복제본에서 원인을 확인한다. 이 검사는
+추출 범위가 완전한지 보장하지 않으므로 별도 테이블 및 미디어 검사도 수행한다.
+
+원복 기록을 남기는 예배 저장은 원본 RPC와 동일하게 문자열 sourceText가
+필요하다. 예배 ID, 날짜 또는 문서 목록 형식이 맞지 않으면 초안만 유지한다.
+
+원복 창을 연 뒤에는 예배·찬양·주보·월별 일정·템플릿 이외의 문서 쓰기를
+거부한다. 교회력 등 지원되지 않는 자료는 읽기만 가능하다. 이 제한은
+복제본의 heads와 revisions에 적용된다. 별도 비공개 상태 테이블과 외부
+저장소 변경은 이 기록에 포함되지 않는다. 전환 전에 각각 대조해야 한다.

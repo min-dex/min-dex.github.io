@@ -108,13 +108,17 @@ try {
   // The source RPC requires a document and a string revision. Keep malformed edits as drafts.
   const priorDrafts=(await API.drafts('preview','worship',sid)).length;
   const beforeInvalid=await API.read('worship',sid);
-  for(const patch of [{document:undefined},{document:null},{document:[]},{expectedRevision:3}]){
+  const invalidEdits=[{document:undefined},{document:null},{document:[]},{expectedRevision:3},
+    ...[{}, {sourceText:null}, {sourceText:123}, {sourceText:'',serviceId:randomUUID()},
+      {sourceText:'',serviceDate:'bad'}, {sourceText:'',sourceRecords:{}},
+      {sourceText:'',slides:[null]}, {sourceText:'',exceptions:[[]]}].map(document=>({document}))];
+  for(const patch of invalidEdits){
     const invalid={...edit(3),...patch};
     assert.equal((await submit(invalid)).code,'22023');
     assert.deepEqual(await API.read('worship',sid),beforeInvalid);
     assert.equal(await APP.prepare('SELECT count(*) FROM worship_replay').first('count(*)'),2);
   }
-  assert.equal((await API.drafts('preview','worship',sid)).length,priorDrafts+4);
+  assert.equal((await API.drafts('preview','worship',sid)).length,priorDrafts+invalidEdits.length);
   const final=await read();
   await assert.rejects(replay(edit(2)),/REVISION_CONFLICT/);
   assert.deepEqual(await read(),final);

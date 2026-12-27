@@ -27,3 +27,23 @@ try{
  await assert.rejects(read());
  console.log('PASS table classification, drift, duplicate, media fingerprint, missing metadata');
 }finally{await db.close()}
+
+import {compareSnapshots} from './replica-delta.mjs';
+import {gzipSync} from 'node:zlib';
+import {createHash} from 'node:crypto';
+const row=(id,body,revision=1)=>{
+ const raw=JSON.stringify(body);
+ return {kind:'calendar',id,revision,doc:gzipSync(raw).toString('hex'),
+   sha256:createHash('sha256').update(raw).digest('hex')};
+};
+const baseline=row('one',{a:1,b:2});
+assert.equal(compareSnapshots([baseline],[row('one',{b:2,a:1})]).differences,0);
+const delta=compareSnapshots([baseline,row('two',[1,2]),row('three',{},2),row('four',{})],
+ [row('one',{a:1,b:3}),row('two',[2,1]),row('three',{}),row('five',{})]);
+assert.equal(delta.differences,5);
+assert.deepEqual(delta.counts.calendar,{drift:2,behind:1,missing:1,replicaOnly:1});
+assert.equal(compareSnapshots([baseline],[row('one',{},2)]).counts.calendar.ahead,1);
+assert.throws(()=>compareSnapshots([baseline,baseline],[baseline]),/Duplicate/);
+assert.throws(()=>compareSnapshots([baseline],[{...baseline,sha256:'bad'}]),/checksum/);
+assert.throws(()=>compareSnapshots([baseline],[]),/Empty/);
+console.log('PASS snapshot checksums, duplicate keys, same-revision changes and ordered arrays');

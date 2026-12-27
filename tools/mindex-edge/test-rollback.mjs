@@ -41,7 +41,15 @@ try{
  const bulletin=(await db.query('insert into mindex_bulletins(service_id) values($1) returning *',[sid])).rows[0];
  for(const [kind,id,body] of [['worship',sid,original],['praise',songId,song],['bulletin',sid,bulletin]])
   await api({APP}).save({kind,id,expected:0,requestId:randomUUID(),device:'seed',label:'',body});
+ const calendarId=randomUUID();
+ const calendarWrite=expected=>api({APP}).save({kind:'calendar',id:calendarId,expected,
+   requestId:randomUUID(),device:'seed',label:'',body:{preacher:'fixture-'+expected}});
+ assert.equal((await calendarWrite(0)).revision,1);
  await beginRollbackWindow(APP);
+ await assert.rejects(calendarWrite(1),/unsupported rollback scope/);
+ await assert.rejects(APP.prepare("DELETE FROM heads WHERE kind='calendar'").run(),/unsupported rollback deletion/);
+ assert.equal((await api({APP}).read('calendar',calendarId)).body.preacher,'fixture-0');
+ assert.equal(await APP.prepare("SELECT count(*) AS n FROM revisions WHERE kind='calendar'").first('n'),1);
  const API=Object.fromEntries(['save','read','drafts','revision'].map(method=>[method,async(...args)=>{
   const r=await mf.dispatchFetch('http://caller.local/'+method,{method:'POST',body:JSON.stringify(args)});
   if(!r.ok)throw Error('rejected');
