@@ -956,9 +956,9 @@ body[data-module="backgrounds"] .sidebar-count,
   outline: 0;
   padding: 0 var(--s2);
 }
-.sidebar-search-wrap {
+.sidebar .sidebar-search-wrap {
   flex: 0 0 auto;
-  width: calc(var(--sidebar-reference-w) - (var(--sidebar-search-inset) * 2));
+  width: calc(100% - (var(--sidebar-search-inset) * 2));
   min-width: 0;
   margin: var(--s1) var(--sidebar-search-inset) var(--s2);
 }
@@ -1265,6 +1265,7 @@ body[data-module="calendar"] .detail-pane { overflow: hidden; }
 .manuals-shell {
   display: grid;
   width: min(100%, 1000px);
+  margin-inline: auto;
   gap: 16px; container: manual / inline-size;
   padding: 0 0 30px;
 }
@@ -3224,9 +3225,6 @@ body[data-module="praise"] .song-count-badge {
     justify-items: start;
   }
   .global-search-wrap { width: 100%; max-width: none; min-width: 0; }
-  .sidebar-search-wrap {
-    width: calc(100% - (var(--sidebar-search-inset) * 2));
-  }
   .head-actions { justify-content: flex-start; }
   .nav-sidebar, .sidebar { max-height: none; border-bottom: 0; }
   .detail-pane { overflow: auto; padding: var(--content-pad-tight); padding-bottom: var(--content-pad-bottom-tight); }

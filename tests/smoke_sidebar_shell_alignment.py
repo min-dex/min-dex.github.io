@@ -12,7 +12,7 @@ def main():
                 page.route('**/*supabase*/**', lambda route: route.abort())
                 page.goto(os.environ.get('MINDEX_TEST_URL', local_url), wait_until='domcontentloaded')
                 page.wait_for_function("typeof render === 'function' && !document.body.classList.contains('ui-booting')")
-                for width in (390, 560, 800, 900, 901, 1200):
+                for width in (390, 560, 800, 900, 901, 1200, 1440):
                     page.set_viewport_size({'width': width, 'height': 900})
                     result = page.evaluate('''() => {
                       const check=(ok,msg)=>{if(!ok)throw Error(msg)};
@@ -26,6 +26,9 @@ def main():
                         check(Math.abs(rect.bottom-outer.bottom)<1,module+' panel height');
                         check(getComputedStyle(side).position!=='fixed',module+' nested fixed panel');
                         const search=document.getElementById('searchInput');
+                        const box=search.parentElement.getBoundingClientRect();
+                        const left=box.left-rect.left-side.clientLeft, right=side.clientWidth-left-box.width;
+                        check(left>0 && Math.abs(left-right)<1,module+' search insets '+left+'/'+right);
                         search.focus();check(document.activeElement===search,'search not focusable');
                         check(getComputedStyle(nav).position!=='fixed',module+' overlay navigation');
                         check(getComputedStyle(nav).visibility==='visible',module+' hidden navigation');

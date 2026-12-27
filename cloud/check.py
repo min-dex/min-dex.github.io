@@ -290,6 +290,7 @@ SMOKES = (
     "smoke_version_audio_input.py",
     "smoke_hymn_measures.py",
     "smoke_sidebar_control_affordance.py",
+    "smoke_sidebar_shell_alignment.py",
     "smoke_module_landings.py",
     "smoke_home_start.py",
     "smoke_home_navigation.py",

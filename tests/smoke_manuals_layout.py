@@ -113,6 +113,11 @@ try:
                     assert page.locator('[data-manual="'+topic+'"]').get_attribute('aria-pressed')=='true'
                     for theme in ('light','dark'):
                         page.evaluate('(t)=>applyTheme(t)',theme)
+                        assert page.locator('.manuals-shell').evaluate('''el=>{
+                          const pane=el.parentElement, box=el.getBoundingClientRect();
+                          const left=box.left-pane.getBoundingClientRect().left-pane.clientLeft;
+                          return Math.abs(left-(pane.clientWidth-box.width-left))<1;
+                        }'''), (engine,width,theme,topic,'uneven manual insets')
                         assert page.locator('.manuals-shell').evaluate('e=>e.scrollWidth<=e.clientWidth+2')
                     if topic == 'versions':
                         assert not page.locator('.manuals-index').is_visible()

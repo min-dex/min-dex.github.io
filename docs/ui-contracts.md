@@ -1,5 +1,6 @@
 ## 공통 검색과 탭
 
+- 왼쪽 검색창은 패널 안쪽 너비에서 양쪽 여백을 뺀 폭으로 표시하고 지우기 버튼도 그 안에 둔다.
 - 검색어가 있을 때만 지우기 버튼을 표시한다. 지우면 기존 검색 입력 경로로 목록을 갱신하고 입력창에 포커스를 돌려준다.
 - 터치가 기본이고 호버가 없는 환경에서는 비활성 탭에도 닫기 버튼을 표시한다. 데스크톱은 활성·호버·포커스 동작을 유지한다.
 - 사이드바 목록의 키보드 포커스는 선택 표시와 별도로 행 안쪽에 표시한다.
@@ -680,6 +681,8 @@ and bulletin editor/preview in Chromium and WebKit; no service data is saved.
 - Worship sidebar section dividers stay attached to the heading and leave 15px before the list (10px heading margin plus 5px section gap). Preserve title padding and list-row spacing.
 - Show the starting slide number beside the section title. Outline reorder and edit controls use icon-only, unpadded, borderless faces with 30px targets and visible keyboard focus.
 - The Home cross uses the same icon size and button slot as the neighboring module buttons.
+
+- 예배 매뉴얼, 민덱스 매뉴얼, 버전 일람은 본문을 최대 1000px로 제한하고 상세 패널 안에서 좌우 여백을 같게 맞춘다.
 
 - Manual table-of-contents activation (click or Enter) scrolls only the detail pane and focuses the target heading. Preserve the app hash route and browser history; never invoke fragment navigation.
 
