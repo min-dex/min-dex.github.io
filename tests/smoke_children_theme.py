@@ -17,7 +17,12 @@ try:
    white_image=io.BytesIO();Image.new('RGB',(64,36),'white').save(white_image,format='PNG')
    black_image=io.BytesIO();Image.new('RGB',(64,36),'black').save(black_image,format='PNG')
    def route(request):
-    if request.request.url.endswith('contrast-white.png'):
+    if request.request.url.startswith('https://art.invalid/'):
+     if 'deny.png' in request.request.url and request.request.headers.get('origin'):
+      return request.abort()
+     headers={} if 'deny.png' in request.request.url else {'Access-Control-Allow-Origin':'*'}
+     request.fulfill(body=white_image.getvalue(),content_type='image/png',headers=headers)
+    elif request.request.url.endswith('contrast-white.png'):
      request.fulfill(body=white_image.getvalue(),content_type='image/png')
     elif request.request.url.endswith('contrast-black.png'):
      request.fulfill(body=black_image.getvalue(),content_type='image/png')
@@ -130,6 +135,19 @@ try:
      applyPresenterOutputFrameState(root,{...frame,backgroundImages:[dark]});
      await preloadPresenterOutputImage(dark);await Promise.resolve();
      check(root.dataset.outputInk==='white'&&getComputedStyle(root.querySelector('.presenter-liturgical-body-lines')).color===white,'custom dark output/stale source mismatch');
+     const remote='https://art.invalid/storage/v1/object/public/mindex-worship-media/backgrounds/test/';
+     const art=remote+'27-A1.png';
+     presenterBackgroundSourcesForService=()=>[art];
+     host.insertAdjacentHTML('beforeend',renderPresenterSlideMiniPreview(slides[2],service.id));
+     applyPresenterOutputFrameState(root,{...frame,backgroundImages:[art]});
+     check(await preloadPresenterOutputImage(art),'server image decode failed');
+     await Promise.resolve();
+     for(const target of [root,host.querySelector('.svc-slide-mini-canvas')]){
+      check(target.dataset.outputInk==='brown','cross-origin upload kept white ink');
+      check(getComputedStyle(target.querySelector('.presenter-liturgical-body-lines')).color===brown,'server contrast mismatch');
+     }
+     check(await preloadPresenterOutputImage(remote+'deny.png'),'CORS denial hid the artwork');
+     check(!presenterOutputImagePreloadCache.get(remote+'deny.png').image.crossOrigin,'missing ordinary image fallback');
      for(const slide of [{...slides[3],scriptureContext:'reading',elementType:'scripture_text'},{id:'presenter:safety-blank',layout:'blank',type:'blank'}]) {
       applyPresenterOutputFrameState(root,presenterOutputFrameStateForSlide(slide,{chromakey:false,serviceType:'children',backgroundImages:[light]}));
       check(root.dataset.outputInk==='white'&&!root.classList.contains('has-background'),'reading/blackout retained image ink');
