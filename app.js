@@ -4431,7 +4431,10 @@ function allGenerationsHasOfferingReplacement(service, items = null) {
 
 function worshipServiceParticipatesInSharedSundayContent(service = null, item = null) {
   if (!isAllGenerationsWorshipService(service)) return true;
-  return Boolean(item && sundaySharedContentKey(item, service) === "offering-hymn"
+  if (!item) return false;
+  const key = sundaySharedContentKey(item, service);
+  if (["scripture-reading", "sermon-title", "sermon-scripture", "sermon-citation"].includes(key)) return true;
+  return Boolean(key === "offering-hymn"
     && !allGenerationsHasOfferingReplacement(service));
 }
 
@@ -17104,6 +17107,7 @@ function setRightSidebarContent(html = "") {
   applyRightSidebarVisibility(hasContent);
   refs.rightSidebar.querySelectorAll("[data-presenter-preparation-field]").forEach(syncPresenterPreparationControls);
   if (hasContent) {
+    globalThis.MindexBgm?.mount?.(refs.rightSidebar);
     refreshIcons(refs.rightSidebar);
     applyPresenterPreviewScales(refs.rightSidebar);
     fitPresenterPreviewText(refs.rightSidebar);

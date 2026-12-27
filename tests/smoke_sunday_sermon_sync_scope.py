@@ -48,7 +48,18 @@ try:
               check(link(praise,second).includes('→ 3부 찬송') && link(praise,second).includes('↔ 1부'), 'praise directions');
               check(link(hymn,third).includes('← 2부 찬양 3') && !link(hymn,third).includes('연동 ↔'), 'receive only');
               third.alias='온세대 찬양예배';
-              check(link(sermon,second).includes('별도 편집') && !link(reading,third).includes('↔'), 'special service');
+              for (const item of [sermon,reading,{...reading,label:'설교본문',_worshipSlotKey:'sermon.scripture'},
+                {...reading,label:'인용 구절',_worshipSlotKey:'sermon.citation'}]) {
+                check(link(item,second).includes('↔ 3부') && link(item,third).includes('↔ 2부'), '온세대 '+item.label);
+                check(!link(item,first) && sundaySharedContentTypesForItem(item,third).join() === 'sunday-second,sunday-main', 'word scope');
+              }
+              const edit={...sermon,raw_title:'새 제목',assignee:'담당',memo:serializeServiceItemMemo({elementType:'title_person',sermonSubtitle:'부제'})};
+              const updated=applySundayEditSync({...sermon,service_id:third.id},sundayEditSyncItemSnapshot(edit));
+              check(updated.service_id===third.id && sundayEditSyncSignature(updated)===sundayEditSyncSignature(edit),'linked sermon content');
+              const ref={...reading,raw_title:'요 3:17',memo:serializeServiceItemMemo({elementType:'scripture_body',scriptureReferences:['요 3:17']})};
+              const copy=applySundayEditSync({...reading,service_id:second.id},sundayEditSyncItemSnapshot(ref));
+              check(copy.service_id===second.id && sundayEditSyncSignature(copy)===sundayEditSyncSignature(ref) && sundayEditSyncSignature(ref)!==sundayEditSyncSignature(reading),'linked reading');
+              check(!link(hymn,third) && !link(praise,second).includes('3부'), 'independent all-generation praise');
               third.alias='';
               third.date='2099-07-12';
               check(!link(sermon,second),'different week');

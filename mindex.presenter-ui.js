@@ -80,6 +80,7 @@ function setPresenterSidebarContent(html, service) {
 }
 
 function patchPresenterControlTree(current, next) {
+  if (current.matches?.("[data-presenter-footer]") && next.matches?.("[data-presenter-footer]")) return true;
   // An active order editor owns its DOM, including an unfinished IME composition.
   // Input events already retain its draft; remote/preview refreshes must not rewrite it.
   if (current.matches?.('.svc-presenter-input-rail')
@@ -492,7 +493,7 @@ function renderPresenterRightSidebar(service, slides, active, index) {
   return `
     <div class="svc-presenter-side-panel" data-presenter-right-sidebar data-service-id="${escapeAttr(service.id)}">
       ${renderPresenterControlsTop(service, slides, active, index)}
-
+      <div data-presenter-footer><small data-mindex-version></small></div>
     </div>`;
 }
 
@@ -1000,21 +1001,14 @@ function renderPresenterSharedLink(item, service) {
   const key = sundaySharedContentKey(item, service);
   if (!key) return "";
   const type = worshipAppServiceTypeId(service.type_id);
-  const word = ["scripture-reading", "sermon-title", "sermon-scripture", "sermon-citation"].includes(key);
-  const separate = '<span class="svc-board-shared-link">온세대 별도 편집</span>';
-  if (!sundayEditSyncEligible(item, service)) {
-    return word && isAllGenerationsWorshipService(service) && !worshipServiceParticipatesInSharedSundayContent(service, item) ? separate : "";
-  }
+  if (!sundayEditSyncEligible(item, service)) return "";
   const incoming = key === "main-praise:3" && type === "sunday-main";
   const types = incoming ? ["sunday-first", "sunday-second"] : sundaySharedContentTypesForItem(item, service);
   const links = [];
   for (const peer of presenterSundayServices(service)) {
     const other = worshipAppServiceTypeId(peer.type_id);
     if (peer.id === service.id || type === other || !types.includes(other)) continue;
-    if (!worshipServiceParticipatesInSharedSundayContent(peer, item)) {
-      if (word) return separate;
-      continue;
-    }
+    if (!worshipServiceParticipatesInSharedSundayContent(peer, item)) continue;
     const outgoing = key === "main-praise:3" && other === "sunday-main";
     let label = incoming ? "찬양 3" : outgoing ? "찬송" : item.label;
     if (state.loadedWorshipServiceIds.has(peer.id)) {

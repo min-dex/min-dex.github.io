@@ -297,6 +297,7 @@ SMOKES = (
     "smoke_music_seek.py",
     "smoke_precise_mp3.py",
     "smoke_controller_music_layout.py",
+    "smoke_sunday_sermon_sync_scope.py",
     "smoke_citation_translation_editor.py",
     "smoke_disclosure_persistence.py",
     "smoke_explicit_worship_order.py",

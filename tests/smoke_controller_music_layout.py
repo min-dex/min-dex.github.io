@@ -94,6 +94,35 @@ try:
    with page.expect_file_chooser():
     pop.locator('[data-file]').click()
    assert not pop.is_visible()
+   page.evaluate('''()=>{
+    state.module='presenter';
+    window.mindexElectron.getBuildInfo=async()=>({build:{productVersion:'1.5.0',channel:'test'}});
+    const btn=document.getElementById('desktopBroadcastBtn');
+    btn.disabled=false;btn.onclick=()=>window.broadcastOpened=true;
+    window.drawRail=id=>setRightSidebarContent(renderPresenterRightSidebar({id,type_id:'sunday-main',date:'2027-01-03'},[],false,0));
+    drawRail('owner');
+   }''')
+   footer=page.locator('[data-presenter-footer]')
+   assert footer.locator('[data-mindex-version]').inner_text()=='Mindex 1.5.0 · 테스트'
+   assert footer.locator('.svc-bgm-panel').is_visible()
+   pop.locator('form input').focus()
+   page.evaluate("drawRail('owner')")
+   assert pop.locator('form input').evaluate('e=>e===document.activeElement')
+   page.evaluate("drawRail('other')")
+   assert pop.locator('form input').input_value().endswith('PL0123456789')
+   page.evaluate("()=>{bgmStatus('paused');document.getElementById('toastRegion').replaceChildren()}")
+   for height in (960,720):
+    page.set_viewport_size({'width':1280,'height':height})
+    page.wait_for_timeout(300)
+    assert footer.evaluate('e=>e.scrollWidth<=e.clientWidth+1')
+    if os.getenv('MINDEX_RAIL_SCREEN'):
+     page.locator('#mindexRightSidebar').screenshot(path=f'/tmp/mindex-rail-{engine}-{height}.png')
+   footer.locator('.svc-broadcast-settings').click()
+   assert page.evaluate('window.broadcastOpened && bgmCalls.length===4')
+   page.evaluate("()=>bgmStatus('offline')")
+   page.locator('[data-service-music-action="choose"]').click()
+   assert pop.locator('[data-link]').evaluate('e=>document.activeElement===e')
+   assert pop.locator('form').is_hidden()
    print('PASS',engine,'owner-bound slot seek, content-driven wrapping, both themes and 4 host widths',flush=True)
    browser.close()
 finally:server.shutdown()
