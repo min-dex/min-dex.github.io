@@ -119,6 +119,7 @@ class DesktopGate(unittest.TestCase):
         shards = jobs['upgrades']
         self.assertEqual(shards['needs'], ['native-plan', 'build'])
         self.assertFalse(shards['strategy']['fail-fast'])
+        self.assertEqual(shards['strategy']['max-parallel'], 2)
         self.assertEqual(jobs['upgrade-coverage']['needs'], ['build', 'upgrades'])
         self.assertEqual(jobs['upgrade-coverage']['name'], 'Verify complete upgrade matrix')
         matrix = shards['strategy']['matrix']['include']
