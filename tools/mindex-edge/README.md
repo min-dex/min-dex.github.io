@@ -871,6 +871,19 @@ device-access.mjs는 기존 기기 토큰을 개인 복구 및 재시도에만 �
 리디렉션하지 않는다. 관리자·Remote 권한은 이 경로에서 발급하지 않는다.
 개인 상태를 읽을 때 device_entries 인덱스로 해당 기기만 조회한다. 테스트 서버의
 mindex-device-rpc 메타 태그로만 활성화되고 공개 앱 설정은 바뀌지 않는다.
+연결 초안은 연결 시 입력한 별도 토큰으로 조회하고 저장한다. 연결이 성공할 때까지
+새 토큰을 기기에 저장하지 않는다. 개인 복구본과 연결 초안의 저장 영역은 분리한다.
+
+* private-inventory.sql과 python3 private-inventory.py는 원본과 D1의 비공개 기록
+  수, 버전 합계, 키와 버전의 전체 해시를 비교한다. 본문 동일성을 보증하지 않는다.
+* device-sync.mjs의 syncDevice는 기존 RPC로 선택한 기기의 변경만 가져온다.
+  전환 전 격리 조회 환경의 preCutoverSync에만 연결하고 이 환경은 저장을 거부한다.
+  RPC 시간 초과 시 전체 페이지의 버전이 같은지 확인한다. 삭제 표시는 유지한다.
+  D1 원복 기록을 시작하면 가져오기를 거부한다. 연결되지 않은 기기와 세션 기록은
+  최종 차단 후 별도로 대조해야 한다. 개인 토큰을 목록으로 모으거나 기록하지 않는다.
+* node test-device-sync.mjs는 로컬 모의 원본을 사용한다. --remote-read는 무작위
+  기기로 운영 빈 영역만 조회한다. --remote-lab은 합성 자료를 민덱스 전용 D1 검사
+  DB의 독립 테이블에서 검증한 후 정리한다. 두 옵션 모두 운영 DB에 쓰지 않는다.
 
 * node test-fence.mjs --browser 로 격리 PostgreSQL, Miniflare 및 앱의
   Chromium·WebKit 저장 경로를 검사한다. 기기 토큰 없는 일반 저장, 다른 기기의

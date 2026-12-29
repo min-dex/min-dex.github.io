@@ -18,9 +18,12 @@ function ref(kind,id) {
   return [kind,key(id)];
 }
 function unpack(row) {
+  return decodeRow(row,4194304);
+}
+function decodeRow(row,maxOutputLength) {
   if (!row) return null;
   const {packed,sha256,...meta}=row;
-  const raw=gunzipSync(Buffer.from(packed,'hex'),{maxOutputLength:4194304,chunkSize:65536});
+  const raw=gunzipSync(Buffer.from(packed,'hex'),{maxOutputLength,chunkSize:65536});
   if(!isUtf8(raw) || digest(raw)!==sha256) throw Error('INVALID_SNAPSHOT');
   const value=JSON.parse(raw.toString('utf8'));
   return Array.isArray(value)?value:{...meta,...value};
@@ -337,11 +340,11 @@ export function api({APP,BIBLE,HISTORY,BULLETIN_CLOCK,PRAISE_POLL,ROLLBACK_CAPTU
       requireInput((scope==='shared' && owner==='shared') ||
         (/^(device|session:[a-f0-9-]{36})$/.test(scope) && /^[0-9a-f]{64}$/.test(owner)));
       const condition=entry===null?'entry_key>? ORDER BY entry_key LIMIT 32':'entry_key=?';
-      const result=await APP.prepare('SELECT sha256,hex(payload) packed FROM imported_state WHERE owner_hash=? AND scope=? AND '+condition)
+      const result=await APP.prepare('SELECT entry_key,revision,sha256,hex(payload) packed FROM imported_state WHERE owner_hash=? AND scope=? AND '+condition)
         .bind(owner,scope,entry??after).all();
       return result.results.map(row=>{
-        const r=unpack(row);
-        requireInput(r.owner_hash===owner && r.scope===scope);
+        const r=decodeRow(row,8388608);
+        requireInput(r.owner_hash===owner && r.scope===scope && r.key===row.entry_key && Number(r.revision)===row.revision);
         return {key:r.key,value:r.value,revision:String(r.revision),requestId:r.request_id};
       });
     },
@@ -372,7 +375,7 @@ export function api({APP,BIBLE,HISTORY,BULLETIN_CLOCK,PRAISE_POLL,ROLLBACK_CAPTU
       const query=ids===null ? APP.prepare(base+' ORDER BY id').bind(source)
         : APP.prepare(base+' AND id IN (SELECT value FROM json_each(?)) ORDER BY id').bind(source,JSON.stringify(ids));
       const {results}=await query.all();
-      return results.map(row=>unpack(row));
+      return results.map(unpack);
     },
     async candidates(ids){
       requireInput(ids.length>0&&ids.length<=500);

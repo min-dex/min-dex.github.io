@@ -16,6 +16,28 @@ with sync_playwright() as pw:
     const send=deviceFetch(location.origin);
     const c=state.client;
     const client=createWorshipAtomicClient({rpc:(name,args)=>c.rpc(name,args),journal:sessionStorage});
+    const {createDraftHandoff}=await import('/mindex.draft-handoff.mjs');
+    const {createServerState}=await import('/mindex.server-state.mjs');
+    const rpc=async(name,args)=>{const r=await c.rpc(name,args);if(r.error)throw Error(name+' '+r.error.code+' '+r.error.message);return r};
+    const device=createServerState({rpc,token:'a'.repeat(64),scope:'device'});
+    await device.load();
+    if(!device.getItem('mindex.atomic.pending.v2:demo'))throw Error('draft missing');
+    if(await device.load({incremental:true}))throw Error('unexpected changes');
+    const page=await rpc('mindex_state_read_page_v1',{p_token:'a'.repeat(64),p_scope:'device',p_after:null});
+    if(page.error||!page.data.rows.some(row=>row.key==='mindex.atomic.pending.v2:demo'))throw Error('page missing');
+    const paired=createDraftHandoff({rpc,token:'c'.repeat(64),project:'fixture',author:crypto.randomUUID()});
+    await paired.select(['service:'+sid]);
+    if(n===3){
+     paired.publish('service',sid,{note:'shared by choice'});
+     await paired.flush();
+    }
+    await paired.refresh();
+    if(paired.list('service',sid)[0]?.draft.note!=='shared by choice')throw Error('paired draft missing');
+    const unrelated=createDraftHandoff({rpc,token:'d'.repeat(64),project:'fixture',author:'other'});
+    await unrelated.select(['service:'+sid]);
+    if(unrelated.list('service',sid).length)throw Error('unpaired disclosure');
+    await device.load({incremental:true});
+    if(device.keys().some(k=>k.startsWith('mindex.handoff.')))throw Error('mixed namespaces');
     const original=await client.read(sid);
     if(Number(original.revision)!==n)throw Error('baseline');
     const {sections,elements}=original;
@@ -30,4 +52,4 @@ with sync_playwright() as pw:
     if(Number(result.revision)!==n+1||result.service.title!=='app-'+n||result.service.source_ref.mindexServiceDocument.slides.length!==300)throw Error('app readback');
     if(await send('https://example.invalid/rest/v1/rpc/save_worship_service_v1',{method:'POST'}).then(()=>true,e=>e.message!=='UNTRUSTED_DEVICE_ENDPOINT'))throw Error('origin guard');
    }""",[sid,3+i])
-   print(engine.name,'PASS 300 slides')
+   print(engine.name,'PASS device delta, paging, paired and unrelated drafts, 300 slides')
