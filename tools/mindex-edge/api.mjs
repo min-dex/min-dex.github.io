@@ -17,7 +17,7 @@ function ref(kind,id) {
   requireInput(kinds.has(kind));
   return [kind,key(id)];
 }
-function unpack(row) {
+export function unpack(row) {
   return decodeRow(row,4194304);
 }
 function decodeRow(row,maxOutputLength) {

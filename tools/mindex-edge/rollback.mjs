@@ -5,7 +5,7 @@ import {gunzipSync} from 'node:zlib';
 import {isDeepStrictEqual as same} from 'node:util';
 import {verifyObject,publishMedia} from './rollback-media.mjs';
 export {uploadForRollback} from './rollback-media.mjs';
-import {api} from './api.mjs';
+import {api,unpack} from './api.mjs';
 import {readFile} from 'node:fs/promises';
 
 const check=(ok,msg)=>{if(!ok)throw Error(msg)};
@@ -83,22 +83,56 @@ async function inventory(db,bucket,files){
  check(!expected.size,'missing media');
 }
 
+const intentQuery='SELECT sha256,hex(payload) packed FROM worship_replay WHERE id=? AND revision=? AND request_id=?';
+// Only cache immutable compressed rows within one sealed attempt. Bound both the
+// total hex size and each D1 response. Large or historical rows use normal reads.
+async function preload(db,events){
+ const source=api({APP:db}),packed=new Map(),intents=new Map(),seen=new Set();
+ const ident=(kind,id,n)=>JSON.stringify([kind,id,n]);
+ let pending=[],bytes=0,remaining=16*1024*1024;
+ async function flush(){
+  if(!pending.length)return;
+  const batch=await db.batch(pending.map(x=>x.query));
+  check(batch.length===pending.length,'short rollback batch');
+  batch.forEach(({results},i)=>{
+   check(results.length===1,'missing rollback row');
+   const {map,key}=pending[i];
+   map.set(key,results[0]);
+  });
+  pending=[];bytes=0;
+ }
+ async function queue(map,key,size,query){
+  if(!size||size>750000||size>remaining)return;
+  if(bytes+size>750000||pending.length>=24)await flush();
+  pending.push({map,key,query});bytes+=size;remaining-=size;
+ }
+ for(const {kind,id,revision:n,request_id,seq,bytes:size,priorBytes,intentBytes} of events){
+  for(const [v,len] of [[n,size],[n-1,priorBytes]]){
+   const k=ident(kind,id,v);
+   if(!len||seen.has(k)||v<1)continue;
+   seen.add(k);
+   await queue(packed,k,len,db.prepare('SELECT revision,saved_at,sha256,hex(payload) packed FROM revisions WHERE kind=? AND id=? AND revision=?').bind(kind,id,v));
+  }
+  if(intentBytes)await queue(intents,seq,intentBytes,db.prepare(intentQuery).bind(id,n,request_id));
+ }
+ await flush();
+ return {intents,store:{...source,async read(kind,id,n){
+  const row=packed.get(ident(kind,id,n));
+  return row?unpack(row):source.read(kind,id,n);
+ }}};
+}
 async function plan(db){
  const base=await rows(db,'SELECT * FROM reverse_base');
  const initial=new Map(base.map(v=>[key(v),v.revision]));
  const cursor=new Map(initial);
- const events=await rows(db,`SELECT e.*,r.request_id AS rid,r.sha256 AS receipt_sha FROM reverse_events e
- LEFT JOIN revisions r USING(kind,id,revision) ORDER BY e.seq`);
- // Only immutable revisions within this sealed plan. Never share a result between attempts.
- const source=api({APP:db}),cache=new Map();
- const store={...source,async read(kind,id,revision){
-  const k=JSON.stringify([kind,id,revision]);
-  if(!cache.has(k)){
-   if(cache.size>=16)cache.delete(cache.keys().next().value);
-   cache.set(k,await source.read(kind,id,revision));
-  }
-  return cache.get(k);
- }};
+ const events=await rows(db,`SELECT e.*,r.request_id AS rid,r.sha256 AS receipt_sha,
+ length(r.payload) AS bytes,length(prev.payload) AS priorBytes,length(w.payload) AS intentBytes
+ FROM reverse_events e LEFT JOIN revisions r USING(kind,id,revision)
+ LEFT JOIN revisions prev ON prev.kind=e.kind AND prev.id=e.id AND prev.revision=e.revision-1
+ LEFT JOIN worship_replay w ON e.kind='worship' AND w.id=e.id AND w.revision=e.revision AND w.request_id=e.request_id
+ ORDER BY e.seq`);
+ const owners=new Map((await rows(db,'SELECT * FROM reverse_owners')).map(o=>[o.id,o]));
+ const {store,intents}=await preload(db,events);
  const byEvent=new Map(events.map(e=>[JSON.stringify([e.kind,e.id,e.revision,e.request_id]),e]));
  for(const row of await rows(db,'SELECT scope,request_id FROM reverse_groups')){
   const data=await db.prepare('SELECT sha256,hex(payload) raw FROM reverse_groups WHERE scope=? AND request_id=?').bind(row.scope,row.request_id).first();
@@ -122,7 +156,7 @@ async function plan(db){
  for(const [i,e] of events.entries()){
   const k=key(e),n=cursor.get(k)??0;
   if(e.kind==='settings'){
-   e.owner=await db.prepare('SELECT * FROM reverse_owners WHERE id=?').bind(e.id).first();
+   e.owner=owners.get(e.id);
    check(e.owner && hash(JSON.stringify([e.owner.device,e.owner.entry_key]))===e.id,'state identity');
    e.seed=e.request_id==='import-'+e.sha256;
   }
@@ -150,8 +184,7 @@ async function plan(db){
    }else check(body.requestId===e.request_id,'state receipt');
   }
   if(e.kind==='worship'){
-   const intent=await db.prepare('SELECT sha256,hex(payload) packed FROM worship_replay WHERE id=? AND revision=? AND request_id=?')
-    .bind(e.id,e.revision,e.request_id).first();
+   const intent=intents.get(e.seq)??await db.prepare(intentQuery).bind(e.id,e.revision,e.request_id).first();
    check(intent,'missing worship intent');
    const raw=gunzipSync(Buffer.from(intent.packed,'hex'),{maxOutputLength:4194304});
    check(hash(raw)===intent.sha256,'intent checksum');

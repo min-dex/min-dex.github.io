@@ -117,6 +117,24 @@ try{
  await APP.prepare('UPDATE reverse_events SET seq=19 WHERE seq=11').run();
  await assert.rejects(run(),/missing revision/);
  await APP.prepare('UPDATE reverse_events SET seq=11 WHERE seq=19').run();
+ // A partial response or corrupt snapshot must stop the attempt. A later retry
+ // must consult D1 again, even when the same immutable keys were just loaded.
+ for(const fault of ['short','corrupt']){
+  let hit=false;
+  const faulty={prepare:q=>APP.prepare(q),async batch(queries){
+   const batch=await APP.batch(queries);
+   if(!hit&&batch[0]?.results?.[0]?.packed){
+    hit=true;
+    if(fault==='short')return batch.slice(1);
+    batch[0].results[0].sha256='bad';
+   }
+   return batch;
+  }};
+  await assert.rejects(editorRollback({APP:faulty,VIDEO,target:storage}),fault==='short'?/short rollback batch/:/INVALID_SNAPSHOT/);
+  assert(hit);
+  assert.equal(await count(),original.service.save_revision??1);
+ }
+ console.log('PASS truncated and corrupt rollback batches rejected');
  const blockedResponse=await dispatch('mindex_bulletins?service_id=eq.'+sid+'&revision=eq.3',{content:{test:true},layout:{}},'PATCH');
  assert(!blockedResponse.ok);const blocked=await blockedResponse.json();assert(blocked.code);assert.equal(await API.revision('bulletin',sid),3);
  assert.equal((await API.drafts(createHash('sha256').update('a'.repeat(64)).digest('hex'),'bulletin',sid)).length,1);
