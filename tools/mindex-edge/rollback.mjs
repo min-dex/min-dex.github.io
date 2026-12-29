@@ -274,7 +274,7 @@ export async function rollback({APP,VIDEO,pg,target,legacyFence=false}){
 
 // Inject an already authorized Storage bucket. No service keys or login in this module.
 // Missing is the only error treated as absence. Never upsert, even on a lost response.
-export function storageTarget(bucket){
+export function storageTarget(bucket,privateArchive){
  const get=async path=>{
   const {data,error}=await bucket.download(path);
   if(error){
@@ -283,7 +283,7 @@ export function storageTarget(bucket){
   }
   return {size:data.size,httpMetadata:{contentType:data.type},body:data.stream()};
  };
- return {get,async head(path){
+ const target={get,async head(path){
   const file=await get(path);
   if(file)await file.body.cancel();
   return file;
@@ -294,6 +294,21 @@ export function storageTarget(bucket){
   if(error)throw Error('storage create failed');
   return true;
  }};
+ if(privateArchive){
+  check(privateArchive!==bucket,'separate archive required');
+  const archive=storageTarget(privateArchive);
+  target.verifyArchive=async file=>{await verifyObject(archive,file);return true};
+  // Operator only. Preserve the original even after a successful copy.
+  target.archiveCopy=async file=>{
+   if(!await archive.head(file.path)){
+    const source=await get(file.path);
+    check(source?.size===file.bytes&&source.httpMetadata.contentType===file.mime,'source metadata conflict');
+    await archive.put(file.path,source.body,{sha256:file.sha256,httpMetadata:source.httpMetadata});
+   }
+   return target.verifyArchive(file);
+  };
+ }
+ return target;
 }
 
 // Keep all user data out of SQL syntax, including dollar quotes and backslashes.
