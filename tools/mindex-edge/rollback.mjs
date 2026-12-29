@@ -21,6 +21,11 @@ export async function beginRollbackWindow(db){
  const sql=[journal.trim(),
   'CREATE TABLE reverse_window (id INTEGER PRIMARY KEY CHECK(id=1), sealed INTEGER NOT NULL)',
   'INSERT INTO reverse_window VALUES(1,0)',
+  // Preserve the pre-cutover manifest even if a client tries to remove both
+  // a file and its row. New uploads have a separate recovery journal.
+  ...['DELETE','UPDATE'].map(op=>`CREATE TRIGGER reverse_media_base_${op} BEFORE ${op} ON media_objects
+   WHEN NOT EXISTS(SELECT 1 FROM reverse_media WHERE path=OLD.path)
+   BEGIN SELECT RAISE(ABORT,'protected baseline media'); END`),
   'CREATE TABLE reverse_base AS SELECT kind,id,revision FROM heads WHERE '+tracked,
   'CREATE TABLE reverse_events (seq INTEGER PRIMARY KEY,kind TEXT,id TEXT,revision INTEGER,request_id TEXT,sha256 TEXT,UNIQUE(kind,id,revision))',
   'CREATE TABLE reverse_media (path TEXT PRIMARY KEY,bytes INTEGER NOT NULL,sha256 TEXT NOT NULL,mime TEXT NOT NULL,ready INTEGER NOT NULL)',
