@@ -80,6 +80,34 @@ function mock(records, {indexed=true, mode='', epoch='1'} = {}) {
 }
 const byId = client => client.calls.filter(call => call.name === 'get_praise_catalog_records_v1').flatMap(call => call.args.ids);
 (async () => {
+  // Never substitute corrupt or stale mirror bytes for the authoritative index.
+  const savedFetch = global.fetch;
+  try {
+    global.location = {origin:'https://min-dex.github.io'};
+    let requests = 0;
+    global.fetch = async (url,options) => {
+      requests++;
+      assert.equal(options.credentials,'omit');
+      assert.equal(options.redirect,'error');
+      return new Response('[]');
+    };
+    for (const manifest of ['12f09b83affc0a1d08748a82e364630e','later']) {
+      const mirror = mock(fixtureRecords('CONT-',1906),{epoch:'3'});
+      mirror.supabaseUrl = 'https://tdulobbnppmpiqqxbvqy.supabase.co';
+      const rpc = mirror.rpc;
+      mirror.rpc = async (name,args) => {
+        const r = await rpc(name,args);
+        if (r.data?.manifest) r.data.manifest = manifest;
+        return r;
+      };
+      await api.loadActivation(mirror,{cacheScope:'public',searchOnly:true,catalogOnly:true});
+      assert.equal(mirror.calls.filter(x=>x.name==='get_praise_catalog_index_v1').length,1);
+      assert.equal(requests,1);
+    }
+  } finally {
+    global.fetch = savedFetch;
+    delete global.location;
+  }
   const primed = mock(original);
   api.primeCatalog(primed);
   api.primeCatalog(primed);
