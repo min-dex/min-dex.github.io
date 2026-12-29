@@ -21,10 +21,11 @@ for(const form of [$('pairForm'),$('slidesSearch'),$('scriptureForm')]){
 const currentPreview=createPreview($('current'),'현재 슬라이드'),nextPreview=createPreview($('next'),'다음 슬라이드');
 let session,view=null,opening=false,ending=false,feedbackAction='',scriptureSubmission='';
 let client;
+if(location.origin==='https://min-dex.github.io')window.MINDEX_BACKEND='d1';
 if(window.MINDEX_BACKEND==='d1'){
  if(location.protocol!=='https:'&&location.hostname!=='127.0.0.1')throw Error('D1_GATEWAY_REQUIRED');
- const [{remoteClient},{deviceFetch}]=await Promise.all([import('./mindex.edge-client.mjs'),import('./mindex.device-fetch.mjs')]);
- client=window.supabase.createClient(location.origin,'mindex-edge',{
+ const [{remoteClient,edgeOrigin},{deviceFetch}]=await Promise.all([import('./mindex.edge-client.mjs'),import('./mindex.device-fetch.mjs')]);
+ client=window.supabase.createClient(edgeOrigin(),'mindex-edge',{
   auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},global:{fetch:deviceFetch(location.origin)}
  });
  Object.assign(client,remoteClient());

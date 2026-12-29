@@ -1,6 +1,19 @@
+export function edgeOrigin(){
+ if(location.hostname==='127.0.0.1')return location.origin;
+ if(location.origin==='https://min-dex.github.io'||(location.protocol==='file:'&&window.mindexElectron?.edgeRequest))
+  return 'https://mindex-gateway.mindex-b69.workers.dev';
+ throw Error('D1_GATEWAY_REQUIRED');
+}
+export async function transport(request){
+ if(new URL(request.url).origin!==edgeOrigin())throw Error('EDGE_ROUTE_DENIED');
+ if(location.protocol!=='file:')return fetch(request);
+ const result=await window.mindexElectron.edgeRequest({url:request.url,method:request.method,
+  headers:Object.fromEntries(request.headers),body:request.body?new Uint8Array(await request.arrayBuffer()):null});
+ return new Response(result.body,{status:result.status,headers:result.headers});
+}
 // Implements the channel subset consumed by mindex.remote-session.mjs.
 // Never put the room capability in a URL or retry an unacknowledged command.
-export function remoteClient(connect=path=>new WebSocket((location.hostname==='127.0.0.1'&&location.protocol==='http:'?'ws://':'wss://')+location.host+path)){
+export function remoteClient(connect=path=>new WebSocket(edgeOrigin().replace(/^http/,'ws')+path)){
  return {
   removeChannel:channel=>channel.unsubscribe(),
   channel(topic){

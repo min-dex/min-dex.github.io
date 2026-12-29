@@ -259,6 +259,11 @@
     </div>
 
     <script>
+      // Only the packaged controller and our Pages origin select the edge backend.
+      if (location.origin === 'https://min-dex.github.io' ||
+          (location.protocol === 'file:' && window.mindexElectron?.isDesktop && window.mindexElectron.edgeRequest)) {
+        window.MINDEX_BACKEND = "d1";
+      }
       // Only the loopback preview server inserts this marker. No URL overrides.
       if (location.hostname === "127.0.0.1" && document.querySelector('meta[name="mindex-local-d1"]')) {
         window.MINDEX_BACKEND = "local-d1";
@@ -273,16 +278,16 @@
       (() => {
         // Anonymous public snapshot, fetched alongside assets. The catalog loader
         // checks the live upstream manifest and SHA-256 before using any bytes.
-        if (location.origin === 'https://min-dex.github.io' && !location.hash && !location.search &&
+        if (window.MINDEX_BACKEND !== 'd1' && location.origin === 'https://min-dex.github.io' && !location.hash && !location.search &&
             window.MINDEX_SUPABASE?.url === 'https://tdulobbnppmpiqqxbvqy.supabase.co') {
           const digest = 'c309bb6ffae7208f1f13c7cd6c85f7f86ea2c56c8d495938f919d28170996bb6';
           globalThis.mindexPublicIndexBytes = fetch('https://mindex-catalog.mindex-b69.workers.dev/index/'+digest,
             {credentials:'omit',redirect:'error',referrerPolicy:'no-referrer'})
             .then(r=>r.ok ? r.arrayBuffer() : null).catch(()=>null);
         }
-        const fallbackVersion = "20261227-epiphany-150";
+        const fallbackVersion = "20261230-epiphany-151";
         globalThis.MINDEX_SINGLE_SONG_BOOTSTRAP_READY = true;
-        const compiledAppVersion = "20261227-epiphany-150";
+        const compiledAppVersion = "20261230-epiphany-151";
         // Pages staging fills this with content hashes of the published files.
         // Unchanged files then keep their URL across releases; source stays {}.
         const fallbackAssets = {};
@@ -504,7 +509,7 @@
         const versionPromise = resolveVersion();
         if (!document.documentElement.classList.contains("presenter-output-document") && window.MINDEX_SUPABASE?.url) {
           try {
-            const origin = new URL(window.MINDEX_SUPABASE.url).origin;
+            const origin = window.MINDEX_BACKEND === 'd1' ? 'https://mindex-gateway.mindex-b69.workers.dev' : new URL(window.MINDEX_SUPABASE.url).origin;
             const link = document.createElement("link");
             link.rel = "preconnect"; link.href = origin; link.crossOrigin = "anonymous";
             document.head.append(link);

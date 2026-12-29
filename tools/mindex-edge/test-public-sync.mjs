@@ -33,6 +33,26 @@ try{
  changed=true;await assert.rejects(run(),/source changed/);
  changed=false;assert.equal((await run()).worship.changed,1);
  data.mindex_bulletins=[];await assert.rejects(run(),/missing/);
+ const {syncPraise}=await import('./praise-sync.mjs');
+ const track={id:'sample',revision:1,metadata:{title:'Synthetic'}};
+ let entries=[[track.id,1]];
+ const source={rpc(name){return {data:({
+  get_praise_storage_status_v1:{phase:'native'},
+  get_praise_catalog_index_v1:{entries},get_single_praise_records_v1:[track]
+ })[name]}}};
+ const songs=(apply=false)=>syncPraise(source,APP,apply);
+ assert.equal((await songs()).changes,1);
+ assert.equal((await songs(true)).changes,0);
+ entries=[[track.id,2]];
+ await assert.rejects(songs(true),/source changed/);
+ track.revision=2;
+ assert.equal((await songs(true)).changes,0);
+ entries=[['different',1]];
+ await assert.rejects(songs(true),/unsafe praise/);
+ entries=[[track.id,1]];
+ await assert.rejects(songs(true),/unsafe praise/);
+ entries=[[track.id,3]];
  await beginRollbackWindow(APP);await assert.rejects(run(),/closed/);
- console.log('PASS sync 4 kinds, replay, concurrent change, deletion and rollback window protection');
+ await assert.rejects(songs(true),/unsafe praise/);
+ console.log('PASS praise snapshot and sync 4 kinds, replay, concurrent change, deletion and rollback window protection');
 }finally{await mf.dispose()}

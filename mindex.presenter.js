@@ -4088,10 +4088,8 @@ function preloadPresenterOutputImage(source, options = {}) {
     failed: false, priority: options.priority === "low" ? "low" : "high" };
   presenterOutputImagePreloadCache.set(normalized, record);
   record.promise = (async () => {
-    // Public uploads need a CORS-readable first decode for canvas contrast.
-    // Preserve display on hosts without CORS by using the ordinary retry.
+    // Read contrast via CORS first, then retry display without it.
     const publicBackground = /^https:\/\/[^/]+\/storage\/v1\/object\/public\/mindex-worship-media\/backgrounds\//i.test(normalized);
-    // Retry a transient failure once; a later explicit selection can retry again.
     for (let attempt = 0; attempt < 2; attempt += 1) {
       if (attempt) await new Promise((resolve) => window.setTimeout(resolve, 300));
       const image = new Image();

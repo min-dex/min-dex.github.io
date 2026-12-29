@@ -973,3 +973,34 @@ rollback.mjs는 쓰기가 닫힌 원복 시도 한 번에 한해 변경 버전�
   암호화 명령, 로그아웃과 변경 알림을 확인한다. node test-fence.mjs --browser는
   PostgreSQL에서 기존 앱 차단과 송출 보호, 브라우저 두 종류에서 저장과 복구를
   검사한다. 운영 PIN, 설치본 통신, 운영 데이터 최종 대조와 공개 검증은 별도다.
+
+### 게이트웨이 전환과 원복
+
+gateway.jsonc는 민덱스 계정의 비공개 조회 검사 전용이다. 공개 경로는 없고
+CUTOVER=preflight에서 쓰기와 소켓 연결을 거절한다. 이 모드에서는 원복 테이블을
+만들기 전이므로 원본 목록을 사용한다. 예배 목록은 본문과 이력을 제외하고
+각 필드의 존재 여부를 제공한다. 본문은 해당 예배를 열 때 조회한다.
+
+* check-public-sync.mjs는 기본으로 조회만 한다. --praise-only는 활성 곡 ID와
+  revision을 대조한다. --apply-replica를 함께 지정하면 원본이 앞선 곡만
+  복제본에 추가하고 다시 대조한다. 삭제, 역행, 원복 기록 시작 후에는 중단한다.
+  발급 ID 집합과 번호 카운터도 최종 동결 후 대조한다.
+* 앱의 d1 모드는 배포 설정으로만 지정한다. 기존 기기 저장 공간을 유지한다.
+  웹은 기존 Pages 출처만 허용하고 설치본은 등록된 창의 최상위 프레임에서만
+  고정 HTTPS 경로와 WebSocket을 허용한다. 일반 편집은 익명으로 유지한다.
+* 전환 직전 송출 중단 여부와 양쪽 원본 일치를 확인하고 기존 저장을 동결한다.
+  최종 차이를 반영하고 검증한 뒤에만 beginRollbackWindow를 실행한다.
+  활성 쓰기는 CUTOVER=active와 ROLLBACK_CAPTURE=1이 함께 필요하다.
+  찬양 생성, 판본 변경, 관계 변경과 삭제는 원 요청과 구성원을 같은 D1
+  트랜잭션에 기록하고 PostgreSQL 원복 시 그룹 앞뒤의 레코드를 대조한다.
+* 원복은 CUTOVER=media-only에서 신규 저장을 차단하고 공개 미디어 조회만
+  유지한다. 기존 Storage도 동결되므로 editorRollback의 target에는 별도
+  비공개 mindex-media-rollback-v1 버킷을 사용한다. 기존 미디어를 숨긴 경우에는
+  별도 원본 보관 증명도 필요하다. SQL을 먼저 ROLLBACK으로 검사한 뒤 같은
+  기록으로 COMMIT한다. 동결 해제 확인 후 finishMediaReplay에 같은 버킷을
+  escrow로, 원래 Storage 어댑터를 target으로 넘긴다. 기존 경로를 덮어쓰지 않고
+  크기, 형식과 해시를 대조한다. 새 URL을 참조하는 사본이 남아 있는 동안
+  게이트웨이 미디어 조회와 보관 파일을 유지한다.
+* 격리 검사는 이 디렉터리에서 node test-edge-gateway.mjs,
+  node test-public-sync.mjs, node test-fence.mjs --browser로 실행한다.
+  운영 PIN 입력, 설치본 실기, 실제 운영 동결과 게시 여부는 별도 확인한다.

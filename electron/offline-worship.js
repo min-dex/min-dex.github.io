@@ -23,6 +23,7 @@ function publicAsset(value) {
   if (!/^https:\/\//i.test(value)) throw Error(unavailable);
   const url = new URL(value);
   if (url.username || url.password || url.port) throw Error(unavailable);
+  if (url.hostname === "mindex-gateway.mindex-b69.workers.dev" && url.pathname.startsWith("/storage/v1/object/public/mindex-worship-media/")) return url;
   if (url.hostname === "tdulobbnppmpiqqxbvqy.supabase.co" && url.pathname.startsWith("/storage/v1/object/public/")) return url;
   if (url.hostname === "min-dex.github.io" && url.pathname.startsWith("/assets/")) return url;
   throw Error(unavailable);

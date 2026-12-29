@@ -2,6 +2,7 @@ const { contextBridge, ipcRenderer, webUtils } = require("electron");
 
 contextBridge.exposeInMainWorld("mindexElectron", {
   isDesktop: true,
+  edgeRequest: input => ipcRenderer.invoke('mindex:edge-request',input),
   bgm: (action,value) => ipcRenderer.invoke('mindex:bgm',action,value),
   onBgmState: callback => { ipcRenderer.on('mindex:bgm-state',(_,status)=>callback(status)); },
   getUiContent: () => ipcRenderer.invoke('mindex:ui-content'),

@@ -15,6 +15,16 @@ const dir=await mkdtemp(tmpdir()+'/mindex-sync-'),configPath=dir+'/wrangler.json
 let proxy;
 try{
  await writeFile(configPath,JSON.stringify({account_id,compatibility_date,name:'mindex-sync-check',d1_databases:[{...db,remote:true}]}),{mode:0o600});
- proxy=await getPlatformProxy({configPath,persist:false,remoteBindings:true,envFiles:[]});
+ proxy=await getPlatformProxy({configPath,persist:false,envFiles:[],remoteBindings:true,envFiles:[]});
+ if(process.argv.includes('--praise-only')){
+  const {syncPraise}=await import('./praise-sync.mjs');
+  const stats=await syncPraise(client,proxy.env.APP,process.argv.includes('--apply-replica'));
+  console.log(stats);
+  if(stats.changes||stats.extra)process.exitCode=2;
+ }else{
+ if(process.argv.includes('--apply-replica')){
+  await followPublic(client,proxy.env.APP,{rounds:1,apply:true});
+ }
  await followPublic(client,proxy.env.APP,{rounds:2,interval:10000,apply:false});
+ }
 }finally{await proxy?.dispose();await unlink(configPath);await rmdir(dir)}

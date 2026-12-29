@@ -53,7 +53,7 @@ test('main-process IPC accepts controller only and blocks install while presente
  const updater=new EventEmitter();updater.checkForUpdates=async()=>updater.emit('update-available',{version:'1.0.0'});
  updater.downloadUpdate=async()=>updater.emit('update-downloaded',{version:'1.0.0'});updater.quitAndInstall=()=>installed++;
  const display={id:1,bounds:{x:0,y:0,width:1920,height:1080}};
- const electron={app,session:{defaultSession:{webRequest:{onBeforeRequest(){}}}},BrowserWindow:Window,ipcMain:{handle:(k,h)=>handlers[k]=h,on:(k,h)=>handlers[k]=h},
+ const electron={app,session:{defaultSession:{webRequest:{onBeforeRequest(){},onBeforeSendHeaders(filter,hook){this.filter=filter;this.hook=hook}}}},BrowserWindow:Window,ipcMain:{handle:(k,h)=>handlers[k]=h,on:(k,h)=>handlers[k]=h},
   screen:Object.assign(new EventEmitter(),{getAllDisplays:()=>[display],getPrimaryDisplay:()=>display}),Menu:{getApplicationMenu:()=>null,buildFromTemplate:items=>({items}),setApplicationMenu:menu=>{applicationMenu=menu;}}};
  const broadcast = Object.assign(()=>{}, {isActive:()=>broadcastActive});
  const loadFromMain=require('node:module').createRequire(path.resolve(__dirname,'../electron/main.js'));
@@ -63,6 +63,17 @@ test('main-process IPC accepts controller only and blocks install while presente
  await new Promise(r=>setImmediate(r));
  assert.deepEqual(Array.from(applicationMenu.items,item=>item.role),['appMenu','fileMenu','editMenu','viewMenu','windowMenu']);
  const event={sender:windows[0].webContents,senderFrame:windows[0].webContents.mainFrame};
+ const wr=electron.session.defaultSession.webRequest;
+ const ws='wss://mindex-gateway.mindex-b69.workers.dev';
+ assert.deepEqual(wr.filter.urls,[ws+'/*']);
+ const before=(frame,url)=>new Promise(done=>wr.hook({webContents:event.sender,frame,url,
+  requestHeaders:{Origin:'null',Cookie:'test',Authorization:'test'}},done));
+ event.senderFrame.url='file:///fixture/index.html';
+ assert.deepEqual(await before({},ws+'/socket'),{cancel:true});
+ assert.deepEqual(await before(event.senderFrame,ws+'/other'),{cancel:true});
+ for(const path of ['/socket','/notices'])assert.deepEqual(await before(event.senderFrame,ws+path),
+  {requestHeaders:{Origin:'https://min-dex.github.io'}});
+ assert.throws(()=>handlers['mindex:edge-request']({sender:{},senderFrame:{}},{}),/EDGE_FRAME_DENIED/);
  for(const name of ["open-presenter","close-presenter","fullscreen-presenter","set-presenter-always-on-top","import-keynote-deck","check-for-updates"]){
   for(const foreign of [{sender:{}},{sender:event.sender,senderFrame:{}}])assert.equal((await handlers["mindex:"+name](foreign,{})).reason,"untrusted-window");
  }

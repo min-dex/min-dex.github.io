@@ -1,0 +1,91 @@
+// No public route until the verified release opens a rollback window.
+import access from './device-access.mjs';
+import {api} from './api.mjs';
+import {visibleMedia} from './media-retention.mjs';
+import {reserve,publishMedia} from './rollback-media.mjs';
+const origin='https://min-dex.github.io';
+const root='/storage/v1/object/',bucket='mindex-worship-media/';
+const fail=(status,message)=>Response.json({message},{status});
+const allow='content-type,prefer,accept,range,x-mindex-write,x-mindex-device,x-upsert,x-mindex-sha256,cache-control,accept-profile,content-profile,x-client-info';
+function key(path){
+ const value=decodeURIComponent(path);
+ if(!value||value.length>1000||/[\\\x00-\x1f]/.test(value)||value.split('/').some(k=>!k||k==='.'||k==='..'))throw Error('bad path');
+ return value;
+}
+async function read(req,env,path){
+ const file=env.CUTOVER==='preflight'?await env.APP.prepare('SELECT bytes,mime FROM media_objects WHERE path=?').bind(path).first():await visibleMedia(env.APP,path);
+ if(!file)return fail(404,'NOT_FOUND');
+ const size=file.bytes,range=req.headers.get('range');
+ const headers=new Headers({'Content-Type':file.mime||'application/octet-stream','Accept-Ranges':'bytes',
+  'Cache-Control':'no-store','Content-Security-Policy':"sandbox; default-src 'none'",'X-Content-Type-Options':'nosniff'});
+ let start=0,end=size-1;
+ if(range!==null){
+  const m=/^bytes=(\d*)-(\d*)$/.exec(range);
+  if(m?.[1]){start=Number(m[1]);if(m[2])end=Math.min(end,Number(m[2]))}
+  else if(m?.[2])start=Math.max(0,size-Number(m[2]));
+  else start=size;
+  if(start>end||!Number.isSafeInteger(start))return new Response(null,{status:416,headers:{'Content-Range':'bytes */'+size}});
+  headers.set('Content-Range','bytes '+start+'-'+end+'/'+size);
+ }
+ headers.set('Content-Length',String(end-start+1));
+ const obj=req.method==='HEAD'?await env.VIDEO.head(path):await env.VIDEO.get(path,range===null?{}:{range:{offset:start,length:end-start+1}});
+ if(!obj||obj.size!==size)return fail(503,'MEDIA_UNAVAILABLE');
+ return new Response(req.method==='HEAD'?null:obj.body,{headers,status:range===null?200:206});
+}
+async function upload(req,env,path){
+ if(req.headers.get('x-mindex-write')!=='1')return fail(409,'MINDEX_UPDATE_REQUIRED');
+ if(req.headers.get('x-upsert')==='true')return fail(409,'IMMUTABLE_MEDIA');
+ const bytes=Number(req.headers.get('content-length')),mime=req.headers.get('content-type');
+ const sha256=req.headers.get('x-mindex-sha256');
+ if(!req.body||!Number.isSafeInteger(bytes)||bytes<1||bytes>52428800)return fail(413,'MEDIA_SIZE');
+ if(!mime||!/^[-+.\w]+\/[-+.\w]+$/.test(mime)||!sha256||!/^[a-f0-9]{64}$/.test(sha256))return fail(400,'BAD_MANIFEST');
+ // Check the digest while streaming to a private temporary key. Malformed
+ // requests must not leave an unresolved reservation in the replay journal.
+ const temp='temp/'+crypto.randomUUID();
+ const staged=await env.STAGING.put(temp,req.body,{sha256,httpMetadata:{contentType:mime}});
+ try{
+  if(staged?.size!==bytes)return fail(400,'BAD_LENGTH');
+  const entry=await reserve(env.APP,path,bytes,mime,sha256);
+  if(!entry.ready){
+   const copy=await env.STAGING.get(temp,{onlyIf:{etagMatches:staged.etag}});
+   if(!copy?.body)return fail(503,'STAGING_LOST');
+   await env.VIDEO.put(path,copy.body,{sha256,onlyIf:{etagDoesNotMatch:'*'},httpMetadata:{contentType:mime}});
+  }
+  const meta=await env.VIDEO.head(path);
+  if(!meta||meta.size!==bytes||meta.checksums.toJSON().sha256!==sha256||meta.httpMetadata.contentType!==mime)return fail(409,'MEDIA_CONFLICT');
+  if(!entry.ready)await publishMedia(env.APP,entry);
+  if(!await visibleMedia(env.APP,path))return fail(409,'MEDIA_RETIRED');
+  return Response.json({Key:bucket+path});
+ }finally{await env.STAGING.delete(temp)}
+}
+async function route(req,env){
+ const url=new URL(req.url),path=url.pathname;
+ if(env.CUTOVER==='media-only'){
+  if(url.protocol!=='https:'||!['GET','HEAD'].includes(req.method)||!path.startsWith(root+'public/'+bucket))return fail(409,'MINDEX_UPDATE_REQUIRED');
+  return read(req,env,key(path.slice((root+'public/'+bucket).length)));
+ }
+ const preview=env.CUTOVER==='preflight';
+ if(preview){
+  const safeRead=['GET','HEAD'].includes(req.method)&&/^\/(rest\/v1\/mindex_|storage\/v1\/object\/public\/)/.test(path);
+  const safeRpc=req.method==='POST'&&/^\/rest\/v1\/rpc\/(get_|search_|mindex_remote_outputs$|mindex_monitor_presence$)/.test(path);
+  if(!safeRead&&!safeRpc)return fail(403,'PREFLIGHT_READ_ONLY');
+ }
+ if((!preview&&(env.CUTOVER!=='active'||env.ROLLBACK_CAPTURE!=='1'))||url.protocol!=='https:')return fail(503,'CUTOVER_CLOSED');
+ if(['GET','HEAD'].includes(req.method)&&path.startsWith(root+'public/'+bucket))return read(req,env,key(path.slice((root+'public/'+bucket).length)));
+ if(req.headers.get('origin')!==origin)return fail(403,'ORIGIN_DENIED');
+ if(req.method==='OPTIONS')return new Response(null,{status:204,headers:{'Access-Control-Allow-Headers':allow,'Access-Control-Allow-Methods':'GET, HEAD, POST, PATCH, DELETE','Access-Control-Max-Age':'300'}});
+ if(path.startsWith(root+bucket)&&req.method==='POST')return upload(req,env,key(path.slice((root+bucket).length)));
+ return access.fetch(req,{API:api(env),APP_ORIGIN:origin,DIRECT:preview?undefined:env.APP,REALTIME:env.REALTIME});
+}
+export default {async fetch(req,env){
+ let r;
+ try{r=await route(req,env)}catch{r=fail(503,'EDGE_UNAVAILABLE')}
+ if(r.status===101)return r;
+ const headers=new Headers(r.headers);
+ headers.set('Vary','Origin');
+ if(req.headers.get('origin')===origin){
+  headers.set('Access-Control-Allow-Origin',origin);
+  headers.set('Access-Control-Expose-Headers','content-range,retry-after,x-mindex-d1');
+ }
+ return new Response(r.body,{headers,status:r.status});
+}};

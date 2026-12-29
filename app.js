@@ -739,8 +739,8 @@ async function init() {
   state.config = readConfig(linkParams);
   const legacyProject = safeStorageGet("local", STORAGE.url, "");
   if (window.MINDEX_BACKEND === "d1") {
-    const { remoteClient } = await import("./mindex.edge-client.mjs");
-    connectClient(remoteClient());
+    const { remoteClient, edgeOrigin } = await import("./mindex.edge-client.mjs");
+    connectClient(remoteClient(), edgeOrigin());
   } else connectClient();
   if (state.client) {
     if (!isAuthRequired() && globalThis.MINDEX_SINGLE_SONG_BOOTSTRAP_READY === true) globalThis.MindexSingleSong?.primeCatalog?.(state.client);
@@ -2844,7 +2844,7 @@ function rememberConfig(config) {
 let d1PausedUntil = 0;
 async function fetchD1Rest(input, init) {
   const url = new URL(input.url || input, location.href);
-  if (url.origin !== location.origin || !url.pathname.startsWith("/rest/v1/")) return fetch(input, init);
+  if (window.MINDEX_BACKEND !== "d1" && (url.origin !== location.origin || !url.pathname.startsWith("/rest/v1/"))) return fetch(input, init);
   const realtime = /^\/rest\/v1\/rpc\/mindex_(remote_|monitor_)/.test(url.pathname);
   if (!realtime && Date.now() < d1PausedUntil) {
     return Response.json({code:"D1_DAILY_LIMIT", message:"DB 일일 한도에 도달했습니다. 저장을 완료하지 못했습니다."},
@@ -2861,7 +2861,7 @@ async function fetchD1Rest(input, init) {
   return response;
 }
 
-function connectClient(edge) {
+function connectClient(edge, endpoint) {
   state.scripturesLoaded = false;
   state.connectionError = "";
   if (!state.config.url || !state.config.anonKey) {
@@ -2878,8 +2878,8 @@ function connectClient(edge) {
 
   try {
     // Keep the storage namespace stable. Never let an edge client fall through to the old database.
-    if (window.MINDEX_BACKEND === "d1" && (!edge || (location.protocol !== "https:" && location.hostname !== "127.0.0.1"))) throw Error("D1_GATEWAY_REQUIRED");
-    state.client = window.supabase.createClient(edge ? location.origin : state.config.url, edge ? "mindex-edge" : state.config.anonKey, {
+    if (window.MINDEX_BACKEND === "d1" && (!edge || !endpoint)) throw Error("D1_GATEWAY_REQUIRED");
+    state.client = window.supabase.createClient(edge ? endpoint : state.config.url, edge ? "mindex-edge" : state.config.anonKey, {
       auth: {
         persistSession: state.config.authRequired,
         autoRefreshToken: state.config.authRequired,

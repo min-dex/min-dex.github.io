@@ -1,4 +1,5 @@
 from playwright.sync_api import sync_playwright
+from pathlib import Path
 import sys
 origin,sid=sys.argv[1:]
 assert origin.startswith('http://127.0.0.1:')
@@ -101,3 +102,46 @@ with sync_playwright() as pw:
    }""",[sid,i])
    print(engine.name,'PASS offline bulletin draft and reconnect retry')
    print(engine.name,'PASS device delta, paging, paired and unrelated drafts, 300 slides')
+
+   import faulthandler
+   faulthandler.dump_traceback_later(24,exit=True)
+   page.close()
+   page=browser.new_page(service_workers='block')
+   web='https://min-dex.github.io'
+   edge='https://mindex-gateway.mindex-b69.workers.dev'
+   blocked=[]
+   from http.client import HTTPConnection
+   def local(route,path):
+    request=route.request
+    conn=HTTPConnection('127.0.0.1',int(origin.rsplit(':',1)[-1]),timeout=12)
+    try:
+     headers={k:v for k,v in request.headers.items() if k not in ('host','connection','content-length')}
+     conn.request(request.method,path,request.post_data_buffer,headers)
+     resp=conn.getresponse()
+     route.fulfill(status=resp.status,headers={k:v for k,v in resp.getheaders() if k.lower() not in ('connection','keep-alive','transfer-encoding')},body=resp.read())
+    finally:conn.close()
+   def stage(route):
+    url=route.request.url
+    if url==web+'/':
+     return route.fulfill(path=Path('../../index.html'),content_type='text/html')
+    if url.startswith(web+'/'):
+     return local(route,url[len(web):])
+    if url.startswith(edge+'/rest/v1/'):
+     return local(route,'/edge'+url[len(edge):])
+    blocked.append(url.split('/')[2])
+    route.abort()
+   page.route('**/*',stage)
+   page.route_web_socket('**/*',lambda ws:None)
+   page.goto(web+'/',wait_until='domcontentloaded')
+   page.wait_for_function("typeof state!=='undefined' && !!state.client",timeout=15000)
+   page.evaluate('''async id=>{
+    if(window.MINDEX_BACKEND!=='d1')throw Error('backend');
+    const result=await state.client.rpc('get_worship_service_v1',{sid:id});
+    if(result.data?.service?.id!==id)throw Error('gateway '+result.error?.message);
+   }''',sid)
+   page.goto('about:blank',timeout=6000)
+   faulthandler.cancel_dump_traceback_later()
+   page.context.set_offline(True)
+   page.wait_for_url("about:blank",timeout=6000)
+   assert not any(x.endswith('.supabase.co') for x in blocked)
+   print(engine.name,'PASS unmodified Pages entry and pinned gateway via isolated routes')

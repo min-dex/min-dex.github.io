@@ -8,7 +8,7 @@ import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
 import {api} from './api.mjs';
 import bridge from './bridge.mjs';
 import {drain,mirrorRevision} from './drain.mjs';
-import {editorRollback,beginRollbackWindow,rollback} from './rollback.mjs';
+import {finishMediaReplay,uploadForRollback,editorRollback,beginRollbackWindow,rollback} from './rollback.mjs';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {randomUUID,createHash} from 'node:crypto';
@@ -18,7 +18,7 @@ const db=await openWorshipTestDb({requirePostgres:true});
 const one=async(q,args=[],client=db)=>Object.values((await client.query(q,args)).rows[0])[0];
 const sid=randomUUID();
 let remote;
-const mf=new Miniflare(convertV4MiniflareOptions({workers:[{name:'isolated',modules:true,script:'export default {fetch(){return new Response(null,{status:404})}}',compatibilityDate:'2026-03-01',d1Databases:['APP'],r2Buckets:['VIDEO','TARGET']}]}));
+const mf=new Miniflare(convertV4MiniflareOptions({workers:[{name:'isolated',modules:true,script:'export default {fetch(){return new Response(null,{status:404})}}',compatibilityDate:'2026-03-01',d1Databases:['APP'],r2Buckets:['VIDEO','TARGET','LEGACY']}]}));
 try{
  await seedWorship({db,scalar:one,sid,section:randomUUID(),element:randomUUID(),slide:randomUUID(),song:randomUUID(),version:randomUUID()});
  await db.exec(`create schema storage; create table storage.objects(bucket_id text,name text);
@@ -27,6 +27,14 @@ try{
  `);
  for(const f of ['2026-09-23-bulletin-content-layout','2026-10-24-single-song-store-candidate','2026-10-16-bulletin-templates','2026-12-05-bulletin-monthly-schedule'])
   await db.exec(await readFile('../../migrations/'+f+'.sql','utf8'));
+ const lifecycle=(await readFile('../../migrations/2026-10-25-single-song-4444-resume.sql','utf8')).replaceAll('mindex_atomic.','mindex_atomic_lab.');
+ const part=(start,end)=>lifecycle.slice(lifecycle.indexOf(start),lifecycle.indexOf(end,lifecycle.indexOf(start)));
+ await db.exec(`alter table mindex_single_song.records drop constraint records_id_check;
+  alter table mindex_single_song.records add constraint records_id_check check(id ~ '^SONG-(CONT|CHLD)-[0-9]{4}-[0-9]{4}$');
+  alter table mindex_worship_elements add column if not exists praise_record_id text;
+  ${part('create table mindex_single_song.issued_ids','alter table mindex_single_song.issued_ids enable')}
+  ${part('create function mindex_single_song.history_references','revoke all on function mindex_single_song.history_references')}
+  ${part('create function public.mutate_single_praise_v1','alter function public.mutate_single_praise_v1')}`);
  const cal=randomUUID();
  await db.query("insert into mindex_sunday_calendar(id,date,youth_prayer) values($1,'2026-12-13','A')",[cal]);
  // App startup also creates upcoming services. Replay them against the same service types.
@@ -222,8 +230,30 @@ try{
  assert.equal(removed.deleted,true,removed.message);
  assert.equal((await remove()).replayed,true);
  await db.exec("create function pause_replay() returns trigger language plpgsql as $$begin raise exception 'crash';end$$; create trigger pause_replay before update on mindex_worship_services for each row execute function pause_replay()");
+ const legacy=await mf.getR2Bucket('LEGACY','isolated');
+ const mutate=req=>rpc('mutate_single_praise_v1',{req:{protocolVersion:1,requestId:randomUUID(),...req}});
+ const emptySong={operation:'create',prefix:'ccm',metadata:{title:'fixture'},content:{forms:[]}};
+ const firstTrack=await mutate(emptySong);
+ assert.equal(firstTrack.id,'SONG-CONT-0001-0001',firstTrack.message);
+ const secondTrack=await mutate({...emptySong,baseId:firstTrack.id,expectedRevisions:{[firstTrack.id]:1}});
+ assert.equal(secondTrack.id,'SONG-CONT-0001-0002',secondTrack.message);
+ const deleted=await mutate({operation:'delete',id:secondTrack.id,expectedRevisions:{[firstTrack.id]:2,[secondTrack.id]:1}});
+ assert.deepEqual(deleted.deleted,[secondTrack.id],deleted.message);
+ const mediaPath='services/test/after.mp4';
+ const copyMedia=()=>finishMediaReplay({APP,escrow:target,target:{
+  get:path=>legacy.get(path),head:path=>legacy.head(path),
+  async put(path,bytes,options){
+   await db.query("insert into storage.objects values('mindex-worship-media',$1)",[path]);
+   return legacy.put(path,bytes,options);
+  }
+ }});
+ await uploadForRollback(APP,VIDEO,mediaPath,Buffer.from('after'),'video/mp4');
+ await assert.rejects(copyMedia(),/journal not sealed/);
  const restore=()=>rollback({APP,VIDEO,target,pg:db,legacyFence:true});
  await assert.rejects(restore(),/crash/);
+ await assert.rejects(copyMedia(),/MINDEX_UPDATE_REQUIRED/);
+ assert.equal(await legacy.head(mediaPath),null);
+ assert.equal(await (await target.get(mediaPath)).text(),'after');
  assert.equal(await one('select frozen from mindex_cutover.control'),true);
  assert.equal(await one('select value from mindex_state_private.entries where key=$1',[old.key]),'old');
  const opts={APP,VIDEO,target};
@@ -307,5 +337,12 @@ try{
  assert.equal((await one(save,[pending])).committedRevision,browser?'6':'4');
  assert.equal((await one(save,[pending])).replayed,true);
  assert.equal((await read()).revision,browser?'6':'4');
+ assert.equal(Number(await one('select revision from mindex_single_song.records where id=$1',[firstTrack.id])),3);
+ assert.equal(await one('select deleted from mindex_single_song.issued_ids where id=$1',[secondTrack.id]),true);
+ assert.deepEqual(await copyMedia(),{files:1,copied:1});
+ assert.deepEqual(await copyMedia(),{files:1,copied:0});
+ assert.equal(await (await legacy.get(mediaPath)).text(),'after');
+ assert.equal(Number(await one("select count(*) from storage.objects where name=$1",[mediaPath])),1);
+ console.log('PASS frozen media escrow, restore and retry');
  console.log('PASS in-flight legacy write, barrier, stale client block, unrelated bucket, rollback retry and replay');
 }finally{try{await remote?.close()}finally{await mf.dispose();await db.close()}}

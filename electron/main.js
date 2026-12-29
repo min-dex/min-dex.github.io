@@ -478,6 +478,9 @@ app.whenReady().then(() => {
   const redirectPackMedia = mediaPackRedirect(appRoot(), [installedMedia, bundledMedia]);
   const redirectMedia = url => offlineWorship.redirect(url) || redirectPackMedia(url);
   const target = session.defaultSession;
+  if (!testIsolation) require('./edge-transport').install({
+    ipcMain,session:target,windows:()=>[mainWindow,presenterWindow],index:()=>pathToFileURL(indexPath()).href
+  });
   if (testIsolation) {
     testIsolation.redirectLocalMedia = redirectMedia;
   } else {

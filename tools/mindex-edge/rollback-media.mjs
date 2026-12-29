@@ -29,7 +29,7 @@ export async function publishMedia(db,m){
  ]);
 }
 
-async function reserve(db,path,size,mime,sha){
+export async function reserve(db,path,size,mime,sha){
  check(path && !path.startsWith('/') && !path.split('/').some(s=>!s||s==='.'||s==='..') && !path.includes('\\'),'invalid path');
  check(Number.isSafeInteger(size) && size>0 && mime && /^[0-9a-f]{64}$/.test(sha),'invalid upload');
  await db.prepare('INSERT INTO reverse_media SELECT ?,?,?,?,0 WHERE (SELECT sealed FROM reverse_window)=0 AND NOT EXISTS(SELECT 1 FROM media_objects WHERE path=?) ON CONFLICT(path) DO NOTHING')

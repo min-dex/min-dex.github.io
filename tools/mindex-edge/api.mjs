@@ -108,7 +108,7 @@ export function api({APP,BIBLE,HISTORY,BULLETIN_CLOCK,PRAISE_POLL,ROLLBACK_CAPTU
         .bind(scope,key(id),requestHash,...pack({body:result}))];
       if(ROLLBACK_CAPTURE==='1'&&linked){
         const deletion=scope==='delete:'+linked.serviceId;
-        requireInput((deletion||scope==='calendar')&&linked.requestId===id&&digest(Buffer.from(JSON.stringify(linked)))===requestHash);
+        requireInput((deletion||scope==='calendar'||scope==='songs'&&changes.length&&changes.every(c=>c.kind==='praise'))&&linked.requestId===id&&digest(Buffer.from(JSON.stringify(linked)))===requestHash);
         const group=changes.map(c=>[c.kind,c.id,c.expected+1,c.requestId??id]);
         batch.push(APP.prepare("INSERT INTO reverse_groups VALUES(?,?,?,unhex(?))")
           .bind(scope,id,...pack({linked,group})));

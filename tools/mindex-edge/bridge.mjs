@@ -57,7 +57,7 @@ function childDefaults(isSection,rows){
  if(isSection)return {...common,section_key:'',...(rows.some(r=>Object.hasOwn(r,'person'))?{person:''}:{})};
  return {...common,element_type:'plain_text',person:'',body:'',song_id:null,song_version_id:null,
   scripture_id:null,scripture_reference:'',asset:{},input_mode:'',content_state:{},review_status:'draft',
-  ...(rows.some(r=>Object.hasOwn(r,'praise_record_id'))?{praise_record_id:null}:{})};
+  praise_record_id:null};
 }
 async function worship(api,q,create,validate){
  const id=q.serviceId,n=create?0:Number(q.expectedRevision);
@@ -205,7 +205,7 @@ async function transaction(api,scope,id,q,plan){
  const old=await api.receipt(scope,id);
  if(old)return replay(old);
  const {changes,result,guards}=await plan();
- try{await api.atomic(scope,id,digest,changes,result,guards||[],scope==='calendar'||scope.startsWith('delete:')?q:null)}
+ try{await api.atomic(scope,id,digest,changes,result,guards||[],scope==='calendar'||scope==='songs'||scope.startsWith('delete:')?q:null)}
  catch(error){
   const concurrent=await api.receipt(scope,id);
   if(concurrent)return replay(concurrent);
@@ -607,7 +607,7 @@ async function table(api,name,method,params,p,direct,fixture=false){
  const eq=k=>params.get(k)?.match(/^eq\.(.+)$/)?.[1];
  if(method==='HEAD'&&name==='mindex_songs')return heads(api,'praise');
  if(method==='GET'&&['mindex_reference_links','mindex_scriptures','mindex_sunday_calendar','mindex_worship_templates','mindex_worship_template_items','mindex_worship_services_list','mindex_worship_services','mindex_worship_service_types','mindex_bible_translations','mindex_scripture_books'].includes(name)){
-  check([...params.keys()].every(k=>['select','order','offset','limit','id','is_active','date'].includes(k)),'UNSUPPORTED_FILTER');
+  check([...params.keys()].every(k=>['select','order','offset','limit','id','is_active','date'].includes(k)||k==='service_date'&&name.startsWith('mindex_worship_services')),'UNSUPPORTED_FILTER');
   let rows;
   if(name==='mindex_worship_services'&&eq('id')&&params.get('select')==='id,save_revision'&&
      [...params.keys()].every(k=>['select','id','limit','offset','order'].includes(k))&&typeof api.worshipHead==='function'){
@@ -630,14 +630,25 @@ async function table(api,name,method,params,p,direct,fixture=false){
    rows=await Promise.all(types.map(async h=>(await api.read('template',h.id,h.revision)).body));
    if(fixture&&!rows.length)rows=[{id:'fixture',display_name:'로컬 테스트 예배',short_name:'테스트',sort_order:1,config:{}}];
   }
-  else rows=(await bodies(api,'worship',await heads(api,'worship'),true)).map(service=>
-   ({...service,has_service_document:!!service.source_ref?.mindexServiceDocument}));
+  else {
+   const keys=eq('id')&&typeof api.worshipHead==='function'
+    ?[await api.worshipHead(eq('id'))].filter(Boolean).map(r=>({id:r.id,revision:Math.max(1,r.save_revision)}))
+    :await heads(api,'worship');
+   rows=await bodies(api,'worship',keys,true);
+   if(name==='mindex_worship_services_list')rows=rows.map(service=>{
+    const ref=service.source_ref;
+    if(ref==null)return {...service,has_service_document:null,has_service_document_history:null};
+    const {mindexServiceDocument,mindexServiceDocumentHistory,...source_ref}=ref;
+    return {...service,source_ref,has_service_document:Object.hasOwn(ref,'mindexServiceDocument'),
+     has_service_document_history:Object.hasOwn(ref,'mindexServiceDocumentHistory')};
+   });
+  }
   if(direct)rows=await direct.overlay(name,rows);
   if(eq('is_active'))rows=rows.filter(r=>String(r.is_active)===eq('is_active'));
-  for(const filter of params.getAll('date')){
+  for(const field of ['date','service_date'])for(const filter of params.getAll(field)){
    const [op,value]=filter.split('.');
    check(['in','gte','lte','eq'].includes(op)&&value);
-   rows=rows.filter(r=>op==='in'?value.slice(1,-1).split(',').includes(r.date):op==='gte'?r.date>=value:op==='lte'?r.date<=value:r.date===value);
+   rows=rows.filter(r=>op==='in'?value.slice(1,-1).split(',').includes(r[field]):op==='gte'?r[field]>=value:op==='lte'?r[field]<=value:r[field]===value);
   }
   if(params.has('id')){
    const ids=eq('id')?[eq('id')]:params.get('id').match(/^in\.\(([^)]+)\)$/)?.[1].split(',');

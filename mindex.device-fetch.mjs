@@ -1,9 +1,12 @@
-// Same-origin REST only. Keep the original project namespace across a backend change.
+import {edgeOrigin,transport} from './mindex.edge-client.mjs';
+// Explicit D1 mode only. Keep the original project namespace across a backend change.
 export function deviceFetch(project,send=fetch){
  const key='mindex.server.identity:'+project;
  return async(input,init)=>{
   const r=new Request(input,init),url=new URL(r.url);
-  if(url.origin!==location.origin||!url.pathname.startsWith('/rest/v1/')||!['GET','HEAD','POST','PATCH','DELETE'].includes(r.method)||
+  const edge=globalThis.MINDEX_BACKEND==='d1';
+  const media=edge&&url.pathname.startsWith('/storage/v1/object/mindex-worship-media');
+  if(url.origin!==(edge?edgeOrigin():location.origin)||(!media&&!url.pathname.startsWith('/rest/v1/'))||!['GET','HEAD','POST','PATCH','DELETE'].includes(r.method)||
    (url.protocol!=='https:'&&url.hostname!=='127.0.0.1'))throw Error('UNTRUSTED_DEVICE_ENDPOINT');
   let token=localStorage.getItem(key);
   // Pairing reads happen before the connection is stored on this device.
@@ -20,9 +23,17 @@ export function deviceFetch(project,send=fetch){
   if(!shared&&!known&&url.pathname.startsWith('/rest/v1/rpc/mindex_'))throw Error('DEVICE_REQUIRED');
   const headers=new Headers(r.headers);
   headers.delete('x-mindex-device');
-  if(known&&['POST','PATCH','DELETE'].includes(r.method))headers.set('x-mindex-device',token);
+  if(!media&&known&&['POST','PATCH','DELETE'].includes(r.method))headers.set('x-mindex-device',token);
   if(['POST','PATCH','DELETE'].includes(r.method))headers.set('x-mindex-write','1');
   headers.delete('authorization');headers.delete('apikey');
-  return send(new Request(r,{headers,redirect:'error',cache:'no-store',credentials:'omit'}));
+  if(media&&r.method==='POST'){
+   const file=headers.get('content-type')?.startsWith('multipart/form-data')?(await r.formData()).get(''):await r.blob();
+   if(!(file instanceof Blob)||!file.size||file.size>52428800)throw Error('MEDIA_SIZE');
+   headers.set('content-type',file.type.split(';')[0]||'application/octet-stream');
+   const digest=await crypto.subtle.digest('SHA-256',await file.arrayBuffer());
+   headers.set('x-mindex-sha256',Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join(''));
+   return transport(new Request(url,{method:'POST',body:file,headers,redirect:'error',credentials:'omit',signal:r.signal}));
+  }
+  return (edge?transport:send)(new Request(r,{headers,redirect:'error',cache:'no-store',credentials:'omit'}));
  };
 }

@@ -24,6 +24,8 @@ export function staticAsset(path,res,lab=false,device=false){
  if(file==='index.html'){
   // Remove the public catalog prefetch together with the live DB config.
   const html=content.toString()
+   .replace("window.MINDEX_BACKEND !== 'd1' && location.origin", "location.origin")
+   .replace("window.MINDEX_BACKEND === 'd1' ? 'https://mindex-gateway.mindex-b69.workers.dev' : ", "")
    .replace(/if \(location\.origin === 'https:\/\/min-dex\.github\.io' && !location\.hash && !location\.search &&[^{}]*?\{[^{}]*?globalThis\.mindexPublicIndexBytes = fetch\([^]*?\.catch\(\(\)=>null\);\s*\}/,'')
    .replace(/else window\.MINDEX_SUPABASE = \{[^}]+\};/,
    'else throw Error("Loopback only");').replace('<head>','<head><meta name="mindex-local-d1">');

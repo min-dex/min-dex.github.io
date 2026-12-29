@@ -1,6 +1,6 @@
 {
   "generator": "terser@5.44.0",
-  "version": "20261227-epiphany-150",
+  "version": "20261230-epiphany-151",
   "options": {
     "compress": false,
     "mangle": {
@@ -14,10 +14,10 @@
       "comments": "@license|@preserve|^!"
     }
   },
-  "source_sha256": "39832c15de2fdc3ef8f8a98368bc9bcd55122579dba96cbed3c02ab74f6f1451",
-  "runtime_sha256": "56b512c49f117c192678435e85e69bc86888c9b1acd1976b97baa244401fcf53",
-  "source_bytes": 1366278,
-  "runtime_bytes": 972186,
-  "source_gzip": 317460,
-  "runtime_gzip": 248179
+  "source_sha256": "a0b9dd08f645e6653337e05debf03ca10626221a6e5bc2d6ba4d5a0976830269",
+  "runtime_sha256": "57d32142d22144c970b7a920b0a221c07e1d487779c04452ac596e77fdcf95de",
+  "source_bytes": 1366283,
+  "runtime_bytes": 972164,
+  "source_gzip": 317457,
+  "runtime_gzip": 248163
 }
