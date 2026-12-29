@@ -10,7 +10,7 @@ export async function remoteFence({media=false}={}){
  const dir=await mkdtemp(join(tmpdir(),'mindex-fence-')),configPath=join(dir,'wrangler.jsonc');
  const prefix='f'+randomUUID().replaceAll('-','')+'_';
  const tables='reverse_direct_count reverse_direct_seed reverse_direct reverse_retired reverse_members reverse_groups reverse_window reverse_events reverse_base reverse_owners reverse_media worship_replay operation_receipts heads recovery media_objects imported_state import_catalog revisions'.split(' ');
- const names=new RegExp('\\b('+tables.join('|')+'|reverse_\\w+|device_entries|list_by_date)\\b','g');
+ const names=new RegExp('\\b('+tables.join('|')+'|reverse_\\w+|recovery_by_time|device_entries|list_by_date)\\b','g');
  let proxy,client;
  const close=async()=>{
   try{
