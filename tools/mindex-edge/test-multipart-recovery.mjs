@@ -1,3 +1,6 @@
+import {retireMedia,visibleMedia} from './media-retention.mjs';
+import {randomUUID} from 'node:crypto';
+import {uploadForRollback} from './rollback-media.mjs';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
@@ -35,11 +38,20 @@ try{
  await stage.delete(path);
  await put(m);
  await assert.rejects(put({...m,bytes:1}),/conflict/);
+ const deleted='services/test/retired.mp4';
+ const newFile=await uploadForRollback(APP,VIDEO,deleted,baseline,mime);
+ const receipt={path:deleted,sha256:newFile.sha256,requestId:randomUUID()};
+ assert.ok(await visibleMedia(APP,deleted));
+ await assert.rejects(retireMedia(APP,VIDEO,{...receipt,sha256:'0'.repeat(64)}),/version conflict/);
+ assert.deepEqual(await retireMedia(APP,VIDEO,receipt),await retireMedia(APP,VIDEO,receipt));
+ assert.equal(await visibleMedia(APP,deleted),null);
+ assert.ok(await VIDEO.head(deleted));
  const pg={query:async sql=>assert.match(sql,/^(BEGIN ISOLATION LEVEL SERIALIZABLE|COMMIT)$/)};
  for(const copied of [1,0]){
   const result=await rollback({APP,VIDEO,target,pg});
   assert.deepEqual(result,{events:0,applied:0,files:1,copied});
   await verifyObject(target,m);
+  assert.equal(await target.head(deleted),null);
  }
  console.log('PASS multipart bytes',bytes,'verified, protected base, corruption, replay and duplicate retry');
 }finally{await mf.dispose()}

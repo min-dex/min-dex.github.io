@@ -14,20 +14,26 @@ import {seedWorship} from './worship-fixture.mjs';
 const db=await openWorshipTestDb({requirePostgres:true});
 const one=async(q,args=[],client=db)=>Object.values((await client.query(q,args)).rows[0])[0];
 const sid=randomUUID();
+let remote;
 const mf=new Miniflare(convertV4MiniflareOptions({workers:[{name:'isolated',modules:true,script:'export default {fetch(){return new Response(null,{status:404})}}',compatibilityDate:'2026-03-01',d1Databases:['APP'],r2Buckets:['VIDEO','TARGET']}]}));
 try{
  await seedWorship({db,scalar:one,sid,section:randomUUID(),element:randomUUID(),slide:randomUUID(),song:randomUUID(),version:randomUUID()});
  await db.exec(`create schema storage; create table storage.objects(bucket_id text,name text);
- create table if not exists public.mindex_sunday_calendar(id uuid);
+ create table if not exists public.mindex_sunday_calendar(id uuid primary key,date date,notes text,children_prayer text,youth_prayer text,youth_offering_prayer text,young_adult_prayer text);
  create schema mindex_state_private;create table mindex_state_private.entries(owner_hash text,scope text,key text,value text,revision bigint,request_id uuid,request_digest text,updated_at timestamptz default now(),primary key(owner_hash,scope,key));
  `);
  for(const f of ['2026-09-23-bulletin-content-layout','2026-10-24-single-song-store-candidate','2026-10-16-bulletin-templates','2026-12-05-bulletin-monthly-schedule'])
   await db.exec(await readFile('../../migrations/'+f+'.sql','utf8'));
+ const cal=randomUUID();
+ await db.query("insert into mindex_sunday_calendar(id,date,youth_prayer) values($1,'2026-12-13','A')",[cal]);
+ await db.exec("insert into mindex_worship_service_types values('youth')");
+ await db.exec((await readFile('../../migrations/2026-10-18-department-assignee-links.sql','utf8')).replaceAll('mindex_atomic.','mindex_atomic_lab.'));
  const token='a'.repeat(64),digest=x=>createHash('sha256').update(x).digest('hex'),owner=digest(token);
  const old={owner_hash:owner,scope:'device',key:'mindex.atomic.pending.v2:demo',revision:7,value:'old',request_id:randomUUID()};
  await db.query('insert into mindex_state_private.entries(owner_hash,scope,key,value,revision,request_id) values($1,$2,$3,$4,$5,$6)',[owner,'device',old.key,old.value,old.revision,old.request_id]);
  await db.exec(await readFile('legacy-fence.sql','utf8'));
- const APP=await mf.getD1Database('APP','isolated');
+ if(process.argv.includes('--remote-lab'))remote=await (await import('./test-remote-fence.mjs')).remoteFence();
+ const APP=remote?.APP??await mf.getD1Database('APP','isolated');
  const VIDEO=await mf.getR2Bucket('VIDEO','isolated'),target=await mf.getR2Bucket('TARGET','isolated');
  await APP.batch((await readFile('app.sql','utf8')).split(';').filter(x=>x.trim()).map(x=>APP.prepare(x)));
  const read=()=>one('select public.get_worship_service_v1($1)',[sid]);
@@ -48,7 +54,7 @@ try{
  await db.query("update mindex_bulletin_monthly_schedules set events='during' where month='2026-12'");
  await db.exec(ack);
  assert.equal(await one('select count(*)::int from mindex_cutover.dirty'),1);
- const running=syncUntilFrozen(db,APP,{interval:20,signal:AbortSignal.timeout(12000)});
+ const running=syncUntilFrozen(db,APP,{interval:20,signal:AbortSignal.timeout(remote?90000:12000)});
  running.catch(()=>{});
  const a=await db.connect(),b=await db.connect();
  const update="update mindex_cutover.control set frozen=true where singleton";
@@ -78,6 +84,8 @@ try{
  },{requireFrozen:true});
  assert.equal(result.pending,0);
  assert.equal((await api({APP}).importedState(owner,'device'))[0].value,'old');
+ const roster=await one('select to_jsonb(c) from mindex_sunday_calendar c where id=$1',[cal]);
+ await api({APP}).save({kind:'calendar',id:cal,expected:0,requestId:randomUUID(),device:'seed',label:'mindex_sunday_calendar',sortKey:roster.date,body:roster});
  await beginRollbackWindow(APP);
  const API=api({APP,ROLLBACK_CAPTURE:'1',worshipReplay:true});
  const blockedRequest=new Request('https://local.invalid/rest/v1/rpc/save_worship_service_v1',{method:'POST',headers:{'x-device':owner},body:'{}'});
@@ -117,12 +125,39 @@ try{
  assert.equal((await read()).revision,'2');
  if(process.argv.includes('--browser'))await browserCheck(sid,env);
  assert.equal((await call(readOp,{sid},other)).status,200);
+ const serviceId=randomUUID(),section=randomUUID(),element=randomUUID();
+ const create={protocolVersion:1,serviceId,serviceDate:roster.date,serviceTypeId:'youth',requestId:randomUUID(),
+  metadataPatch:{title:'linked'},sections:[{id:section,patch:{title:'대표기도'}}],
+  elements:[{id:element,sectionId:section,patch:{person:'A',source_ref:{label:'대표기도'}}}],document:{sourceText:'roster'}};
+ const created=await rpc('create_worship_service_v1',{req:create});
+ assert.equal(created.committedRevision,'1',created.message);
+ const linked={calendarId:cal,requestId:randomUUID(),expected:'A',value:'B',field:'youth_prayer',requests:[
+  {protocolVersion:1,requestId:randomUUID(),serviceId,expectedRevision:'1',elementPatches:[{id:element,patch:{person:'B'}}],document:{sourceText:'after'}}]};
+ const change=()=>rpc('save_calendar_assignee_v1',{req:linked});
+ const changed=await change();
+ assert.equal(changed.calendar?.youth_prayer,'B',changed.message);
+ assert.equal((await change()).replayed,true);
+ const retired=randomUUID();
+ const temporary={...create,serviceId:retired,serviceTypeId:'fixture',requestId:randomUUID(),sections:[],elements:[]};
+ assert.equal((await rpc('create_worship_service_v1',{req:temporary})).committedRevision,'1');
+ await API.save({kind:'bulletin',id:retired,expected:0,requestId:randomUUID(),device:owner,label:'',body:{service_id:retired,revision:1,content:{test:true},layout:{}}});
+ const drop={serviceId:retired,requestId:randomUUID(),protocolVersion:1,expectedRevision:'1',confirmDelete:true};
+ const remove=()=>rpc('delete_worship_service_v1',{req:drop});
+ const removed=await remove();
+ assert.equal(removed.deleted,true,removed.message);
+ assert.equal((await remove()).replayed,true);
  await db.exec("create function pause_replay() returns trigger language plpgsql as $$begin raise exception 'crash';end$$; create trigger pause_replay before update on mindex_worship_services for each row execute function pause_replay()");
  const restore=()=>rollback({APP,VIDEO,target,pg:db,legacyFence:true});
  await assert.rejects(restore(),/crash/);
  assert.equal(await one('select frozen from mindex_cutover.control'),true);
  assert.equal(await one('select value from mindex_state_private.entries where key=$1',[old.key]),'old');
  const opts={APP,VIDEO,target};
+ if(!remote){
+  const originalHash=await APP.prepare("SELECT sha256 FROM reverse_groups WHERE scope='calendar'").first('sha256');
+  await APP.prepare("UPDATE reverse_groups SET sha256='bad' WHERE scope='calendar'").run();
+  await assert.rejects(editorRollback(opts),/group checksum/);
+  await APP.prepare("UPDATE reverse_groups SET sha256=? WHERE scope='calendar'").bind(originalHash).run();
+ }
  const script=await editorRollback(opts,{commit:true});
  const client=await db.connect();
  try{
@@ -132,6 +167,18 @@ try{
   assert.equal(await one('select value from mindex_state_private.entries where key=$1',[old.key]),'old');
  }finally{await client.end()}
  await db.exec('drop trigger pause_replay on mindex_worship_services');
+ const stale=await db.connect();
+ try{
+  await stale.query('begin');
+  await stale.query("update mindex_cutover.control set frozen=false");
+  await stale.query("update mindex_sunday_calendar set notes='concurrent' where id=$1",[cal]);
+  await stale.query("update mindex_cutover.control set frozen=true");
+  const body=script.slice(script.indexOf('DO $restore$'),script.lastIndexOf('COMMIT;'));
+  await assert.rejects(stale.query(body),/linked restore mismatch/);
+  await stale.query('rollback');
+ }finally{await stale.end()}
+ assert.equal(await one('select frozen from mindex_cutover.control'),true);
+ assert.equal((await read()).revision,'2');
  await db.exec(await editorRollback(opts));
  assert.equal(await one('select frozen from mindex_cutover.control'),true);
  await db.exec(script);
@@ -142,6 +189,12 @@ try{
  }finally{await again.end()}
  assert.equal(await one('select value from mindex_state_private.entries where key=$1',[old.key]),prepare.p_pending_value);
  assert.equal(await one('select value from mindex_state_private.entries where key=$1',[prepare.p_latest_key]),prepare.p_latest_value);
+ assert.equal(await one('select youth_prayer from mindex_sunday_calendar where id=$1',[cal]),'B');
+ assert.equal((await one('select public.get_worship_service_v1($1)',[serviceId])).elements[0].person,'B');
+ assert.equal(await one('select count(*)::int from mindex_worship_services where id=$1',[retired]),0);
+ assert.equal(await one('select count(*)::int from mindex_bulletins where service_id=$1',[retired]),0);
+ assert.equal(await one('select count(*)::int from mindex_atomic_lab.tombstones where service_id=$1',[retired]),1);
+ console.log('PASS create, linked roster, delete with bulletin, replay');
  const browser=process.argv.includes('--browser');
  assert.equal((await read()).service.title,browser?'app-4':'D1 saved');
  if(browser)assert.equal((await read()).elements.filter(e=>e.title==='추가 순서').length,1);
@@ -153,4 +206,4 @@ try{
  assert.equal((await one(save,[pending])).replayed,true);
  assert.equal((await read()).revision,browser?'6':'4');
  console.log('PASS in-flight legacy write, barrier, stale client block, unrelated bucket, rollback retry and replay');
-}finally{await mf.dispose();await db.close()}
+}finally{try{await remote?.close()}finally{await mf.dispose();await db.close()}}

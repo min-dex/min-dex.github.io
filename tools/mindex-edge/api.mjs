@@ -93,7 +93,7 @@ export function api({APP,BIBLE,HISTORY,BULLETIN_CLOCK,PRAISE_POLL,ROLLBACK_CAPTU
        .bind(prefix.length+2,prefix.length+1,prefix+'-').first();
       return Number(last||0)+1;
     },
-    async atomic(scope,id,requestHash,changes,result,guards=[]){
+    async atomic(scope,id,requestHash,changes,result,guards=[],linked=null){
       // SQLite rolls the entire batch back if any expected revision is stale.
       // Immutable revisions retain deletion checkpoints, but only heads are listed.
       const pack=value=>{
@@ -103,6 +103,17 @@ export function api({APP,BIBLE,HISTORY,BULLETIN_CLOCK,PRAISE_POLL,ROLLBACK_CAPTU
       };
       const batch=[APP.prepare('INSERT INTO operation_receipts VALUES(?,?,?,?,unhex(?))')
         .bind(scope,key(id),requestHash,...pack({body:result}))];
+      if(ROLLBACK_CAPTURE==='1'&&linked){
+        const deletion=scope==='delete:'+linked.serviceId;
+        requireInput((deletion||scope==='calendar')&&linked.requestId===id&&digest(Buffer.from(JSON.stringify(linked)))===requestHash);
+        const group=changes.map(c=>[c.kind,c.id,c.expected+1,c.requestId??id]);
+        batch.push(APP.prepare("INSERT INTO reverse_groups VALUES(?,?,?,unhex(?))")
+          .bind(scope,id,...pack({linked,group})));
+        for(const [kind,doc,revision,request] of group){
+          batch.push(APP.prepare("INSERT INTO reverse_members VALUES(?,?,?,?,?,?)")
+            .bind(kind,doc,revision,request,scope,id));
+        }
+      }
       for(const [kind,stamp] of guards){
         requireInput(['worship','praise'].includes(kind));
         batch.push(APP.prepare("SELECT CASE WHEN json_group_array(json_array(id,revision))=? THEN 1 ELSE json('stale') END FROM (SELECT id,revision FROM heads WHERE kind=? ORDER BY id)")

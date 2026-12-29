@@ -3,7 +3,7 @@ import {createHash,randomBytes} from 'node:crypto';
 import bridge from './bridge.mjs';
 const digest=s=>createHash('sha256').update(s).digest('hex');
 const deny=(status,message)=>Response.json({code:'MDEVICE',message},{status,headers:{'Cache-Control':'no-store'}});
-const routes=new Set(['get_worship_service_v1','get_worship_service_if_changed_v1','save_worship_service_v1',
+const routes=new Set(['create_worship_service_v1','delete_worship_service_v1','save_calendar_assignee_v1','get_department_assignee_context_v1','get_worship_service_v1','get_worship_service_if_changed_v1','save_worship_service_v1',
  'mindex_worship_prepare_v1','mindex_worship_snapshot_prepare_v1','mindex_state_read_v1','mindex_state_write_v1']);
 export default {async fetch(req,{API,APP_ORIGIN}){
  const url=new URL(req.url);

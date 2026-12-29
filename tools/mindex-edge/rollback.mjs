@@ -1,3 +1,4 @@
+import {verifyRetirements} from './media-retention.mjs';
 // Trusted offline coordinator. No public endpoint or credential lookup.
 import {createHash} from 'node:crypto';
 import {gunzipSync} from 'node:zlib';
@@ -9,7 +10,7 @@ import {readFile} from 'node:fs/promises';
 
 const check=(ok,msg)=>{if(!ok)throw Error(msg)};
 const hash=b=>createHash('sha256').update(b).digest('hex');
-const tracked="kind IN ('worship','praise','bulletin','schedule','template','settings')";
+const tracked="kind IN ('calendar','worship','praise','bulletin','schedule','template','settings')";
 const key=x=>x.kind+':'+x.id;
 const rows=async(db,sql,...args)=>(await db.prepare(sql).bind(...args).all()).results;
 const heads=db=>rows(db,'SELECT kind,id,revision FROM heads WHERE '+tracked+' ORDER BY kind,id');
@@ -32,20 +33,28 @@ export async function beginRollbackWindow(db){
   `CREATE TRIGGER reverse_owner BEFORE INSERT ON revisions WHEN NEW.kind='settings'
    AND NOT EXISTS(SELECT 1 FROM reverse_owners WHERE id=NEW.id)
    BEGIN SELECT RAISE(ABORT,'unmapped state'); END`,
+  'CREATE TABLE reverse_groups(scope TEXT,request_id TEXT,sha256 TEXT,payload BLOB,PRIMARY KEY(scope,request_id))',
+  'CREATE TABLE reverse_members(kind TEXT,id TEXT,revision INTEGER,request_id TEXT,scope TEXT,group_id TEXT,PRIMARY KEY(kind,id,revision),FOREIGN KEY(scope,group_id) REFERENCES reverse_groups(scope,request_id))',
   'CREATE TABLE reverse_events (seq INTEGER PRIMARY KEY,kind TEXT,id TEXT,revision INTEGER,request_id TEXT,sha256 TEXT,UNIQUE(kind,id,revision))',
+  'CREATE TABLE reverse_retired(path TEXT PRIMARY KEY,sha256 TEXT NOT NULL,request_id TEXT NOT NULL UNIQUE)',
   'CREATE TABLE reverse_media (path TEXT PRIMARY KEY,bytes INTEGER NOT NULL,sha256 TEXT NOT NULL,mime TEXT NOT NULL,ready INTEGER NOT NULL)',
   ...['INSERT','UPDATE'].map(op=>`CREATE TRIGGER reverse_intent_${op} AFTER ${op} ON heads
    WHEN NEW.kind='worship' AND NOT EXISTS(
     SELECT 1 FROM worship_replay w JOIN revisions r USING(id,revision,request_id)
     WHERE r.kind='worship' AND w.id=NEW.id AND w.revision=NEW.revision)
+   AND NOT EXISTS(SELECT 1 FROM reverse_members m WHERE m.kind=NEW.kind AND m.id=NEW.id AND m.revision=NEW.revision AND m.scope='calendar')
    BEGIN SELECT RAISE(ABORT,'missing worship intent'); END`),
   // A successful write outside the replay set would silently disappear on rollback.
   ...['INSERT','UPDATE'].map(op=>`CREATE TRIGGER reverse_scope_${op} BEFORE ${op} ON heads
-   WHEN NOT (NEW.${tracked}) BEGIN SELECT RAISE(ABORT,'unsupported rollback scope'); END`),
+   WHEN NOT (NEW.${tracked}) OR (NEW.kind='calendar' AND NOT EXISTS(
+    SELECT 1 FROM reverse_members m WHERE m.kind=NEW.kind AND m.id=NEW.id AND m.revision=NEW.revision AND m.scope='calendar'))
+   BEGIN SELECT RAISE(ABORT,'unsupported rollback scope'); END`),
   `CREATE TRIGGER reverse_scope_revision BEFORE INSERT ON revisions
-   WHEN NOT (NEW.${tracked}) BEGIN SELECT RAISE(ABORT,'unsupported rollback scope'); END`,
-  "CREATE TRIGGER reverse_no_delete BEFORE DELETE ON heads BEGIN SELECT RAISE(ABORT,'unsupported rollback deletion'); END",
-  "CREATE TRIGGER reverse_track AFTER INSERT ON revisions WHEN NEW.kind IN ('worship','praise','bulletin','schedule','template','settings') BEGIN SELECT CASE WHEN (SELECT sealed FROM reverse_window WHERE id=1) IS NOT 0 THEN RAISE(ABORT,'reverse window closed') END; INSERT INTO reverse_events(kind,id,revision,request_id,sha256) VALUES(NEW.kind,NEW.id,NEW.revision,NEW.request_id,NEW.sha256); END"];
+   WHEN NOT (NEW.${tracked}) OR (NEW.kind='calendar' AND NOT EXISTS(
+     SELECT 1 FROM reverse_members m WHERE m.kind=NEW.kind AND m.id=NEW.id AND m.revision=NEW.revision AND m.request_id=NEW.request_id AND m.scope='calendar'))
+   BEGIN SELECT RAISE(ABORT,'unsupported rollback scope'); END`,
+  "CREATE TRIGGER reverse_no_delete BEFORE DELETE ON heads WHEN NOT EXISTS(SELECT 1 FROM reverse_members m JOIN revisions r USING(kind,id,revision,request_id) WHERE m.kind=OLD.kind AND m.id=OLD.id AND m.revision=OLD.revision+1 AND m.scope='delete:'||OLD.id) BEGIN SELECT RAISE(ABORT,'unsupported rollback deletion'); END",
+  "CREATE TRIGGER reverse_track AFTER INSERT ON revisions WHEN NEW.kind IN ('calendar','worship','praise','bulletin','schedule','template','settings') BEGIN SELECT CASE WHEN (SELECT sealed FROM reverse_window WHERE id=1) IS NOT 0 THEN RAISE(ABORT,'reverse window closed') END; INSERT INTO reverse_events(kind,id,revision,request_id,sha256) VALUES(NEW.kind,NEW.id,NEW.revision,NEW.request_id,NEW.sha256); END"];
  await db.batch(sql.map(q=>db.prepare(q)));
 }
 
@@ -69,8 +78,38 @@ async function plan(db){
  const base=await rows(db,'SELECT * FROM reverse_base');
  const initial=new Map(base.map(v=>[key(v),v.revision]));
  const cursor=new Map(initial);
- const events=await rows(db,'SELECT * FROM reverse_events ORDER BY seq');
- const store=api({APP:db});
+ const events=await rows(db,`SELECT e.*,r.request_id AS rid,r.sha256 AS receipt_sha FROM reverse_events e
+ LEFT JOIN revisions r USING(kind,id,revision) ORDER BY e.seq`);
+ // Only immutable revisions within this sealed plan. Never share a result between attempts.
+ const source=api({APP:db}),cache=new Map();
+ const store={...source,async read(kind,id,revision){
+  const k=JSON.stringify([kind,id,revision]);
+  if(!cache.has(k)){
+   if(cache.size>=16)cache.delete(cache.keys().next().value);
+   cache.set(k,await source.read(kind,id,revision));
+  }
+  return cache.get(k);
+ }};
+ const byEvent=new Map(events.map(e=>[JSON.stringify([e.kind,e.id,e.revision,e.request_id]),e]));
+ for(const row of await rows(db,'SELECT scope,request_id FROM reverse_groups')){
+  const data=await db.prepare('SELECT sha256,hex(payload) raw FROM reverse_groups WHERE scope=? AND request_id=?').bind(row.scope,row.request_id).first();
+  const bytes=gunzipSync(Buffer.from(data.raw,'hex'),{maxOutputLength:4194304});
+  check(hash(bytes)===data.sha256,'group checksum');
+  const {linked,group}=JSON.parse(bytes),members=group.map(g=>byEvent.get(JSON.stringify(g)));
+  const receipt=await db.prepare('SELECT request_hash FROM operation_receipts WHERE scope=? AND request_id=?').bind(row.scope,row.request_id).first();
+  check(receipt?.request_hash===hash(JSON.stringify(linked)),'linked receipt mismatch');
+  check(linked.requestId===row.request_id&&members.length&&members.every((m,i)=>m&&!m.group&&m.seq===members[0].seq+i),'missing group member');
+  const root=members[0],deletion=row.scope==='delete:'+root.id;
+  if(deletion){
+   check(root.kind==='worship'&&linked.confirmDelete===true&&linked.serviceId===root.id&&linked.expectedRevision===String(root.revision-1),'invalid delete');
+   const bulletin=initial.has('bulletin:'+root.id)||events.some(e=>e.seq<root.seq&&e.kind==='bulletin'&&e.id===root.id);
+   check(members.length===(bulletin?2:1)&&(!bulletin||(members[1].kind==='bulletin'&&members[1].id===root.id)),'missing bulletin guard');
+  }else{
+   check(row.scope==='calendar'&&root.kind==='calendar'&&linked.calendarId===root.id&&linked.requests.length===members.length-1,'invalid calendar');
+   for(const e of members.slice(1))check(e.kind==='worship'&&linked.requests.some(r=>r.serviceId===e.id&&r.requestId===e.request_id&&r.expectedRevision===String(e.revision-1)),'invalid linked service');
+  }
+  for(const e of members)e.group={root,members,linked,deletion};
+ }
  for(const [i,e] of events.entries()){
   const k=key(e),n=cursor.get(k)??0;
   if(e.kind==='settings'){
@@ -84,11 +123,14 @@ async function plan(db){
    const baseRevision=initial.get(k);
    if(baseRevision===1 && (await store.read('worship',e.id,1)).body.service.save_revision===0)e.offset=1;
   }
-  const r=await db.prepare('SELECT request_id,sha256 FROM revisions WHERE kind=? AND id=? AND revision=?')
-   .bind(e.kind,e.id,e.revision).first();
-  check(r?.request_id===e.request_id&&r.sha256===e.sha256,'receipt mismatch');
+  check(e.rid===e.request_id&&e.receipt_sha===e.sha256,'receipt mismatch');
   const {body}=await store.read(e.kind,e.id,e.revision);
-  check(body && Number(body.revision)===e.revision,'invalid document or unsupported deletion');
+  if(e.group?.deletion){
+   check(n>0&&body===null,'invalid tombstone');cursor.delete(k);continue;
+  }
+  if(e.kind==='calendar')check(e.group&&body.id===e.id&&n>0,'invalid calendar record');
+  else check(body && Number(body.revision)===e.revision,'invalid document or unsupported deletion');
+  if(e.group)continue;
   if(e.kind==='settings'){
    check(e.owner.scope==='shared'?e.owner.owner_hash==='shared':
     /^(device|session:[a-f0-9-]{36})$/.test(e.owner.scope)&&/^[a-f0-9]{64}$/.test(e.owner.owner_hash),'invalid owner');
@@ -114,6 +156,7 @@ async function plan(db){
 
 function canonical(kind,b){
  if(!b)return null;
+ if(kind==='calendar'){const {updated_at,...row}=b;return row}
  if(kind==='settings')return {key:b.key,value:b.value,revision:String(b.revision),requestId:b.requestId};
  if(kind==='bulletin')return {service_id:b.service_id,revision:Number(b.revision),content:b.content,layout:b.layout};
  if(kind==='praise'||kind==='schedule')return b;
@@ -192,7 +235,8 @@ async function prepareRollback({APP,VIDEO,target}){
  await APP.prepare('UPDATE reverse_window SET sealed=1 WHERE NOT EXISTS(SELECT 1 FROM reverse_media WHERE ready=0)').run();
  check(await APP.prepare('SELECT sealed FROM reverse_window').first('sealed')===1,'pending uploads');
  const {events,store}=await plan(APP);
- const files=await rows(APP,'SELECT * FROM reverse_media ORDER BY path');
+ const hidden=await verifyRetirements(APP,VIDEO,target);
+ const files=(await rows(APP,'SELECT * FROM reverse_media ORDER BY path')).filter(m=>!hidden.has(m.path));
  check(!await APP.prepare('SELECT 1 FROM reverse_media r LEFT JOIN media_objects m USING(path) WHERE m.sha256 IS NOT r.sha256 OR m.mime IS NOT r.mime LIMIT 1').first(),'media metadata mismatch');
  await inventory(APP,VIDEO,files);
  let copied=0;
@@ -210,6 +254,12 @@ async function prepareRollback({APP,VIDEO,target}){
 export async function rollback({APP,VIDEO,pg,target,legacyFence=false}){
  const {events,store,files,copied}=await prepareRollback({APP,VIDEO,target});
  let applied=0;
+ if(events.some(e=>e.group)){
+  check(legacyFence,'linked rollback requires legacy fence');
+  try{await pg.query(rendered(await renderEvents(events,store),true))}
+  catch(err){await pg.query('ROLLBACK');throw err}
+  return {events:events.length,applied:events.filter(e=>!e.seed).length,files:files.length,copied};
+ }
  await pg.query('BEGIN ISOLATION LEVEL SERIALIZABLE');
  try{
   if(legacyFence){
@@ -260,6 +310,7 @@ function param(x){
 function currentSQL(e){
  const id=param(e.id);
  switch(e.kind){
+ case 'calendar':return "(select to_jsonb(c)-'updated_at' from public.mindex_sunday_calendar c where id="+id+"::uuid)";
  case 'settings':return '(select jsonb_build_object(\'key\',key,\'value\',value,\'revision\',revision::text,\'requestId\',request_id) from mindex_state_private.entries where owner_hash='+param(e.owner.owner_hash)+' and scope='+param(e.owner.scope)+' and key='+param(e.owner.entry_key)+')';
  case 'praise':return '(public.get_single_praise_records_v1(array['+id+'])->0)::jsonb';
  case 'schedule':return '(select to_jsonb(t) from public.mindex_bulletin_monthly_schedules t where month='+id+')';
@@ -274,6 +325,12 @@ function currentSQL(e){
 }
 export async function editorRollback(options,{commit=false}={}){
  const {events,store}=await prepareRollback(options);
+ return rendered(await renderEvents(events,store),commit);
+}
+function rendered(lines,commit){
+ return [...lines,'END $restore$;',commit?'COMMIT;':'ROLLBACK;'].join('\n');
+}
+async function renderEvents(events,store){
  const lines=["BEGIN ISOLATION LEVEL SERIALIZABLE;","SET LOCAL lock_timeout='2s';","SET LOCAL search_path=pg_catalog,public,pg_temp;",
  "DO $restore$ BEGIN","UPDATE mindex_cutover.control SET frozen=false WHERE singleton AND frozen;",
  "IF NOT FOUND THEN RAISE EXCEPTION 'legacy fence not held'; END IF;"];
@@ -283,6 +340,24 @@ export async function editorRollback(options,{commit=false}={}){
    const doc=n?canonical(e.kind,(await store.read(e.kind,e.id,n)).body):null;
    lines.push("IF "+currentSQL(e)+" IS DISTINCT FROM "+param(doc)+"::jsonb THEN RAISE EXCEPTION 'restore mismatch event "+e.seq+" revision "+n+"'; END IF;");
   };
+  if(e.group){
+   const {root,linked,members,deletion}=e.group;
+   if(e!==root)continue;
+   const guard=async(after)=>{
+    for(const m of members){
+     const doc=canonical(m.kind,(await store.read(m.kind,m.id,m.revision-(after?0:1))).body);
+     lines.push("IF "+currentSQL(m)+" IS DISTINCT FROM "+param(doc)+"::jsonb THEN RAISE EXCEPTION 'linked restore mismatch "+m.seq+"'; END IF;");
+    }
+   };
+   if(deletion&&members.length===1)lines.push("IF EXISTS(SELECT 1 FROM public.mindex_bulletins WHERE service_id="+param(root.id)+"::uuid) THEN RAISE EXCEPTION 'unexpected bulletin'; END IF;");
+   await guard(false);
+   const req=structuredClone(linked);
+   if(deletion&&root.offset)req.expectedRevision=String(root.revision-1-root.offset);
+   if(!deletion)for(const m of members.slice(1))if(m.offset)req.requests.find(r=>r.serviceId===m.id).expectedRevision=String(m.revision-1-m.offset);
+   lines.push("PERFORM public."+(deletion?'delete_worship_service_v1':'save_calendar_assignee_v1')+"("+param(req)+"::jsonb);");
+   await guard(true);
+   continue;
+  }
   await verify(v);
   if(e.seed)continue;
   await writeRevision(async(q,...args)=>{
@@ -301,6 +376,5 @@ export async function editorRollback(options,{commit=false}={}){
   },store,e,v);
   await verify(e.revision);
  }
- lines.push('END $restore$;',commit?'COMMIT;':'ROLLBACK;');
- return lines.join('\n');
+ return lines;
 }

@@ -71,7 +71,7 @@ async function worship(api,q,create,validate){
   for(const c of (create?q[key]:q['new'+suffix+'s'])||[]){
    const row=key==='sections'?{id:c.id,service_id:id}:{id:c.id,section_id:c.sectionId};
    check(c.id&&!a[key].some(r=>r.id===c.id));
-   if(!create&&validate)Object.assign(row,childDefaults(key==='sections',a[key]));
+   if(validate)Object.assign(row,childDefaults(key==='sections',a[key]));
    patch(row,c);a[key].push(row);
   }
   a[key]=a[key].filter(r=>!q['delete'+suffix+'Ids']?.includes(r.id));
@@ -80,6 +80,7 @@ async function worship(api,q,create,validate){
   const row=a.elements.find(r=>r.id===m.id);check(row);row.section_id=m.sectionId;
  }
  check(a.elements.every(e=>a.sections.some(s=>s.id===e.section_id)));
+ if(create&&validate)a.service={service_date_end:null,title:'',service_alias:'',status:'draft',worship_leader:'',praise_leader:'',template_id:null,template_modified:false,source_kind:'mindex',source_ref:{},notes:'',...a.service};
  patch(a.service,{patch:q.metadataPatch||{}});
  a.service.source_ref={...a.service.source_ref,mindexServiceDocument:q.document};
  if(validate)validate(a,q.document);
@@ -204,7 +205,7 @@ async function transaction(api,scope,id,q,plan){
  const old=await api.receipt(scope,id);
  if(old)return replay(old);
  const {changes,result,guards}=await plan();
- try{await api.atomic(scope,id,digest,changes,result,guards||[])}
+ try{await api.atomic(scope,id,digest,changes,result,guards||[],scope==='calendar'||scope.startsWith('delete:')?q:null)}
  catch(error){
   const concurrent=await api.receipt(scope,id);
   if(concurrent)return replay(concurrent);
@@ -272,11 +273,11 @@ async function calendarWrite(api,q){
    }
    for(const s of r.newSections||[]){
     check(!a.sections.some(e=>e.id===s.id)&&r.newElements?.some(e=>e.sectionId===s.id),'INVALID_ASSIGNEE_PATCH');
-    const row={id:s.id,service_id:r.serviceId};patch(row,s);a.sections.push(row);
+    const row={...childDefaults(true,a.sections),id:s.id,service_id:r.serviceId};patch(row,s);a.sections.push(row);
    }
    for(const e of r.newElements||[]){
     check(matches(e.patch)&&e.patch.person===q.value&&!a.elements.some(row=>row.id===e.id)&&a.sections.some(s=>s.id===e.sectionId),'INVALID_ASSIGNEE_PATCH');
-    const row={id:e.id,section_id:e.sectionId};patch(row,e);a.elements.push(row);
+    const row={...childDefaults(false,a.elements),id:e.id,section_id:e.sectionId};patch(row,e);a.elements.push(row);
    }
    check(a.elements.some(matches)&&a.elements.filter(matches).every(e=>e.person===q.value),'ASSIGNEE_POSTCONDITION_FAILED');
    const n=Number(a.revision);a.revision=String(n+1);
