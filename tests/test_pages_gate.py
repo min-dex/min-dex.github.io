@@ -127,7 +127,7 @@ class DesktopGate(unittest.TestCase):
         for row in matrix:
             target = row['target']
             self.assertEqual(row['platform'], target.split('-')[0])
-            self.assertEqual(row['os'], 'macos-15' if target == 'mac-arm64' else 'windows-latest')
+            self.assertEqual(row['os'], 'macos-26' if target == 'mac-arm64' else 'windows-latest')
             self.assertEqual(native.REQUIRED_CHECKS[f"Upgrade {target} {row['part']}"], native.UPGRADE_CHECKS)
         for name in native.UPGRADE_CHECKS:
             step = next(step for step in shards['steps'] if step.get('name') == name)

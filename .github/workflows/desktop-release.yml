@@ -446,9 +446,9 @@ jobs:
           - { os: windows-latest, target: win-x64, platform: win, part: 1 }
           - { os: windows-latest, target: win-x64, platform: win, part: 2 }
           - { os: windows-latest, target: win-x64, platform: win, part: 3 }
-          - { os: macos-15, target: mac-arm64, platform: mac, part: 0 }
-          - { os: macos-15, target: mac-arm64, platform: mac, part: 1 }
-          - { os: macos-15, target: mac-arm64, platform: mac, part: 2 }
+          - { os: macos-26, target: mac-arm64, platform: mac, part: 0 }
+          - { os: macos-26, target: mac-arm64, platform: mac, part: 1 }
+          - { os: macos-26, target: mac-arm64, platform: mac, part: 2 }
     steps:
       - uses: actions/checkout@v4
         with:
