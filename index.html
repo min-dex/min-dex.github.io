@@ -271,6 +271,15 @@
     </script>
     <script>
       (() => {
+        // Anonymous public snapshot, fetched alongside assets. The catalog loader
+        // checks the live upstream manifest and SHA-256 before using any bytes.
+        if (location.origin === 'https://min-dex.github.io' && !location.hash && !location.search &&
+            window.MINDEX_SUPABASE?.url === 'https://tdulobbnppmpiqqxbvqy.supabase.co') {
+          const digest = 'c309bb6ffae7208f1f13c7cd6c85f7f86ea2c56c8d495938f919d28170996bb6';
+          globalThis.mindexPublicIndexBytes = fetch('https://mindex-catalog.mindex-b69.workers.dev/index/'+digest,
+            {credentials:'omit',redirect:'error',referrerPolicy:'no-referrer'})
+            .then(r=>r.ok ? r.arrayBuffer() : null).catch(()=>null);
+        }
         const fallbackVersion = "20261227-epiphany-150";
         globalThis.MINDEX_SINGLE_SONG_BOOTSTRAP_READY = true;
         const compiledAppVersion = "20261227-epiphany-150";

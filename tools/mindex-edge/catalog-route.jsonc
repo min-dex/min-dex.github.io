@@ -1,0 +1,8 @@
+{
+ "name":"mindex-catalog",
+ "main":"catalog-route.mjs",
+ "compatibility_date":"2026-03-01",
+ "workers_dev":true,
+ "preview_urls":false,
+ "services":[{"binding":"SOURCE","service":"mindex-read-stage"}]
+}

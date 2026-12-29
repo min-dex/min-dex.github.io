@@ -431,6 +431,9 @@
     let records, catalog;
     if (status.catalogIndex === 1) {
       try {
+        if (!bootIndex && lightweight && cacheScope === 'public' && root.location?.origin === 'https://min-dex.github.io') {
+          bootIndex = await verifiedPublicIndex(client,status);
+        }
         const indexed = await readIndexedCatalog(client, status, previous, lightweight, bootIndex);
         catalog = indexPrivateRows(indexed);
         records = indexed;
@@ -492,6 +495,27 @@
       });
       return {...row,metadata:metadata[i],content:{...contents[i],forms}};
     });
+  }
+  // Only this verified, immutable list of public ID/revision pairs is mirrored.
+  // A different upstream manifest discards the anonymous prefetch.
+  async function verifiedPublicIndex(client,status) {
+    if (client.supabaseUrl !== 'https://tdulobbnppmpiqqxbvqy.supabase.co' ||
+        status.epoch !== '3' || status.manifest !== '12f09b83affc0a1d08748a82e364630e' ||
+        status.recordCount !== 1906 || !root.crypto?.subtle) return;
+    const digest = 'c309bb6ffae7208f1f13c7cd6c85f7f86ea2c56c8d495938f919d28170996bb6';
+    const early = root.mindexPublicIndexBytes;
+    if (!early) return;
+    let timer;
+    try {
+      const bytes = await Promise.race([early,new Promise(resolve=>{
+        timer = root.setTimeout(()=>resolve(null),250);
+      })]);
+      if (!bytes) return;
+      const hash = await root.crypto.subtle.digest('SHA-256',bytes);
+      if (Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('') !== digest) return;
+      return {epoch:status.epoch,manifest:status.manifest,entries:JSON.parse(new TextDecoder().decode(bytes))};
+    } catch { return; }
+    finally { root.clearTimeout(timer); }
   }
   async function readIndexedCatalog(client, status, previous, lightweight, bootIndex) {
     const result = bootIndex ? {data:bootIndex} : await catalogRequest(client,'get_praise_catalog_index_v1', {
