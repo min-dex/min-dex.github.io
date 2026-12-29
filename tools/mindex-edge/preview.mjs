@@ -22,9 +22,12 @@ export function staticAsset(path,res,lab=false,device=false){
  if(realpathSync(target)!==target)throw Error();
  let content=readFileSync(target);
  if(file==='index.html'){
-  const html=content.toString().replace(/else window\.MINDEX_SUPABASE = \{[^}]+\};/,
+  // Remove the public catalog prefetch together with the live DB config.
+  const html=content.toString()
+   .replace(/if \(location\.origin === 'https:\/\/min-dex\.github\.io' && !location\.hash && !location\.search &&[^{}]*?\{[^{}]*?globalThis\.mindexPublicIndexBytes = fetch\([^]*?\.catch\(\(\)=>null\);\s*\}/,'')
+   .replace(/else window\.MINDEX_SUPABASE = \{[^}]+\};/,
    'else throw Error("Loopback only");').replace('<head>','<head><meta name="mindex-local-d1">');
-  if(!html.includes('Loopback only')||!html.includes('<meta name="mindex-local-d1">')||html.includes('.supabase.co'))throw Error();
+  if(!html.includes('Loopback only')||!html.includes('<meta name="mindex-local-d1">')||html.includes('.supabase.co')||html.includes('.workers.dev'))throw Error();
   if(device)content=html.replace('<head>','<head><meta name="mindex-device-rpc">');
   else content=(lab?html.replace('<head>','<head><script src="/lab-channel.js"></script>'):html).replace('<title>','<title>[LOCAL D1] ');
  }
