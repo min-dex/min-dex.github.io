@@ -497,19 +497,20 @@
     });
   }
   // Only this verified, immutable list of public ID/revision pairs is mirrored.
-  // A different upstream manifest bypasses the mirror before any network access.
+  // A different upstream manifest discards the anonymous prefetch.
   async function verifiedPublicIndex(client,status) {
     if (client.supabaseUrl !== 'https://tdulobbnppmpiqqxbvqy.supabase.co' ||
         status.epoch !== '3' || status.manifest !== '12f09b83affc0a1d08748a82e364630e' ||
-        status.recordCount !== 1906 || !root.crypto?.subtle || !root.AbortController) return;
+        status.recordCount !== 1906 || !root.crypto?.subtle) return;
     const digest = 'c309bb6ffae7208f1f13c7cd6c85f7f86ea2c56c8d495938f919d28170996bb6';
-    const abort = new root.AbortController();
-    const timer = root.setTimeout(()=>abort.abort(),400);
+    const early = root.mindexPublicIndexBytes;
+    if (!early) return;
+    let timer;
     try {
-      const res = await root.fetch('https://mindex-catalog.mindex-b69.workers.dev/index/'+digest,
-        {credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:abort.signal});
-      if (!res.ok) return;
-      const bytes = await res.arrayBuffer();
+      const bytes = await Promise.race([early,new Promise(resolve=>{
+        timer = root.setTimeout(()=>resolve(null),250);
+      })]);
+      if (!bytes) return;
       const hash = await root.crypto.subtle.digest('SHA-256',bytes);
       if (Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('') !== digest) return;
       return {epoch:status.epoch,manifest:status.manifest,entries:JSON.parse(new TextDecoder().decode(bytes))};
