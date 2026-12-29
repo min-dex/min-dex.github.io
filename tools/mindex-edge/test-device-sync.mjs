@@ -33,7 +33,7 @@ try{
  }};
  const env={API:api({APP}),APP_ORIGIN:'https://fixture.invalid',preCutoverSync:t=>syncDevice(unreliable,source,t)};
  const query=(name,t=token)=>gateway.fetch(new Request(env.APP_ORIGIN+'/rest/v1/rpc/'+name,{
-  method:'POST',headers:{origin:env.APP_ORIGIN,'x-mindex-device':token,'content-type':'application/json'},
+  method:'POST',headers:{'x-mindex-write':'1',origin:env.APP_ORIGIN,'x-mindex-device':token,'content-type':'application/json'},
   body:JSON.stringify({p_scope:'device',p_token:t})}),env);
  assert.equal((await query('mindex_state_write_v1')).status,403);
  assert.equal((await query('mindex_state_read_v1','d'.repeat(64))).status,403);

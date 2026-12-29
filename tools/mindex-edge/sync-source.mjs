@@ -4,6 +4,8 @@ import {createHash} from 'node:crypto';
 import {isDeepStrictEqual as same} from 'node:util';
 import {setTimeout as sleep} from 'node:timers/promises';
 
+import {directTable,stageDirect} from './direct.mjs';
+const isDirect=r=>r.startsWith('public.')&&directTable(r.slice(7));
 const hashes=b=>createHash('sha256').update(b).digest('hex');
 const tables=new Map([
  ['public.mindex_bulletins',['bulletin','service_id']],
@@ -24,7 +26,10 @@ export async function syncBatch(pg,APP,options={}){
  const one=async(sql,...args)=>(await pg.query(sql,args)).rows[0]?.doc;
  const mirrored=new Set();
  return drain(pg,async({relation,key})=>{
-  if(relation==='mindex_state_private.entries'){
+  if(isDirect(relation)){
+   const {doc,sampled}=(await pg.query('select (select to_jsonb(t) from '+relation+' t where id=$1) doc,((extract(epoch from statement_timestamp())*1000000)::bigint)::text sampled',[key.id])).rows[0];
+   await stageDirect(APP,relation.slice(7),key.id,doc,sampled);
+  }else if(relation==='mindex_state_private.entries'){
    const row=await one('select to_jsonb(e) doc from mindex_state_private.entries e where owner_hash=$1 and scope=$2 and key=$3',key.owner_hash,key.scope,key.key);
    if(!row)throw Error('missing private source');
    await privateRecord(APP,row);
@@ -73,14 +78,16 @@ export async function applyEditorPage(APP,encoded){
  const stamps=new Set();
  for(const line of encoded){
   if(typeof line!=='string'||line.length>16777216||!/^[a-zA-Z0-9+/]+=*$/.test(line))throw Error('invalid row');
-  const {r,k,stamp,stamps:group=[stamp],sid,doc}=JSON.parse(Buffer.from(line,'base64').toString('utf8'));
-  if(!doc||!Array.isArray(group)||!group.length||stamps.size+group.length>500||
+  const {r,k,stamp,stamps:group=[stamp],sid,doc,sampled}=JSON.parse(Buffer.from(line,'base64').toString('utf8'));
+  if((!doc&&!isDirect(r))||!Array.isArray(group)||!group.length||stamps.size+group.length>500||
      (group.length>1&&(r!=='public.mindex_worship_services'||k.id!==sid)))throw Error('invalid group');
   for(const value of group){
    if(typeof value!=='string'||!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(value)||stamps.has(value))throw Error('missing or duplicate change');
    stamps.add(value);
   }
-  if(r==='mindex_state_private.entries'){
+  if(isDirect(r)){
+   await stageDirect(APP,r.slice(7),k.id,doc,sampled);
+  }else if(r==='mindex_state_private.entries'){
    if(k.key!==doc.key||k.scope!==doc.scope||k.owner_hash!==doc.owner_hash)throw Error('private key mismatch');
    await privateRecord(APP,doc);
   }else if(tables.has(r)){

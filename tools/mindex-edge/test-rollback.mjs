@@ -1,11 +1,11 @@
 // No remote bindings. This uses the same PG functions, REST adapter and D1 batches as the domain tests.
 import assert from 'node:assert/strict';
-import {randomUUID} from 'node:crypto';
+import {randomUUID,createHash} from 'node:crypto';
 import fs from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import {openWorshipTestDb} from '../../tests/helpers/worship-test-db.mjs';
 import {seedWorship} from './worship-fixture.mjs';
-import bridge from './bridge.mjs';
+import gateway from './device-access.mjs';
 import {api} from './api.mjs';
 import {editorRollback,beginRollbackWindow,uploadForRollback,rollback,storageTarget} from './rollback.mjs';
 const {Miniflare,convertV4MiniflareOptions}=createRequire(import.meta.url)('miniflare');
@@ -55,8 +55,18 @@ try{
   if(!r.ok)throw Error('rejected');
   return r.json();
  }]));
- const call=async(path,body,method='POST')=>(await bridge.fetch(new Request('https://local.invalid/rest/v1/'+path,
-  {method,body:JSON.stringify(body)}),{API})).json();
+ const origin='https://local.invalid';
+ const dispatch=(path,body,method='POST',current=true)=>gateway.fetch(new Request(origin+'/rest/v1/'+path,
+  {method,headers:{origin,'x-mindex-device':'a'.repeat(64),'content-type':'application/json',...(current?{'x-mindex-write':'1'}:{})},body:JSON.stringify(body)}),{API,APP_ORIGIN:origin});
+ const call=async(...args)=>{
+  const r=await dispatch(...args),result=await r.json();
+  assert(r.ok,result.message);return result;
+ };
+ for(const path of ['rpc/save_worship_service_v1','rpc/save_single_praise_record_v1','mindex_bulletins','mindex_bulletin_templates','mindex_bulletin_monthly_schedules']){
+  const r=await dispatch(path,{},'POST',false);
+  assert.equal(r.status,409);assert.equal((await r.json()).code,'MINDEX_UPDATE_REQUIRED');
+ }
+ console.log('PASS legacy writes blocked for worship, praise, bulletin, templates and schedules');
  const upload=async()=>{
   const r=await mf.dispatchFetch('http://caller.local/upload',{method:'POST',headers:{path:key},body:bytes});
   assert.equal(r.status,200);
@@ -107,9 +117,9 @@ try{
  await APP.prepare('UPDATE reverse_events SET seq=19 WHERE seq=11').run();
  await assert.rejects(run(),/missing revision/);
  await APP.prepare('UPDATE reverse_events SET seq=11 WHERE seq=19').run();
- const blocked=await call('mindex_bulletins?service_id=eq.'+sid+'&revision=eq.3',{content:{test:true},layout:{}},'PATCH');
- assert(blocked.code);assert.equal(await API.revision('bulletin',sid),3);
- assert.equal((await API.drafts('preview','bulletin',sid)).length,1);
+ const blockedResponse=await dispatch('mindex_bulletins?service_id=eq.'+sid+'&revision=eq.3',{content:{test:true},layout:{}},'PATCH');
+ assert(!blockedResponse.ok);const blocked=await blockedResponse.json();assert(blocked.code);assert.equal(await API.revision('bulletin',sid),3);
+ assert.equal((await API.drafts(createHash('sha256').update('a'.repeat(64)).digest('hex'),'bulletin',sid)).length,1);
  await assert.rejects(uploadForRollback(APP,VIDEO,key+'2',bytes,'video/mp4'),/sealed/);
  await VIDEO.put('orphan',bytes);await assert.rejects(run(),/untracked/);await VIDEO.delete('orphan');
  await VIDEO.delete(key);await assert.rejects(run(),/missing/);

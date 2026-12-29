@@ -18,7 +18,10 @@ with page as (
 ), batch as materialized (
  select * from grouped order by r,k limit 32
 ), source as (
- select r,k,stamps,sid,case r
+ select r,k,stamps,sid,((extract(epoch from statement_timestamp())*1000000)::bigint)::text as sampled,case r
+  when 'public.mindex_reference_links' then (select to_jsonb(t) from public.mindex_reference_links t where id=(k->>'id')::uuid)
+  when 'public.mindex_worship_import_sources' then (select to_jsonb(t) from public.mindex_worship_import_sources t where id=(k->>'id')::uuid)
+  when 'public.mindex_worship_service_types' then (select to_jsonb(t) from public.mindex_worship_service_types t where id=k->>'id')
   when 'public.mindex_bulletins' then (select to_jsonb(b) from public.mindex_bulletins b where service_id=(k->>'service_id')::uuid)
   when 'public.mindex_bulletin_templates' then (select to_jsonb(t) from public.mindex_bulletin_templates t where template_key=k->>'template_key')
   when 'public.mindex_bulletin_monthly_schedules' then (select to_jsonb(m) from public.mindex_bulletin_monthly_schedules m where month=k->>'month')

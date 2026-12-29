@@ -548,7 +548,7 @@ function project(row,field){
  check(/^(?:raw_payload|config|source_ref|metadata)(?:->>?\w+)+$/.test(path));
  return [alias,path.split(/->>?/).reduce((v,k)=>v?.[k],row)??null];
 }
-async function archive(api,name,method,params,p){
+async function archive(api,name,method,params,p,direct){
  const source=name==='mindex_worship_import_sources';
  const id=params.get('id')?.match(/^eq[.](.+)$/)?.[1];
  check([...params.keys()].every(k=>['select','id','order','offset','limit',...(source?['service_date','updated_at']:['candidate_level','import_source_id'])].includes(k)));
@@ -569,15 +569,16 @@ async function archive(api,name,method,params,p){
  if(source){
   check(!params.has('service_date')||params.get('service_date')==='not.is.null');
   const rows=id?[(await api.read('archive',id))?.body].filter(Boolean):await bodies(api,'archive',await heads(api,'archive'));
-  return paginate(rows.filter(r=>!params.has('service_date')||r.service_date!=null),params);
+  const merged=direct?await direct.overlay(name,rows,id):rows;
+  return paginate(merged.filter(r=>!params.has('service_date')||r.service_date!=null),params);
  }
  const ids=params.get('import_source_id')?.match(/^in[.][(]([a-zA-Z0-9_,-]+)[)]$/)?.[1].split(',');
  check(ids&&params.get('candidate_level')==='eq.element');
  const rows=await api.candidates(ids);
  return paginate(rows.filter(r=>r.candidate_level==='element'&&(!id||r.id===id)),params);
 }
-async function table(api,name,method,params,p){
- if(['mindex_worship_import_sources','mindex_worship_import_candidates'].includes(name))return archive(api,name,method,params,p);
+async function table(api,name,method,params,p,direct){
+ if(['mindex_worship_import_sources','mindex_worship_import_candidates'].includes(name))return archive(api,name,method,params,p,direct);
  if(method==='GET'&&(name==='mindex_worship_sections'||name==='mindex_worship_elements'&&params.get('element_type')==='eq.praise')){
   check([...params.keys()].every(k=>['select','order','offset','limit','element_type'].includes(k)));
   const rows=[],keys=await heads(api,'worship');
@@ -631,6 +632,7 @@ async function table(api,name,method,params,p){
   }
   else rows=(await bodies(api,'worship',await heads(api,'worship'),true)).map(service=>
    ({...service,has_service_document:!!service.source_ref?.mindexServiceDocument}));
+  if(direct)rows=await direct.overlay(name,rows);
   if(eq('is_active'))rows=rows.filter(r=>String(r.is_active)===eq('is_active'));
   for(const filter of params.getAll('date')){
    const [op,value]=filter.split('.');
@@ -708,7 +710,7 @@ async function table(api,name,method,params,p){
 }
 // Device identity is supplied by the trusted caller, never by a request header.
 // The preview fallback is restricted to the isolated fixture adapter.
-export default {async fetch(req,{API:binding,verifiedDevice,checkDocument,requireDevice=false}){
+export default {async fetch(req,{API:binding,direct,verifiedDevice,checkDocument,requireDevice=false}){
  try{
   if(requireDevice||verifiedDevice!==undefined){
    if(typeof verifiedDevice!=='string'||!/^[0-9a-f]{64}$/.test(verifiedDevice))fail('DEVICE_REQUIRED','42501',403);
@@ -725,7 +727,10 @@ export default {async fetch(req,{API:binding,verifiedDevice,checkDocument,requir
   const {pathname,searchParams}=new URL(req.url);
   const p=['HEAD','GET'].includes(req.method)?{}:await req.json();
   if(pathname.startsWith('/rest/v1/rpc/')&&req.method==='POST')return Response.json(await rpc(API,pathname.slice(13),p,checkDocument));
-  const rows=await table(API,pathname.slice(9),req.method,searchParams,p);
+  const rows=direct&&req.method!=='GET'&&req.method!=='HEAD'
+   ?await direct.write(pathname.slice(9),req.method,searchParams,p)
+   :await table(API,pathname.slice(9),req.method,searchParams,p,direct);
+  if(rows instanceof Response)return rows;
   if(req.method==='HEAD')return new Response(null,{headers:{'content-range':'*/'+rows.length}});
   const fields=searchParams.get('select');
   const data=!fields||fields==='*'?rows:rows.map(r=>Object.fromEntries(fields.split(',').map(k=>project(r,k))));

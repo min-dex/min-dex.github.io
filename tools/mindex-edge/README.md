@@ -925,3 +925,23 @@ URL 접근 차단을 이 도구만으로 수행할 수 없다.
   교회력 동시 변경을 담당한다.
 * node test-remote-media.mjs --remote-lab 은 원격 테스트 R2의 서로 다른 경로에서
   업로드·삭제·원복과 중복 처리를 점검한다. 실제 Supabase Storage는 사용하지 않는다.
+
+### 격리 앱의 직접 저장과 원복
+
+로컬 앱에서 mindex-device-rpc를 켜고 device-access에 동일한 격리 D1을 DIRECT로
+전달한다. 공개 앱에서는 이 설정을 켜지 않는다. x-mindex-write 헤더는 요청 형식을
+구분하며 관리자 권한을 부여하지 않는다. 기존 Supabase 클라이언트의 쓰기는 별도
+legacy-fence.sql로 차단한다. 기기 토큰은 개인 초안의 접근 범위를 결정한다.
+
+* 참고자료 링크 생성·일괄 수정·삭제, 과거 예배 인도자, 예배 유형 기본값이 대상이다.
+  인도자는 updated_at, 기본값은 config로 충돌을 검사한다. 링크는 기존 앱처럼
+  같은 링크의 순차 편집에 마지막 저장값을 사용한다. 삭제된 링크의 일괄 갱신은 거부한다.
+* 전환 전 export-dirty.sql과 applyEditorPage 또는 syncBatch로 변경분을 반영한다.
+  원본 차단과 마지막 수신 확인을 마친 뒤에만 beginRollbackWindow를 시작한다.
+  기존 실험 DB에 새 기록 테이블이 없으면 새 격리 복제본에서 시작한다.
+* direct.mjs는 원본 위에 변경 기록을 적용한다. 일괄 저장 한 건은 D1 한 행으로
+  확정한다. 원복 시 건수·순서·해시와 수정 전후 필드를 확인하며 충돌 시 같은
+  PostgreSQL 트랜잭션 안의 모든 복원을 취소한다. SQL Editor에서는 오류 후
+  ROLLBACK을 실행한다. 원복 기록은 삭제하지 않는다.
+* node test-fence.mjs --browser는 격리 앱 SDK와 PostgreSQL로 세 경로의
+  저장·삭제·구버전 차단·원복 충돌을 검사한다. 원격 옵션은 기본 검사에 포함하지 않는다.

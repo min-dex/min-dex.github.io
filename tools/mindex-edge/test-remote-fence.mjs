@@ -9,7 +9,7 @@ export async function remoteFence({media=false}={}){
     db.database_name!=='mindex-contract-lab-141'||db.database_id!=='28ef374a-6cd0-4d5c-b4a0-85caac7531f1')throw Error('wrong test account');
  const dir=await mkdtemp(join(tmpdir(),'mindex-fence-')),configPath=join(dir,'wrangler.jsonc');
  const prefix='f'+randomUUID().replaceAll('-','')+'_';
- const tables='reverse_retired reverse_members reverse_groups reverse_window reverse_events reverse_base reverse_owners reverse_media worship_replay operation_receipts heads recovery media_objects imported_state import_catalog revisions'.split(' ');
+ const tables='reverse_direct_count reverse_direct_seed reverse_direct reverse_retired reverse_members reverse_groups reverse_window reverse_events reverse_base reverse_owners reverse_media worship_replay operation_receipts heads recovery media_objects imported_state import_catalog revisions'.split(' ');
  const names=new RegExp('\\b('+tables.join('|')+'|reverse_\\w+|device_entries|list_by_date)\\b','g');
  let proxy,client;
  const close=async()=>{

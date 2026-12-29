@@ -29,11 +29,18 @@ try{
   await db.exec(await readFile('../../migrations/'+f+'.sql','utf8'));
  const cal=randomUUID();
  await db.query("insert into mindex_sunday_calendar(id,date,youth_prayer) values($1,'2026-12-13','A')",[cal]);
- await db.exec("insert into mindex_worship_service_types values('youth')");
+ // App startup also creates upcoming services. Replay them against the same service types.
+ await db.exec(`insert into mindex_worship_service_types values
+ ('youth'),('wednesday'),('friday'),('sunday-first'),('sunday-second'),('sunday-main'),
+ ('children'),('nursery'),('young-adult'),('sunday-afternoon')`);
  await db.exec((await readFile('../../migrations/2026-10-18-department-assignee-links.sql','utf8')).replaceAll('mindex_atomic.','mindex_atomic_lab.'));
  const token='a'.repeat(64),digest=x=>createHash('sha256').update(x).digest('hex'),owner=digest(token);
  const old={owner_hash:owner,scope:'device',key:'mindex.atomic.pending.v2:demo',revision:7,value:'old',request_id:randomUUID()};
  await db.query('insert into mindex_state_private.entries(owner_hash,scope,key,value,revision,request_id) values($1,$2,$3,$4,$5,$6)',[owner,'device',old.key,old.value,old.revision,old.request_id]);
+ await db.exec(`create table mindex_reference_links(id uuid primary key,title text,url text,group_name text,sort_order int,is_active boolean);
+ create table mindex_worship_import_sources(id uuid primary key,raw_payload jsonb,updated_at timestamptz default now());
+ alter table mindex_worship_service_types add display_name text default 'test',add short_name text default '',add group_key text default 'public',add sort_order int default 0,add default_output_context text default 'auto',add chromakey_enabled boolean default false,add config jsonb default '{}';`);
+ await db.query('insert into mindex_worship_import_sources(id,raw_payload) values($1,$2)',[sid,{service:{leader:'old',keep:true}}]);
  await db.exec(await readFile('legacy-fence.sql','utf8'));
  if(process.argv.includes('--remote-lab'))remote=await (await import('./test-remote-fence.mjs')).remoteFence();
  const APP=remote?.APP??await mf.getD1Database('APP','isolated');
@@ -50,6 +57,13 @@ try{
  await db.query("insert into mindex_bulletin_monthly_schedules(month,events) values('2026-12','before')");
  const exportSQL=await readFile('export-dirty.sql','utf8');
  const page=async()=> (await db.query(exportSQL)).rows.map(r=>r.mindex_change_v1);
+ await db.query("update mindex_worship_import_sources set raw_payload=jsonb_set(raw_payload,'{service,keep}','true')");
+ await db.query("update mindex_worship_service_types set config=config where id='fixture'");
+ await db.query("insert into mindex_reference_links(id,title) values($1,'gone')",[sid]);
+ await db.query("delete from mindex_reference_links where id=$1",[sid]);
+ const directPage=(await page()).filter(line=>['public.mindex_reference_links','public.mindex_worship_service_types','public.mindex_worship_import_sources'].includes(JSON.parse(Buffer.from(line,'base64')).r));
+ assert.equal(directPage.length,3);
+ await db.exec(await applyEditorPage(APP,directPage));
  const first=await page();
  assert.equal(first.length,2);
  await assert.rejects(applyEditorPage(APP,[...first,...first]),/duplicate/);
@@ -116,13 +130,23 @@ try{
  assert.equal((await api({APP}).importedState(owner,'device'))[0].value,'old');
  const roster=await one('select to_jsonb(c) from mindex_sunday_calendar c where id=$1',[cal]);
  await api({APP}).save({kind:'calendar',id:cal,expected:0,requestId:randomUUID(),device:'seed',label:'mindex_sunday_calendar',sortKey:roster.date,body:roster});
+ for(const [name,kind,id] of [['mindex_worship_import_sources','archive',sid],['mindex_worship_service_types','template','fixture']]){
+  await assert.rejects(db.query('update '+name+' set id=id where id=$1',[id]),/MINDEX_UPDATE_REQUIRED/);
+  const body=await one('select to_jsonb(t) from '+name+' t where id=$1',[id]);
+  await api({APP}).save({kind,id,expected:0,requestId:randomUUID(),device:'seed',label:name,body});
+ }
+ await assert.rejects(db.query('insert into mindex_reference_links(id) values($1)',[sid]),/MINDEX_UPDATE_REQUIRED/);
  await beginRollbackWindow(APP);
  const API=api({APP,ROLLBACK_CAPTURE:'1',worshipReplay:true});
  const blockedRequest=new Request('https://local.invalid/rest/v1/rpc/save_worship_service_v1',{method:'POST',headers:{'x-device':owner},body:'{}'});
  assert.equal((await bridge.fetch(blockedRequest,{API,requireDevice:true})).status,403);
- const env={API,APP_ORIGIN:'https://fixture.invalid'};
+ const env={API,DIRECT:APP,APP_ORIGIN:'https://fixture.invalid'};
+ for(const name of ['mindex_reference_links','mindex_worship_import_sources','mindex_worship_service_types']){
+  const blocked=await gateway.fetch(new Request(env.APP_ORIGIN+'/rest/v1/'+name,{method:name==='mindex_reference_links'?'DELETE':'PATCH',headers:{origin:env.APP_ORIGIN,'content-type':'application/json'},body:'{}'}),env);
+  assert.equal((await blocked.json()).code,'MINDEX_UPDATE_REQUIRED');
+ }
  const call=(name,p,who=token)=>gateway.fetch(new Request(env.APP_ORIGIN+'/rest/v1/rpc/'+name,{method:'POST',
-  headers:{'content-type':'application/json',origin:env.APP_ORIGIN,...(who===null?{}:{'x-mindex-device':who})},body:JSON.stringify(p)}),env);
+  headers:{'x-mindex-write':'1','content-type':'application/json',origin:env.APP_ORIGIN,...(who===null?{}:{'x-mindex-device':who})},body:JSON.stringify(p)}),env);
  const rpc=async(name,p)=>(await call(name,p)).json();
  const write=req=>rpc('save_worship_service_v1',{req});
  const readOp='get_worship_service_v1';
@@ -188,6 +212,12 @@ try{
   await assert.rejects(editorRollback(opts),/group checksum/);
   await APP.prepare("UPDATE reverse_groups SET sha256=? WHERE scope='calendar'").bind(originalHash).run();
  }
+ if(!remote&&process.argv.includes('--browser')){
+  const last=await APP.prepare('SELECT * FROM reverse_direct ORDER BY seq DESC LIMIT 1').first();
+  await APP.prepare('UPDATE reverse_direct_count SET n=n+1').run();
+  await assert.rejects(editorRollback(opts),/incomplete direct journal/);
+  await APP.prepare('UPDATE reverse_direct_count SET n=?').bind(last.seq).run();
+ }
  const script=await editorRollback(opts,{commit:true});
  const client=await db.connect();
  try{
@@ -211,7 +241,26 @@ try{
  assert.equal((await read()).revision,'2');
  await db.exec(await editorRollback(opts));
  assert.equal(await one('select frozen from mindex_cutover.control'),true);
+ if(process.argv.includes('--browser')){
+  const clash=await db.connect();
+  try{
+   await clash.query('begin');
+   await clash.query("update mindex_cutover.control set frozen=false");
+   await clash.query("update mindex_worship_import_sources set raw_payload='{}'");
+   await clash.query("update mindex_cutover.control set frozen=true");
+   await assert.rejects(clash.query(script.slice(script.indexOf('DO $restore$'),script.lastIndexOf('COMMIT;'))),/direct restore mismatch/);
+   await clash.query('rollback');
+  }finally{await clash.end()}
+  assert.equal(await one('select count(*)::int from mindex_reference_links'),0);
+ }
  await db.exec(script);
+ if(process.argv.includes('--browser')){
+  assert.deepEqual(await one('select raw_payload from mindex_worship_import_sources where id=$1',[sid]),{service:{keep:true,leader:'leader4'}});
+  assert.equal(await one("select config->>'test' from mindex_worship_service_types where id='fixture'"),'4');
+  assert.equal(await one("select count(*)::int from mindex_reference_links where title in ('link3','link4')"),2);
+  assert.equal(await one("select count(*)::int from mindex_reference_links"),2);
+  console.log('PASS direct restore, delete, conflict, legacy blocks');
+ }
  const again=await db.connect();
  try{
   await assert.rejects(again.query(script),/legacy fence not held/);
@@ -219,6 +268,7 @@ try{
  }finally{await again.end()}
  assert.equal(await one('select value from mindex_state_private.entries where key=$1',[old.key]),prepare.p_pending_value);
  assert.equal(await one('select value from mindex_state_private.entries where key=$1',[prepare.p_latest_key]),prepare.p_latest_value);
+ if(process.argv.includes('--browser'))assert.equal(await one("select content->>'note' from mindex_bulletins where service_id=$1",[sid]),'offline-1');
  assert.equal(await one('select youth_prayer from mindex_sunday_calendar where id=$1',[cal]),'B');
  assert.equal((await one('select public.get_worship_service_v1($1)',[serviceId])).elements[0].person,'B');
  assert.equal(await one('select count(*)::int from mindex_worship_services where id=$1',[retired]),0);

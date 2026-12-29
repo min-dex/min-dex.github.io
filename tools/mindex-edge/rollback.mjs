@@ -10,6 +10,7 @@ import {readFile} from 'node:fs/promises';
 
 const check=(ok,msg)=>{if(!ok)throw Error(msg)};
 const hash=b=>createHash('sha256').update(b).digest('hex');
+import {directSQL,seedDDL} from './direct.mjs';
 const tracked="kind IN ('calendar','worship','praise','bulletin','schedule','template','settings')";
 const key=x=>x.kind+':'+x.id;
 const rows=async(db,sql,...args)=>(await db.prepare(sql).bind(...args).all()).results;
@@ -20,8 +21,16 @@ const heads=db=>rows(db,'SELECT kind,id,revision FROM heads WHERE '+tracked+' OR
 export async function beginRollbackWindow(db){
  check(!await db.prepare("SELECT 1 FROM heads WHERE kind='settings' LIMIT 1").first(),'unmapped settings');
  const journal=await readFile(new URL('worship-replay.sql',import.meta.url),'utf8');
- const sql=[journal.trim(),
+ const sql=[journal.trim(),seedDDL,
   'CREATE TABLE reverse_window (id INTEGER PRIMARY KEY CHECK(id=1), sealed INTEGER NOT NULL)',
+  'CREATE TABLE reverse_direct(seq INTEGER PRIMARY KEY,source TEXT NOT NULL,payload TEXT NOT NULL,digest TEXT NOT NULL)',
+  'CREATE TABLE reverse_direct_count(id INTEGER PRIMARY KEY CHECK(id=1),n INTEGER NOT NULL)',
+  'INSERT INTO reverse_direct_count VALUES(1,0)',
+  `CREATE TRIGGER reverse_direct_append AFTER INSERT ON reverse_direct BEGIN
+   SELECT CASE WHEN NEW.seq IS NOT (SELECT n+1 FROM reverse_direct_count WHERE id=1)
+    OR (SELECT sealed FROM reverse_window WHERE id=1) IS NOT 0 THEN RAISE(ABORT,'direct journal closed or incomplete') END;
+   UPDATE reverse_direct_count SET n=NEW.seq WHERE id=1; END`,
+  'CREATE INDEX reverse_direct_source ON reverse_direct(source,seq)',
   'INSERT INTO reverse_window VALUES(1,0)',
   // Preserve the pre-cutover manifest even if a client tries to remove both
   // a file and its row. New uploads have a separate recovery journal.
@@ -254,9 +263,10 @@ async function prepareRollback({APP,VIDEO,target}){
 export async function rollback({APP,VIDEO,pg,target,legacyFence=false}){
  const {events,store,files,copied}=await prepareRollback({APP,VIDEO,target});
  let applied=0;
- if(events.some(e=>e.group)){
+ const direct=await directSQL(APP,param);
+ if(direct.length||events.some(e=>e.group)){
   check(legacyFence,'linked rollback requires legacy fence');
-  try{await pg.query(rendered(await renderEvents(events,store),true))}
+  try{await pg.query(rendered([...await renderEvents(events,store),...direct],true))}
   catch(err){await pg.query('ROLLBACK');throw err}
   return {events:events.length,applied:events.filter(e=>!e.seed).length,files:files.length,copied};
  }
@@ -340,7 +350,7 @@ function currentSQL(e){
 }
 export async function editorRollback(options,{commit=false}={}){
  const {events,store}=await prepareRollback(options);
- return rendered(await renderEvents(events,store),commit);
+ return rendered([...await renderEvents(events,store),...await directSQL(options.APP,param)],commit);
 }
 function rendered(lines,commit){
  return [...lines,'END $restore$;',commit?'COMMIT;':'ROLLBACK;'].join('\n');

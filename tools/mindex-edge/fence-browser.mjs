@@ -9,10 +9,11 @@ export async function browserCheck(sid,env){
    const url=new URL(req.url,origin);
    if(url.origin!==origin)throw Error();
    if(req.method==='GET'&&!url.pathname.startsWith('/rest/'))return staticAsset(url.pathname,res,false,true);
-   if(req.headers.origin!==origin||!req.headers['x-mindex-device'])throw Error();
+   if(req.headers.origin!==origin&&(req.headers.origin||!['GET','HEAD'].includes(req.method)))throw Error();
+   if(req.headers.apikey||req.headers.authorization)throw Error();
    const chunks=[];for await(const part of req)chunks.push(part);
-   const r=await gateway.fetch(new Request('https://fixture.invalid'+url.pathname,{
-    headers:req.headers,method:req.method,body:Buffer.concat(chunks)}),{...env,APP_ORIGIN:origin});
+   const r=await gateway.fetch(new Request('https://fixture.invalid'+url.pathname+url.search,{
+    headers:{...req.headers,origin},method:req.method,body:['GET','HEAD'].includes(req.method)?undefined:Buffer.concat(chunks)}),{...env,APP_ORIGIN:origin});
    res.writeHead(r.status,{'Content-Type':'application/json'});res.end(Buffer.from(await r.arrayBuffer()));
   }catch{res.writeHead(404);res.end()}
  });

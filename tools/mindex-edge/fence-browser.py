@@ -38,6 +38,23 @@ with sync_playwright() as pw:
     if(unrelated.list('service',sid).length)throw Error('unpaired disclosure');
     await device.load({incremental:true});
     if(device.keys().some(k=>k.startsWith('mindex.handoff.')))throw Error('mixed namespaces');
+    const run=async q=>{const r=await q;if(r.error)throw Error(JSON.stringify(r.error));return r.data};
+    const links=()=>c.from('mindex_reference_links');
+    const create=()=>run(links().insert({title:'new',url:'https://',sort_order:1,is_active:true}).select('*').single());
+    const a=await create(),b=await create();
+    await run(links().upsert([{...a,title:'link'+n},{...b,title:'drop'}],{onConflict:'id'}).select('*').order('sort_order'));
+    await run(links().delete().eq('id',b.id));
+    const stale=await links().upsert([{...a,title:'must not commit'},b],{onConflict:'id'}).select('*');
+    if(stale.error?.code!=='EDIT_CONFLICT'||(await run(links().select('*').eq('id',a.id).single())).title!=='link'+n)throw Error('stale link batch');
+    if((await run(links().select('*'))).length!==n-2)throw Error('links');
+    const source=()=>c.from('mindex_worship_import_sources');
+    const old=await run(source().select('*').eq('id',sid).single());
+    const patch=()=>run(source().update({raw_payload:{service:{leader:'leader'+n}}}).eq('id',sid).eq('updated_at',old.updated_at).select('id').maybeSingle());
+    if(!(await patch())||await patch())throw Error('archive conflict');
+    const types=()=>c.from('mindex_worship_service_types');
+    const type=await run(types().select('*').eq('id','fixture').single());
+    const change=()=>run(types().update({config:{test:n}}).eq('id','fixture').eq('config',JSON.stringify(type.config)).select('config').maybeSingle());
+    if((await change())?.config.test!==n||await change())throw Error('settings conflict');
     const original=await client.read(sid);
     if(Number(original.revision)!==n)throw Error('baseline');
     const {sections,elements}=original;
@@ -52,4 +69,21 @@ with sync_playwright() as pw:
     if(Number(result.revision)!==n+1||result.service.title!=='app-'+n||result.service.source_ref.mindexServiceDocument.slides.length!==300)throw Error('app readback');
     if(await send('https://example.invalid/rest/v1/rpc/save_worship_service_v1',{method:'POST'}).then(()=>true,e=>e.message!=='UNTRUSTED_DEVICE_ENDPOINT'))throw Error('origin guard');
    }""",[sid,3+i])
+   page.context.set_offline(True)
+   try:
+    page.evaluate("""async ([id,revision])=>{
+     window.keepDraft={content:{note:'offline-'+revision},layout:{spacing:revision}};
+     let failed=false;
+     try{await saveBulletinDraft(id,keepDraft,revision)}catch{failed=true}
+     if(!failed||keepDraft.content.note!=='offline-'+revision)throw Error('offline draft');
+    }""",[sid,i])
+   finally:
+    page.context.set_offline(False)
+   page.evaluate("""async ([id,revision])=>{
+    const saved=await saveBulletinDraft(id,keepDraft,revision);
+    if(saved.revision!==revision+1||saved.content.note!==keepDraft.content.note)throw Error('retry save');
+    const r=await state.client.from('mindex_bulletins').select('service_id,content,revision').eq('service_id',id).maybeSingle();
+    if(r.error||r.data?.revision!==saved.revision||r.data.content.note!==keepDraft.content.note)throw Error('retry readback');
+   }""",[sid,i])
+   print(engine.name,'PASS offline bulletin draft and reconnect retry')
    print(engine.name,'PASS device delta, paging, paired and unrelated drafts, 300 slides')
