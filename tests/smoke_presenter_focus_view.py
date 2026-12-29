@@ -329,6 +329,17 @@ try:
       if(!initial.every((box,i)=>box.every((value,j)=>Math.abs(value-shifted[i][j])<=1)))
         throw Error('live controls shifted: '+JSON.stringify({initial,shifted,initialRails,shiftedRails:[topbar,rail,rail.querySelector('.svc-presenter-monitor')].map(rect),scroll:rail.scrollTop,page:window.scrollY}));
       if(!rail.scrollTop)throw Error('fixture did not exercise rail scrolling');
+      const footer=rail.querySelector('[data-presenter-footer]');
+      const spacer=document.createElement('div');
+      spacer.style.minHeight='300px';
+      footer.prepend(spacer);
+      rail.scrollTop=rail.scrollHeight;
+      await raf();
+      checkVisible();
+      if(!initial.every((box,i)=>box.every((value,j)=>Math.abs(value-positions()[i][j])<=1)))
+        throw Error('expanded footer moved live navigation');
+      spacer.remove();
+      await raf();
       return shifted;
      }''')
      assert result, (engine,width)
