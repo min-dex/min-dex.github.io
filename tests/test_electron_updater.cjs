@@ -68,7 +68,10 @@ test('main-process IPC accepts controller only and blocks install while presente
  assert.deepEqual(wr.filter.urls,[ws+'/*']);
  const before=(frame,url)=>new Promise(done=>wr.hook({webContents:event.sender,frame,url,
   requestHeaders:{Origin:'null',Cookie:'test',Authorization:'test'}},done));
- event.senderFrame.url='file:///fixture/index.html';
+ const fixtureURL=file=>require('node:url').pathToFileURL(path.join(app.getAppPath(),file)).href;
+ event.senderFrame.url=fixtureURL('other.html');
+ assert.deepEqual(await before(event.senderFrame,ws+'/socket'),{cancel:true});
+ event.senderFrame.url=fixtureURL('index.html');
  assert.deepEqual(await before({},ws+'/socket'),{cancel:true});
  assert.deepEqual(await before(event.senderFrame,ws+'/other'),{cancel:true});
  for(const path of ['/socket','/notices'])assert.deepEqual(await before(event.senderFrame,ws+path),
