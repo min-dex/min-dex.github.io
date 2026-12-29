@@ -21,6 +21,14 @@ for(const form of [$('pairForm'),$('slidesSearch'),$('scriptureForm')]){
 const currentPreview=createPreview($('current'),'현재 슬라이드'),nextPreview=createPreview($('next'),'다음 슬라이드');
 let session,view=null,opening=false,ending=false,feedbackAction='',scriptureSubmission='';
 let client;
+if(window.MINDEX_BACKEND==='d1'){
+ if(location.protocol!=='https:'&&location.hostname!=='127.0.0.1')throw Error('D1_GATEWAY_REQUIRED');
+ const [{remoteClient},{deviceFetch}]=await Promise.all([import('./mindex.edge-client.mjs'),import('./mindex.device-fetch.mjs')]);
+ client=window.supabase.createClient(location.origin,'mindex-edge',{
+  auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},global:{fetch:deviceFetch(location.origin)}
+ });
+ Object.assign(client,remoteClient());
+}
 let adminToken=null,adminLink=null,listBusy=false,selectedOutput=null;
 function getClient(){
  if(!window.supabase||!window.MINDEX_SUPABASE)throw Error('연결 준비에 실패했습니다. 페이지를 새로고침해 주세요.');

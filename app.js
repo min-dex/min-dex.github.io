@@ -738,7 +738,10 @@ async function init() {
   const linkParams = readLinkParams();
   state.config = readConfig(linkParams);
   const legacyProject = safeStorageGet("local", STORAGE.url, "");
-  connectClient();
+  if (window.MINDEX_BACKEND === "d1") {
+    const { remoteClient } = await import("./mindex.edge-client.mjs");
+    connectClient(remoteClient());
+  } else connectClient();
   if (state.client) {
     if (!isAuthRequired() && globalThis.MINDEX_SINGLE_SONG_BOOTSTRAP_READY === true) globalThis.MindexSingleSong?.primeCatalog?.(state.client);
     try {
@@ -2842,11 +2845,12 @@ let d1PausedUntil = 0;
 async function fetchD1Rest(input, init) {
   const url = new URL(input.url || input, location.href);
   if (url.origin !== location.origin || !url.pathname.startsWith("/rest/v1/")) return fetch(input, init);
-  if (Date.now() < d1PausedUntil) {
+  const realtime = /^\/rest\/v1\/rpc\/mindex_(remote_|monitor_)/.test(url.pathname);
+  if (!realtime && Date.now() < d1PausedUntil) {
     return Response.json({code:"D1_DAILY_LIMIT", message:"DB 일일 한도에 도달했습니다. 저장을 완료하지 못했습니다."},
       {status:503, headers:{"Retry-After":String(Math.ceil((d1PausedUntil-Date.now())/1000))}});
   }
-  const deviceRoute = document.querySelector('meta[name="mindex-device-rpc"]');
+  const deviceRoute = window.MINDEX_BACKEND === "d1" || document.querySelector('meta[name="mindex-device-rpc"]');
   const send = deviceRoute ? (await import("./mindex.device-fetch.mjs")).deviceFetch(state.config.url) : fetch;
   const response = await send(input, init);
   if (response.status === 503 && response.headers.get("x-mindex-d1") === "daily-limit" && Date.now() >= d1PausedUntil) {
@@ -2857,7 +2861,7 @@ async function fetchD1Rest(input, init) {
   return response;
 }
 
-function connectClient() {
+function connectClient(edge) {
   state.scripturesLoaded = false;
   state.connectionError = "";
   if (!state.config.url || !state.config.anonKey) {
@@ -2873,15 +2877,18 @@ function connectClient() {
   }
 
   try {
-    state.client = window.supabase.createClient(state.config.url, state.config.anonKey, {
+    // Keep the storage namespace stable. Never let an edge client fall through to the old database.
+    if (window.MINDEX_BACKEND === "d1" && (!edge || (location.protocol !== "https:" && location.hostname !== "127.0.0.1"))) throw Error("D1_GATEWAY_REQUIRED");
+    state.client = window.supabase.createClient(edge ? location.origin : state.config.url, edge ? "mindex-edge" : state.config.anonKey, {
       auth: {
         persistSession: state.config.authRequired,
         autoRefreshToken: state.config.authRequired,
         detectSessionInUrl: state.config.authRequired,
       },
-      global: { headers: { "X-Client-Info": "mindex-prototype" }, ...(window.MINDEX_BACKEND === "local-d1" ? {fetch:fetchD1Rest} : {}) },
+      global: { headers: { "X-Client-Info": "mindex-prototype" }, ...(edge || window.MINDEX_BACKEND === "local-d1" ? {fetch:fetchD1Rest} : {}) },
     });
-    if (window.MINDEX_BACKEND === "local-d1" && window.MindexLabChannel) {
+    if (edge) Object.assign(state.client, edge);
+    else if (window.MINDEX_BACKEND === "local-d1" && window.MindexLabChannel) {
       state.client.channel = window.MindexLabChannel;
       state.client.removeChannel = channel => channel.unsubscribe();
     }

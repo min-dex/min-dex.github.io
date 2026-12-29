@@ -8,8 +8,15 @@ with sync_playwright() as pw:
    page=browser.new_page()
    page.route('**/*',lambda r:r.continue_() if r.request.url.startswith(origin+'/') else r.abort())
    page.add_init_script("localStorage.setItem('mindex.server.identity:'+location.origin,'a'.repeat(64))")
+   def edge_page(route):
+    response=route.fetch()
+    source=response.text()
+    assert 'window.MINDEX_BACKEND = "local-d1"' in source
+    route.fulfill(response=response,body=source.replace('window.MINDEX_BACKEND = "local-d1"','window.MINDEX_BACKEND = "d1"'))
+   page.route(origin+'/',edge_page)
    page.goto(origin,wait_until='domcontentloaded')
    page.wait_for_function("typeof state!=='undefined' && !!state.client",timeout=12000)
+   assert page.evaluate("window.MINDEX_BACKEND==='d1' && Object.hasOwn(state.client,'channel')")
    page.evaluate("""async ([sid,n])=>{
     const {deviceFetch}=await import('/mindex.device-fetch.mjs');
     const {createWorshipAtomicClient}=await import('/mindex.worship-atomic-client.mjs');
@@ -25,6 +32,13 @@ with sync_playwright() as pw:
     if(await device.load({incremental:true}))throw Error('unexpected changes');
     const page=await rpc('mindex_state_read_page_v1',{p_token:'a'.repeat(64),p_scope:'device',p_after:null});
     if(page.error||!page.data.rows.some(row=>row.key==='mindex.atomic.pending.v2:demo'))throw Error('page missing');
+    const {readTemplate,writeTemplate}=await import('/mindex.bulletin-template-store.mjs');
+    const prior=await readTemplate(c,'youth-tov');
+    if((prior?.revision||0)!==n-3)throw Error('shared revision');
+    await writeTemplate(c,'youth-tov',{title:'shared-'+n},n-3);
+    if((await readTemplate(c,'youth-tov')).title!=='shared-'+n)throw Error('shared readback');
+    const personal=await rpc('mindex_state_read_v1',{p_scope:'device',p_token:'a'.repeat(64)});
+    if(personal.data.some(row=>row.key==='mindex.bulletin.template.v1:youth-tov'))throw Error('shared data in private state');
     const paired=createDraftHandoff({rpc,token:'c'.repeat(64),project:'fixture',author:crypto.randomUUID()});
     await paired.select(['service:'+sid]);
     if(n===3){

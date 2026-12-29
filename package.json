@@ -102,6 +102,8 @@
       "mindex.worship-atomic-client.mjs",
       "mindex.worship-store.mjs",
       "mindex.server-state.mjs",
+      "mindex.device-fetch.mjs",
+      "mindex.edge-client.mjs",
       "mindex.bulletin-template-store.mjs",
       "mindex.legacy-state.mjs",
       "mindex.server-storage.js",

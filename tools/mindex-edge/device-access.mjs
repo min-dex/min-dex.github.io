@@ -14,11 +14,25 @@ const routes=new Set(['save_single_praise_record_v1','mutate_single_praise_v1','
  'get_praise_catalog_boot_v1','get_praise_catalog_index_v1','get_praise_storage_status_v1','get_single_praise_catalog_page_v1',
  'get_live_praise_delta_v1','get_presenter_live_changes_v1','search_bible_verses','search_offering_videos_v1','create_worship_service_v1','delete_worship_service_v1','save_calendar_assignee_v1','get_department_assignee_context_v1','get_worship_service_v1','get_worship_service_if_changed_v1','save_worship_service_v1',
  'mindex_worship_prepare_v1','mindex_worship_snapshot_prepare_v1','mindex_state_read_v1','mindex_state_read_delta_v1','mindex_state_read_page_v1','mindex_handoff_read_v1','mindex_state_write_v1']);
-export default {async fetch(req,{API,APP_ORIGIN,preCutoverSync,DIRECT}){
+export default {async fetch(req,{API,APP_ORIGIN,preCutoverSync,DIRECT,REALTIME}){
  const url=new URL(req.url);
  const read=['HEAD','GET'].includes(req.method);
  const origin=req.headers.get('origin');
  if(!APP_ORIGIN||url.protocol!=='https:'||(origin!==APP_ORIGIN&&!(read&&!origin&&url.origin===APP_ORIGIN)))return deny(403,'ORIGIN_DENIED');
+ if(REALTIME&&!preCutoverSync&&origin===APP_ORIGIN&&!url.search){
+  const socket=['/socket','/notices'].includes(url.pathname)&&req.method==='GET'&&req.headers.get('upgrade')?.toLowerCase()==='websocket';
+  const rpc=/^\/rest\/v1\/rpc\/mindex_(remote_(admin_login|admin|entry|output|outputs|guest)|monitor_(register|ping|presence))$/.test(url.pathname);
+  if(socket||rpc&&req.method==='POST'&&req.headers.get('content-type')?.split(';')[0].trim()==='application/json'){
+   const headers=new Headers(socket?{Upgrade:'websocket'}:{'Content-Type':'application/json'});
+   let body;
+   if(!socket){
+    if(Number(req.headers.get('content-length'))>8192)return deny(413,'REQUEST_TOO_LARGE');
+    body=await req.text();
+    if(body.length>8192)return deny(413,'REQUEST_TOO_LARGE');
+   }
+   return REALTIME.fetch(new Request('https://private'+url.pathname,{method:req.method,headers,body}));
+  }
+ }
  if(!url.pathname.startsWith('/rest/v1/'))return deny(404,'UNSUPPORTED_PATH');
  const path=url.pathname.slice(9),rpc=path.startsWith('rpc/'),name=rpc?path.slice(4):path;
  const direct=DIRECT&&directTable(name)&&!preCutoverSync;
@@ -31,7 +45,7 @@ export default {async fetch(req,{API,APP_ORIGIN,preCutoverSync,DIRECT}){
  },{status:409,headers:{'Cache-Control':'no-store'}});
  const token=req.headers.get('x-mindex-device');
  const personal=rpc&&name.startsWith('mindex_');
- if((personal||token!==null)&&!/^[a-f0-9]{64}$/.test(token||''))return deny(401,'DEVICE_REQUIRED');
+ if(token!==null&&!/^[a-f0-9]{64}$/.test(token||''))return deny(401,'DEVICE_REQUIRED');
  // No sign-in. Without a capability never reuse another visitor's draft namespace.
  const owner=token?digest(token):randomBytes(32).toString('hex');
  try{
@@ -40,7 +54,9 @@ export default {async fetch(req,{API,APP_ORIGIN,preCutoverSync,DIRECT}){
   let p;
   try{p=read||req.method==='DELETE'?{}:JSON.parse(new TextDecoder().decode(raw))}catch{return deny(400,'INVALID_JSON')}
   if(!p||typeof p!=='object'||(Array.isArray(p)&&!(direct&&name==='mindex_reference_links'&&req.method==='POST')))return deny(400,'INVALID_INPUT');
-  if(personal&&p.p_token!==token)return deny(403,'DEVICE_MISMATCH');
+  const shared=rpc&&/^mindex_state_(read|write|read_page|read_delta)_v1$/.test(name)&&p.p_scope==='shared';
+  if(personal&&!shared&&!token)return deny(401,'DEVICE_REQUIRED');
+  if(personal&&!shared&&p.p_token!==token)return deny(403,'DEVICE_MISMATCH');
   // Only the isolated pre-cutover reader supplies this hook. Never combine
   // source catch-up and D1 client writes in the same gateway.
   if(preCutoverSync){

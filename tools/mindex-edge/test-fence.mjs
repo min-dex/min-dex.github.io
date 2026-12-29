@@ -42,6 +42,23 @@ try{
  alter table mindex_worship_service_types add display_name text default 'test',add short_name text default '',add group_key text default 'public',add sort_order int default 0,add default_output_context text default 'auto',add chromakey_enabled boolean default false,add config jsonb default '{}';`);
  await db.query('insert into mindex_worship_import_sources(id,raw_payload) values($1,$2)',[sid,{service:{leader:'old',keep:true}}]);
  await db.exec(await readFile('legacy-fence.sql','utf8'));
+ await db.exec(`create schema mindex_remote_private;
+ create table mindex_remote_private.outputs(seen_at timestamptz);
+ create table mindex_remote_private.admin_links(id uuid);
+ create table mindex_remote_private.guest_links(id uuid);
+ create table mindex_remote_private.admin_sessions(id uuid);
+ create table mindex_remote_private.codes(id uuid);
+ create schema mindex_monitor_private;
+ create table mindex_monitor_private.sessions(kind text,last_seen timestamptz,status jsonb);`);
+ await db.exec(await readFile('remote-fence.sql','utf8'));
+ const freeze="update mindex_cutover.control set frozen=true where singleton";
+ await db.query('insert into mindex_remote_private.outputs values(now())');
+ await assert.rejects(db.query(freeze),/MINDEX_ACTIVE_OUTPUT/);
+ await db.query('delete from mindex_remote_private.outputs');
+ await db.query("insert into mindex_monitor_private.sessions values('reporter',now(),jsonb_build_object('output',true))");
+ await assert.rejects(db.query(freeze),/MINDEX_ACTIVE_OUTPUT/);
+ await db.query('delete from mindex_monitor_private.sessions');
+ assert.equal(await one('select frozen from mindex_cutover.control'),false);
  if(process.argv.includes('--remote-lab'))remote=await (await import('./test-remote-fence.mjs')).remoteFence();
  const APP=remote?.APP??await mf.getD1Database('APP','isolated');
  const VIDEO=await mf.getR2Bucket('VIDEO','isolated'),target=await mf.getR2Bucket('TARGET','isolated');
@@ -111,6 +128,10 @@ try{
  await new Promise(r=>setTimeout(r,120));
  assert.equal(locked,false);
  await a.query('commit'); await barrier;
+ for(const rel of ['mindex_remote_private.outputs','mindex_remote_private.admin_links','mindex_remote_private.guest_links',
+  'mindex_remote_private.admin_sessions','mindex_remote_private.codes','mindex_monitor_private.sessions'])
+  await assert.rejects(db.query('insert into '+rel+' default values'),/MINDEX_UPDATE_REQUIRED/);
+ console.log('PASS active output abort, legacy session fence');
  assert.equal(await running,2);
  assert.equal((await api({APP}).read('schedule','2026-12')).body.events,'during');
  assert.equal((await api({APP}).read('worship',sid)).body.service.title,'legacy committed');
@@ -259,7 +280,8 @@ try{
   assert.equal(await one("select config->>'test' from mindex_worship_service_types where id='fixture'"),'4');
   assert.equal(await one("select count(*)::int from mindex_reference_links where title in ('link3','link4')"),2);
   assert.equal(await one("select count(*)::int from mindex_reference_links"),2);
-  console.log('PASS direct restore, delete, conflict, legacy blocks');
+  assert.equal(await one("select value::jsonb->>'title' from mindex_state_private.entries where owner_hash='shared' and scope='shared' and key='mindex.bulletin.template.v1:youth-tov'"),'shared-4');
+  console.log('PASS shared template, direct restore, delete, conflict, legacy blocks');
  }
  const again=await db.connect();
  try{

@@ -577,7 +577,7 @@ async function archive(api,name,method,params,p,direct){
  const rows=await api.candidates(ids);
  return paginate(rows.filter(r=>r.candidate_level==='element'&&(!id||r.id===id)),params);
 }
-async function table(api,name,method,params,p,direct){
+async function table(api,name,method,params,p,direct,fixture=false){
  if(['mindex_worship_import_sources','mindex_worship_import_candidates'].includes(name))return archive(api,name,method,params,p,direct);
  if(method==='GET'&&(name==='mindex_worship_sections'||name==='mindex_worship_elements'&&params.get('element_type')==='eq.praise')){
   check([...params.keys()].every(k=>['select','order','offset','limit','element_type'].includes(k)));
@@ -628,7 +628,7 @@ async function table(api,name,method,params,p,direct){
   else if(name==='mindex_worship_service_types'){
    const types=(await heads(api,'template')).filter(h=>h.label===name);
    rows=await Promise.all(types.map(async h=>(await api.read('template',h.id,h.revision)).body));
-   if(!rows.length)rows=[{id:'fixture',display_name:'로컬 테스트 예배',short_name:'테스트',sort_order:1,config:{}}];
+   if(fixture&&!rows.length)rows=[{id:'fixture',display_name:'로컬 테스트 예배',short_name:'테스트',sort_order:1,config:{}}];
   }
   else rows=(await bodies(api,'worship',await heads(api,'worship'),true)).map(service=>
    ({...service,has_service_document:!!service.source_ref?.mindexServiceDocument}));
@@ -729,7 +729,7 @@ export default {async fetch(req,{API:binding,direct,verifiedDevice,checkDocument
   if(pathname.startsWith('/rest/v1/rpc/')&&req.method==='POST')return Response.json(await rpc(API,pathname.slice(13),p,checkDocument));
   const rows=direct&&req.method!=='GET'&&req.method!=='HEAD'
    ?await direct.write(pathname.slice(9),req.method,searchParams,p)
-   :await table(API,pathname.slice(9),req.method,searchParams,p,direct);
+   :await table(API,pathname.slice(9),req.method,searchParams,p,direct,!requireDevice&&verifiedDevice===undefined);
   if(rows instanceof Response)return rows;
   if(req.method==='HEAD')return new Response(null,{headers:{'content-range':'*/'+rows.length}});
   const fields=searchParams.get('select');
