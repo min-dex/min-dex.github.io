@@ -49,7 +49,7 @@ test('main-process IPC accepts controller only and blocks install while presente
   isFullScreen(){return this.fullscreen;} hide(){this.hidden=true;} showInactive(){this.hidden=false;} destroy(){this.emit("closed");}
   show(){this.shown++;} setFullScreen(value){this.fullscreen=value;} focus(){} close(){} loadFile(){} loadURL(){} setAlwaysOnTop(){} setBounds(bounds){this.bounds=bounds;}
  }
- const app=new EventEmitter();app.isPackaged=true;app.getAppPath=()=>'/fixture';app.getPath=()=>'/fixture/profile';app.whenReady=()=>Promise.resolve();
+ const app=new EventEmitter();app.isPackaged=true;app.getAppPath=()=>path.resolve('Program Files','Mindex','resources','app.asar');app.getPath=()=>'/fixture/profile';app.whenReady=()=>Promise.resolve();
  const updater=new EventEmitter();updater.checkForUpdates=async()=>updater.emit('update-available',{version:'1.0.0'});
  updater.downloadUpdate=async()=>updater.emit('update-downloaded',{version:'1.0.0'});updater.quitAndInstall=()=>installed++;
  const display={id:1,bounds:{x:0,y:0,width:1920,height:1080}};
@@ -76,6 +76,8 @@ test('main-process IPC accepts controller only and blocks install while presente
  assert.deepEqual(await before(event.senderFrame,ws+'/other'),{cancel:true});
  for(const path of ['/socket','/notices'])assert.deepEqual(await before(event.senderFrame,ws+path),
   {requestHeaders:{Origin:'https://min-dex.github.io'}});
+ event.senderFrame.url=fixtureURL('index.html')+'?outputSession=test#presenter';
+ assert.deepEqual(await before(event.senderFrame,ws+'/notices'),{requestHeaders:{Origin:'https://min-dex.github.io'}});
  assert.throws(()=>handlers['mindex:edge-request']({sender:{},senderFrame:{}},{}),/EDGE_FRAME_DENIED/);
  for(const name of ["open-presenter","close-presenter","fullscreen-presenter","set-presenter-always-on-top","import-keynote-deck","check-for-updates"]){
   for(const foreign of [{sender:{}},{sender:event.sender,senderFrame:{}}])assert.equal((await handlers["mindex:"+name](foreign,{})).reason,"untrusted-window");
