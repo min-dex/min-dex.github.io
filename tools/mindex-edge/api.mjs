@@ -330,6 +330,12 @@ export function api({APP,BIBLE,HISTORY,BULLETIN_CLOCK,PRAISE_POLL,ROLLBACK_CAPTU
     },
     async seedState(owner,scope,entry,device,id){
       const [body]=await this.importedState(owner,scope,'',entry);
+      if(ROLLBACK_CAPTURE==='1'){
+        requireInput(id===digest(JSON.stringify([device,entry]))&&/^[a-f0-9]{64}$/.test(device));
+        const link=await APP.prepare("INSERT INTO reverse_owners(id,device,owner_hash,scope,entry_key) SELECT ?,?,?,?,? WHERE (SELECT sealed FROM reverse_window WHERE id=1)=0 ON CONFLICT(id) DO UPDATE SET device=excluded.device WHERE device=excluded.device AND owner_hash=excluded.owner_hash AND scope=excluded.scope AND entry_key=excluded.entry_key RETURNING id")
+          .bind(id,device,owner,scope,entry).first();
+        requireInput(link?.id===id);
+      }
       if(!body)return false;
       const revision=number(Number(body.revision)),raw=Buffer.from(JSON.stringify({label:device,sortKey:'',body}));
       const sha=digest(raw);

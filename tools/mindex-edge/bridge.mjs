@@ -685,8 +685,20 @@ async function table(api,name,method,params,p){
  if(kind==='bulletin')check(object(row.content)&&object(row.layout)&&await api.revision('worship',id),'INVALID_BULLETIN');
  return await save(api,kind,id,n,crypto.randomUUID(),row)?[row]:[];
 }
-export default {async fetch(req,{API}){
+// Device identity is supplied by the trusted caller, never by a request header.
+// The preview fallback is restricted to the isolated fixture adapter.
+export default {async fetch(req,{API:binding,verifiedDevice,requireDevice=false}){
  try{
+  if(requireDevice||verifiedDevice!==undefined){
+   if(typeof verifiedDevice!=='string'||!/^[0-9a-f]{64}$/.test(verifiedDevice))fail('DEVICE_REQUIRED','42501',403);
+  }
+  const API=verifiedDevice===undefined?binding:new Proxy(binding,{
+   get(target,k){
+    if(k==='save')return input=>target.save(input.device==='preview'?{...input,device:verifiedDevice}:input);
+    const value=target[k];
+    return typeof value==='function'?value.bind(target):value;
+   }
+  });
   const {pathname,searchParams}=new URL(req.url);
   const p=['HEAD','GET'].includes(req.method)?{}:await req.json();
   if(pathname.startsWith('/rest/v1/rpc/')&&req.method==='POST')return Response.json(await rpc(API,pathname.slice(13),p));

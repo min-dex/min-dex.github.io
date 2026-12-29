@@ -9,7 +9,7 @@ import {readFile} from 'node:fs/promises';
 
 const check=(ok,msg)=>{if(!ok)throw Error(msg)};
 const hash=b=>createHash('sha256').update(b).digest('hex');
-const tracked="kind IN ('worship','praise','bulletin','schedule','template')";
+const tracked="kind IN ('worship','praise','bulletin','schedule','template','settings')";
 const key=x=>x.kind+':'+x.id;
 const rows=async(db,sql,...args)=>(await db.prepare(sql).bind(...args).all()).results;
 const heads=db=>rows(db,'SELECT kind,id,revision FROM heads WHERE '+tracked+' ORDER BY kind,id');
@@ -17,6 +17,7 @@ const heads=db=>rows(db,'SELECT kind,id,revision FROM heads WHERE '+tracked+' OR
 // One irreversible checkpoint per isolated replica. Start with writers paused.
 // Triggers cover every revision in the same transaction, including failed CAS retries.
 export async function beginRollbackWindow(db){
+ check(!await db.prepare("SELECT 1 FROM heads WHERE kind='settings' LIMIT 1").first(),'unmapped settings');
  const journal=await readFile(new URL('worship-replay.sql',import.meta.url),'utf8');
  const sql=[journal.trim(),
   'CREATE TABLE reverse_window (id INTEGER PRIMARY KEY CHECK(id=1), sealed INTEGER NOT NULL)',
@@ -27,6 +28,10 @@ export async function beginRollbackWindow(db){
    WHEN NOT EXISTS(SELECT 1 FROM reverse_media WHERE path=OLD.path)
    BEGIN SELECT RAISE(ABORT,'protected baseline media'); END`),
   'CREATE TABLE reverse_base AS SELECT kind,id,revision FROM heads WHERE '+tracked,
+  'CREATE TABLE reverse_owners(id TEXT PRIMARY KEY,device TEXT NOT NULL,owner_hash TEXT NOT NULL,scope TEXT NOT NULL,entry_key TEXT NOT NULL,UNIQUE(owner_hash,scope,entry_key))',
+  `CREATE TRIGGER reverse_owner BEFORE INSERT ON revisions WHEN NEW.kind='settings'
+   AND NOT EXISTS(SELECT 1 FROM reverse_owners WHERE id=NEW.id)
+   BEGIN SELECT RAISE(ABORT,'unmapped state'); END`,
   'CREATE TABLE reverse_events (seq INTEGER PRIMARY KEY,kind TEXT,id TEXT,revision INTEGER,request_id TEXT,sha256 TEXT,UNIQUE(kind,id,revision))',
   'CREATE TABLE reverse_media (path TEXT PRIMARY KEY,bytes INTEGER NOT NULL,sha256 TEXT NOT NULL,mime TEXT NOT NULL,ready INTEGER NOT NULL)',
   ...['INSERT','UPDATE'].map(op=>`CREATE TRIGGER reverse_intent_${op} AFTER ${op} ON heads
@@ -40,7 +45,7 @@ export async function beginRollbackWindow(db){
   `CREATE TRIGGER reverse_scope_revision BEFORE INSERT ON revisions
    WHEN NOT (NEW.${tracked}) BEGIN SELECT RAISE(ABORT,'unsupported rollback scope'); END`,
   "CREATE TRIGGER reverse_no_delete BEFORE DELETE ON heads BEGIN SELECT RAISE(ABORT,'unsupported rollback deletion'); END",
-  "CREATE TRIGGER reverse_track AFTER INSERT ON revisions WHEN NEW.kind IN ('worship','praise','bulletin','schedule','template') BEGIN SELECT CASE WHEN (SELECT sealed FROM reverse_window WHERE id=1) IS NOT 0 THEN RAISE(ABORT,'reverse window closed') END; INSERT INTO reverse_events(kind,id,revision,request_id,sha256) VALUES(NEW.kind,NEW.id,NEW.revision,NEW.request_id,NEW.sha256); END"];
+  "CREATE TRIGGER reverse_track AFTER INSERT ON revisions WHEN NEW.kind IN ('worship','praise','bulletin','schedule','template','settings') BEGIN SELECT CASE WHEN (SELECT sealed FROM reverse_window WHERE id=1) IS NOT 0 THEN RAISE(ABORT,'reverse window closed') END; INSERT INTO reverse_events(kind,id,revision,request_id,sha256) VALUES(NEW.kind,NEW.id,NEW.revision,NEW.request_id,NEW.sha256); END"];
  await db.batch(sql.map(q=>db.prepare(q)));
 }
 
@@ -68,7 +73,12 @@ async function plan(db){
  const store=api({APP:db});
  for(const [i,e] of events.entries()){
   const k=key(e),n=cursor.get(k)??0;
-  check(e.seq===i+1 && e.revision===n+1,'missing revision');
+  if(e.kind==='settings'){
+   e.owner=await db.prepare('SELECT * FROM reverse_owners WHERE id=?').bind(e.id).first();
+   check(e.owner && hash(JSON.stringify([e.owner.device,e.owner.entry_key]))===e.id,'state identity');
+   e.seed=e.request_id==='import-'+e.sha256;
+  }
+  check(e.seq===i+1 && (e.seed?n===0:e.revision===n+1),'missing revision');
   cursor.set(k,e.revision);
   if(e.kind==='worship' && n){
    const baseRevision=initial.get(k);
@@ -79,6 +89,15 @@ async function plan(db){
   check(r?.request_id===e.request_id&&r.sha256===e.sha256,'receipt mismatch');
   const {body}=await store.read(e.kind,e.id,e.revision);
   check(body && Number(body.revision)===e.revision,'invalid document or unsupported deletion');
+  if(e.kind==='settings'){
+   check(e.owner.scope==='shared'?e.owner.owner_hash==='shared':
+    /^(device|session:[a-f0-9-]{36})$/.test(e.owner.scope)&&/^[a-f0-9]{64}$/.test(e.owner.owner_hash),'invalid owner');
+   check(body.key===e.owner.entry_key && (body.value===null||typeof body.value==='string'),'invalid state');
+   if(e.seed){
+    const [original]=await store.importedState(e.owner.owner_hash,e.owner.scope,body.key,body.key);
+    check(same(original,body),'state seed mismatch');
+   }else check(body.requestId===e.request_id,'state receipt');
+  }
   if(e.kind==='worship'){
    const intent=await db.prepare('SELECT sha256,hex(payload) packed FROM worship_replay WHERE id=? AND revision=? AND request_id=?')
     .bind(e.id,e.revision,e.request_id).first();
@@ -95,6 +114,7 @@ async function plan(db){
 
 function canonical(kind,b){
  if(!b)return null;
+ if(kind==='settings')return {key:b.key,value:b.value,revision:String(b.revision),requestId:b.requestId};
  if(kind==='bulletin')return {service_id:b.service_id,revision:Number(b.revision),content:b.content,layout:b.layout};
  if(kind==='praise'||kind==='schedule')return b;
  if(kind==='template'){
@@ -107,9 +127,11 @@ function canonical(kind,b){
  return {revision:Number(b.revision),service,sections:ordered(b.sections),elements:ordered(b.elements),slides:ordered(b.slides)};
 }
 async function apply(db,store,e){
- const {kind,id,revision:n,request_id:requestId}=e;
+ const {kind,id,revision:n}=e;
  const one=async(q,...args)=>(await db.query(q,args)).rows[0];
- const current=async()=>kind==='worship'?(await one('SELECT public.get_worship_service_v1($1) AS doc',id)).doc:
+ const stateKey=kind==='settings'?[e.owner.owner_hash,e.owner.scope,e.owner.entry_key]:null;
+ const current=async()=>kind==='settings'?await one('SELECT key,value,revision::text,request_id AS "requestId" FROM mindex_state_private.entries WHERE owner_hash=$1 AND scope=$2 AND key=$3 FOR UPDATE',...stateKey):
+  kind==='worship'?(await one('SELECT public.get_worship_service_v1($1) AS doc',id)).doc:
   kind==='praise'?(await one('SELECT public.get_single_praise_records_v1($1) AS docs',[id])).docs[0]:
   kind==='schedule'?await one('SELECT * FROM public.mindex_bulletin_monthly_schedules WHERE month=$1 FOR UPDATE',id):
   kind==='template'?await one('SELECT template_key,title,department,effective_from::text,layout,common,revision FROM public.mindex_bulletin_templates WHERE template_key=$1 FOR UPDATE',id):
@@ -121,9 +143,26 @@ async function apply(db,store,e){
   check(v<=await store.revision(kind,id) && await match(before,v),'source conflict');
   if(v>=n)return false;
  }
- check(v===n-1 && (v||!before),'source revision conflict');
+ check(!e.seed && v===n-1 && (v||!before),'source revision conflict');
+ await writeRevision(one,store,e,v);
+ check(await match(await current(),n),'restore readback mismatch');
+ return true;
+}
+async function writeRevision(one,store,e,v){
+ const {kind,id,revision:n,request_id:requestId}=e;
+ const stateKey=kind==='settings'?[e.owner.owner_hash,e.owner.scope,e.owner.entry_key]:null;
  const {body}=await store.read(kind,id,n);
- if(kind==='worship'){
+ if(kind==='settings'){
+  const digest=hash(v+':'+(body.value??'')+(body.value===null?':deleted':':value'));
+  await one(`insert into mindex_state_private.entries(owner_hash,scope,key,value,revision,request_id,request_digest)
+   select $1,$2,$3,$4,$5,$6,$7
+   where coalesce(octet_length($4::text),0) + (
+    select coalesce(sum(octet_length(value)),0) from mindex_state_private.entries
+    where owner_hash=$1 and (scope,key)<>($2,$3)) <= 33554432
+   on conflict(owner_hash,scope,key) do update set value=excluded.value,revision=excluded.revision,
+   request_id=excluded.request_id,request_digest=excluded.request_digest,updated_at=now()
+   where mindex_state_private.entries.revision=$5::bigint-1 returning revision`,...stateKey,body.value,n,requestId,digest);
+ }else if(kind==='worship'){
   await one(v?'SELECT public.save_worship_service_v1($1)':'SELECT public.create_worship_service_v1($1)',e.offset?{...e.req,expectedRevision:String(v-e.offset)}:e.req);
  }else if(kind==='praise'){
   await one('SELECT public.save_single_praise_record_v1($1)',{requestId,expectedRevision:v,record:{...body,revision:v}});
@@ -139,13 +178,12 @@ async function apply(db,store,e){
  }else{
   await one('INSERT INTO public.mindex_bulletins(service_id,content,layout) VALUES($1,$2,$3) RETURNING revision',id,body.content,body.layout);
  }
- check(await match(await current(),n),'restore readback mismatch');
- return true;
+
 }
 
 // Call after draining writers. Target storage must implement R2 get and conditional put.
 // Media is create-only, verified before publishing database references. Retries reuse exact bytes.
-export async function rollback({APP,VIDEO,pg,target}){
+async function prepareRollback({APP,VIDEO,target}){
  const media=await rows(APP,'SELECT * FROM reverse_media ORDER BY path');
  for(const m of media)if(!m.ready){
   await verifyObject(VIDEO,m);
@@ -157,7 +195,7 @@ export async function rollback({APP,VIDEO,pg,target}){
  const files=await rows(APP,'SELECT * FROM reverse_media ORDER BY path');
  check(!await APP.prepare('SELECT 1 FROM reverse_media r LEFT JOIN media_objects m USING(path) WHERE m.sha256 IS NOT r.sha256 OR m.mime IS NOT r.mime LIMIT 1').first(),'media metadata mismatch');
  await inventory(APP,VIDEO,files);
- let applied=0,copied=0;
+ let copied=0;
  for(const m of files){
   const etag=await verifyObject(VIDEO,m);
   if(!await target.head(m.path)){
@@ -167,8 +205,17 @@ export async function rollback({APP,VIDEO,pg,target}){
   }
   await verifyObject(target,m);
  }
+ return {events,store,files,copied};
+}
+export async function rollback({APP,VIDEO,pg,target,legacyFence=false}){
+ const {events,store,files,copied}=await prepareRollback({APP,VIDEO,target});
+ let applied=0;
  await pg.query('BEGIN ISOLATION LEVEL SERIALIZABLE');
  try{
+  if(legacyFence){
+   const flip=await pg.query('UPDATE mindex_cutover.control SET frozen=false WHERE singleton AND frozen RETURNING singleton');
+   check(flip.rowCount===1,'legacy fence not held');
+  }
   for(const e of events)if(await apply(pg,store,e))applied++;
   await pg.query('COMMIT');
  }catch(error){await pg.query('ROLLBACK');throw error}
@@ -197,4 +244,63 @@ export function storageTarget(bucket){
   if(error)throw Error('storage create failed');
   return true;
  }};
+}
+
+// Keep all user data out of SQL syntax, including dollar quotes and backslashes.
+function literal(x){
+ if(x===null)return 'NULL';
+ if(typeof x==='number'&&Number.isSafeInteger(x))return String(x);
+ const value=typeof x==='string'?x:JSON.stringify(x);
+ return "'"+Buffer.from(value).toString('hex')+"'";
+}
+function param(x){
+ if(x===null||typeof x==='number')return literal(x);
+ return "convert_from(decode("+literal(x)+",'hex'),'UTF8')";
+}
+function currentSQL(e){
+ const id=param(e.id);
+ switch(e.kind){
+ case 'settings':return '(select jsonb_build_object(\'key\',key,\'value\',value,\'revision\',revision::text,\'requestId\',request_id) from mindex_state_private.entries where owner_hash='+param(e.owner.owner_hash)+' and scope='+param(e.owner.scope)+' and key='+param(e.owner.entry_key)+')';
+ case 'praise':return '(public.get_single_praise_records_v1(array['+id+'])->0)::jsonb';
+ case 'schedule':return '(select to_jsonb(t) from public.mindex_bulletin_monthly_schedules t where month='+id+')';
+ case 'template':return "(select to_jsonb(t)-'updated_at'-'created_at' from public.mindex_bulletin_templates t where template_key="+id+')';
+ case 'bulletin':return "(select jsonb_build_object('service_id',service_id,'revision',revision,'content',content,'layout',layout) from public.mindex_bulletins where service_id="+id+'::uuid)';
+ case 'worship':{
+  const parts=['sections','elements','slides'].map(k=>"'"+k+"',(select coalesce(jsonb_agg(x-'created_at'-'updated_at' order by (x->>'id') collate \"C\"),'[]') from jsonb_array_elements(d->'"+k+"') x)");
+  return "(select case when d->'service'->>'id' is not null then jsonb_build_object('revision',(d->>'revision')::bigint+"+(e.offset||0)+",'service',(d->'service')-'save_revision'-'created_at'-'updated_at',"+parts.join(',')+") end from (select public.get_worship_service_v1("+id+"::uuid)::jsonb d) s)";
+ }
+ default:throw Error('unsupported editor event');
+ }
+}
+export async function editorRollback(options,{commit=false}={}){
+ const {events,store}=await prepareRollback(options);
+ const lines=["BEGIN ISOLATION LEVEL SERIALIZABLE;","SET LOCAL lock_timeout='2s';","SET LOCAL search_path=pg_catalog,public,pg_temp;",
+ "DO $restore$ BEGIN","UPDATE mindex_cutover.control SET frozen=false WHERE singleton AND frozen;",
+ "IF NOT FOUND THEN RAISE EXCEPTION 'legacy fence not held'; END IF;"];
+ for(const e of events){
+  const v=e.seed?e.revision:e.revision-1;
+  const verify=async n=>{
+   const doc=n?canonical(e.kind,(await store.read(e.kind,e.id,n)).body):null;
+   lines.push("IF "+currentSQL(e)+" IS DISTINCT FROM "+param(doc)+"::jsonb THEN RAISE EXCEPTION 'restore mismatch event "+e.seq+" revision "+n+"'; END IF;");
+  };
+  await verify(v);
+  if(e.seed)continue;
+  await writeRevision(async(q,...args)=>{
+   const statement=q.replace(/^SELECT /,'PERFORM ').replace(/ returning revision$/i,'').replace(/\$(\d+)/g,(_,i)=>{
+    const x=args[i-1];
+    if(x==null)return 'NULL';
+    if(typeof x==='number')return literal(x);
+    const casts={worship:['jsonb'],praise:['jsonb'],bulletin:q.startsWith('UPDATE')?['jsonb','jsonb','uuid']:['uuid','jsonb','jsonb'],
+     template:['text','text','text','date','jsonb','jsonb'],settings:['text','text','text','text','bigint','uuid','text'],schedule:['text','text']};
+    const type=casts[e.kind][i-1];
+    check(type,'missing bind type');
+    return param(x)+'::'+type;
+   });
+   if(statement.includes('$restore$')||statement.includes('\0'))throw Error('unsafe SQL delimiter');
+   lines.push(statement+';');
+  },store,e,v);
+  await verify(e.revision);
+ }
+ lines.push('END $restore$;',commit?'COMMIT;':'ROLLBACK;');
+ return lines.join('\n');
 }

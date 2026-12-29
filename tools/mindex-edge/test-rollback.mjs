@@ -7,7 +7,7 @@ import {openWorshipTestDb} from '../../tests/helpers/worship-test-db.mjs';
 import {seedWorship} from './worship-fixture.mjs';
 import bridge from './bridge.mjs';
 import {api} from './api.mjs';
-import {beginRollbackWindow,uploadForRollback,rollback,storageTarget} from './rollback.mjs';
+import {editorRollback,beginRollbackWindow,uploadForRollback,rollback,storageTarget} from './rollback.mjs';
 const {Miniflare,convertV4MiniflareOptions}=createRequire(import.meta.url)('miniflare');
 const mf=new Miniflare(convertV4MiniflareOptions({workers:[
  {name:'caller',modules:true,compatibilityDate:'2026-03-01',serviceBindings:{API:'lab'},
@@ -132,6 +132,9 @@ try{
  assert.equal(await count(),original.service.save_revision??1);
  assert.deepEqual((await scalar('select get_single_praise_records_v1($1)',[[songId]]))[0],song);
  await db.exec('drop trigger stop on mindex_bulletins');
+ await db.exec('create schema mindex_cutover;create table mindex_cutover.control(singleton boolean,frozen boolean);insert into mindex_cutover.control values(true,true)');
+ await db.exec(await editorRollback({APP,VIDEO,target:storage}));
+ assert.equal(await count(),original.service.save_revision??1);
  assert.deepEqual(await run(),{events:11,applied:11,files:1,copied:0});
  assert.deepEqual(await run(),{events:11,applied:0,files:1,copied:0});
  const restored=await scalar('select public.get_worship_service_v1($1)',[sid]);
