@@ -1,3 +1,6 @@
+import {decodeExport,importExport} from './editor-import.mjs';
+import {mkdtemp,writeFile,unlink,rmdir} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
 import {applyEditorPage,syncUntilFrozen} from './sync-source.mjs';
 import gateway from './device-access.mjs';
 import {browserCheck} from './fence-browser.mjs';
@@ -54,6 +57,33 @@ try{
  await db.query("update mindex_bulletin_monthly_schedules set events='during' where month='2026-12'");
  await db.exec(ack);
  assert.equal(await one('select count(*)::int from mindex_cutover.dirty'),1);
+ // A large service should cross the editor once, even if every section changed.
+ await db.query("insert into mindex_cutover.dirty select 'public.mindex_worship_sections',jsonb_build_object('id',gen_random_uuid(),'service_id',$1::text),gen_random_uuid() from generate_series(1,300)",[sid]);
+ const grouped=await page();
+ assert.equal(grouped.length,2);
+ const worship=grouped.find(x=>JSON.parse(Buffer.from(x,'base64')).sid===sid);
+ assert.equal(JSON.parse(Buffer.from(worship,'base64')).stamps.length,300);
+ assert.deepEqual(decodeExport(JSON.stringify([{mindex_change_v1:worship}])),[worship]);
+ assert.throws(()=>decodeExport('wrong_header'),/header/);
+ const dir=await mkdtemp(tmpdir()+'/editor-');
+ const input=dir+'/private.csv',out=dir+'/ack.sql';
+ let groupedAck;
+ try{
+  await writeFile(input,'\uFEFF"mindex_change_v1"\r\n"'+worship+'"\r\n',{mode:0o600});
+  assert.equal(await importExport(APP,input,out),1);
+  groupedAck=await readFile(out,'utf8');
+  assert(!groupedAck.includes(sid));
+ }finally{
+  for(const path of [input,out])await unlink(path).catch(()=>{});
+  await rmdir(dir);
+ }
+ await db.query("update mindex_cutover.dirty set stamp=gen_random_uuid() where stamp=(select stamp from mindex_cutover.dirty where relation_name='public.mindex_worship_sections' limit 1)");
+ await db.exec(groupedAck);
+ assert.equal(await one('select count(*)::int from mindex_cutover.dirty'),2);
+ await db.exec(await applyEditorPage(APP,[worship]));
+ assert.equal(await one('select count(*)::int from mindex_cutover.dirty'),2);
+ await db.exec(await applyEditorPage(APP,(await page()).filter(x=>JSON.parse(Buffer.from(x,'base64')).sid===sid)));
+ console.log('PASS 300 change markers grouped once, stale and repeated acknowledgements preserve newer edits');
  const running=syncUntilFrozen(db,APP,{interval:20,signal:AbortSignal.timeout(remote?90000:12000)});
  running.catch(()=>{});
  const a=await db.connect(),b=await db.connect();

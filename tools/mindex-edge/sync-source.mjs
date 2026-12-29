@@ -22,6 +22,7 @@ async function privateRecord(APP,d){
 }
 export async function syncBatch(pg,APP,options={}){
  const one=async(sql,...args)=>(await pg.query(sql,args)).rows[0]?.doc;
+ const mirrored=new Set();
  return drain(pg,async({relation,key})=>{
   if(relation==='mindex_state_private.entries'){
    const row=await one('select to_jsonb(e) doc from mindex_state_private.entries e where owner_hash=$1 and scope=$2 and key=$3',key.owner_hash,key.scope,key.key);
@@ -43,9 +44,11 @@ export async function syncBatch(pg,APP,options={}){
    if(relation==='public.mindex_worship_elements')id=await one('select service_id doc from public.mindex_worship_sections where id=$1',key.section_id);
    if(relation==='public.mindex_worship_slides')id=await one('select service_id doc from public.mindex_worship_sections s join public.mindex_worship_elements e on s.id=e.section_id where e.id=$1',key.element_id);
    if(!id)throw Error('unresolved parent');
+   if(mirrored.has(id))return true;
    const body=await one('select public.get_worship_service_v1($1) doc',id);
    if(body?.service?.id!==id)throw Error('missing service source');
    await mirrorRevision(APP,{kind:'worship',id,revision:Number(body.revision),label:body.service.title||'',sortKey:body.service.service_date,body});
+   mirrored.add(id);
   }else throw Error('needs separate verification: '+relation);
   return true;
  },options);
@@ -70,9 +73,13 @@ export async function applyEditorPage(APP,encoded){
  const stamps=new Set();
  for(const line of encoded){
   if(typeof line!=='string'||line.length>16777216||!/^[a-zA-Z0-9+/]+=*$/.test(line))throw Error('invalid row');
-  const {r,k,stamp,sid,doc}=JSON.parse(Buffer.from(line,'base64').toString('utf8'));
-  if(!doc||typeof stamp!=='string'||!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(stamp)||stamps.has(stamp))throw Error('missing or duplicate change');
-  stamps.add(stamp);
+  const {r,k,stamp,stamps:group=[stamp],sid,doc}=JSON.parse(Buffer.from(line,'base64').toString('utf8'));
+  if(!doc||!Array.isArray(group)||!group.length||stamps.size+group.length>500||
+     (group.length>1&&(r!=='public.mindex_worship_services'||k.id!==sid)))throw Error('invalid group');
+  for(const value of group){
+   if(typeof value!=='string'||!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(value)||stamps.has(value))throw Error('missing or duplicate change');
+   stamps.add(value);
+  }
   if(r==='mindex_state_private.entries'){
    if(k.key!==doc.key||k.scope!==doc.scope||k.owner_hash!==doc.owner_hash)throw Error('private key mismatch');
    await privateRecord(APP,doc);
