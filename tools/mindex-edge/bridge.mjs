@@ -52,7 +52,14 @@ function patch(row,change){
   for(const k of keys)delete row[field][k];
  }
 }
-async function worship(api,q,create){
+function childDefaults(isSection,rows){
+ const common={sort_order:0,title:'',template_id:null,template_modified:false,source_kind:'mindex',source_ref:{},config:{}};
+ if(isSection)return {...common,section_key:'',...(rows.some(r=>Object.hasOwn(r,'person'))?{person:''}:{})};
+ return {...common,element_type:'plain_text',person:'',body:'',song_id:null,song_version_id:null,
+  scripture_id:null,scripture_reference:'',asset:{},input_mode:'',content_state:{},review_status:'draft',
+  ...(rows.some(r=>Object.hasOwn(r,'praise_record_id'))?{praise_record_id:null}:{})};
+}
+async function worship(api,q,create,validate){
  const id=q.serviceId,n=create?0:Number(q.expectedRevision);
  check(create||Number.isSafeInteger(n)&&n>0,'REVISION_CONFLICT');
  const a=create?{service:{id,service_type_id:q.serviceTypeId,service_date:q.serviceDate},sections:[],elements:[],slides:[]}:
@@ -64,6 +71,7 @@ async function worship(api,q,create){
   for(const c of (create?q[key]:q['new'+suffix+'s'])||[]){
    const row=key==='sections'?{id:c.id,service_id:id}:{id:c.id,section_id:c.sectionId};
    check(c.id&&!a[key].some(r=>r.id===c.id));
+   if(!create&&validate)Object.assign(row,childDefaults(key==='sections',a[key]));
    patch(row,c);a[key].push(row);
   }
   a[key]=a[key].filter(r=>!q['delete'+suffix+'Ids']?.includes(r.id));
@@ -74,6 +82,7 @@ async function worship(api,q,create){
  check(a.elements.every(e=>a.sections.some(s=>s.id===e.section_id)));
  patch(a.service,{patch:q.metadataPatch||{}});
  a.service.source_ref={...a.service.source_ref,mindexServiceDocument:q.document};
+ if(validate)validate(a,q.document);
  a.revision=String(n+1);
  const r=await save(api,'worship',id,n,q.requestId,a,a.service.title||'','preview',q);
  return {aggregate:r.replayed?(await api.read('worship',id)).body:a,committedRevision:a.revision,replayed:r.replayed};
@@ -352,7 +361,7 @@ async function songs(api,q){
   return {changes,guards,result:{...(create?{id}:{}),records,deleted}};
  });
 }
-async function rpc(api,name,p){
+async function rpc(api,name,p,validate){
  switch(name){
  case 'search_bible_verses':{
   const {p_query:term,p_translation_id:translation,p_page:page=0,p_page_size:size=50}=p;
@@ -409,7 +418,7 @@ async function rpc(api,name,p){
   return {worshipChanged:false,praise:await rpc(api,'get_live_praise_delta_v1',{known:p.known_praise})};
  }
  case 'create_worship_service_v1':case 'save_worship_service_v1':
-  return worship(api,p.req,name.startsWith('create'));
+  return worship(api,p.req,name.startsWith('create'),validate);
  case 'get_worship_service_v1':case 'get_worship_service_if_changed_v1':{
   if(name==='get_worship_service_if_changed_v1'&&typeof api.revision==='function'){
    const rev=await api.revision('worship',p.sid);
@@ -440,8 +449,19 @@ async function rpc(api,name,p){
   const owner=p.p_scope==='shared'?'shared':createHash('sha256').update(p.p_token).digest('hex');
   const device=hash([p.p_scope,p.p_scope==='shared'?null:p.p_token]);
   if(name==='mindex_state_read_v1'){
-   const keys=(await heads(api,'settings')).filter(h=>h.label===device);
-   const rows=await Promise.all(keys.map(async h=>(await api.read('settings',h.id,h.revision)).body));
+   const rows=[];
+   if(typeof api.deviceHeads==='function'){
+    let cursor='';
+    for(;;){
+     const keys=await api.deviceHeads(device,cursor);
+     rows.push(...await bodies(api,'settings',keys));
+     if(keys.length<32)break;
+     cursor=keys.at(-1).id;
+    }
+   }else{
+    const keys=(await heads(api,'settings')).filter(h=>h.label===device);
+    rows.push(...await bodies(api,'settings',keys));
+   }
    const merged=new Map();
    if(typeof api.importedState==='function'){
     let after='';
@@ -687,21 +707,23 @@ async function table(api,name,method,params,p){
 }
 // Device identity is supplied by the trusted caller, never by a request header.
 // The preview fallback is restricted to the isolated fixture adapter.
-export default {async fetch(req,{API:binding,verifiedDevice,requireDevice=false}){
+export default {async fetch(req,{API:binding,verifiedDevice,checkDocument,requireDevice=false}){
  try{
   if(requireDevice||verifiedDevice!==undefined){
    if(typeof verifiedDevice!=='string'||!/^[0-9a-f]{64}$/.test(verifiedDevice))fail('DEVICE_REQUIRED','42501',403);
   }
   const API=verifiedDevice===undefined?binding:new Proxy(binding,{
    get(target,k){
-    if(k==='save')return input=>target.save(input.device==='preview'?{...input,device:verifiedDevice}:input);
+    if(k==='save')return input=>{
+     return target.save(input.device==='preview'?{...input,device:verifiedDevice}:input);
+    };
     const value=target[k];
     return typeof value==='function'?value.bind(target):value;
    }
   });
   const {pathname,searchParams}=new URL(req.url);
   const p=['HEAD','GET'].includes(req.method)?{}:await req.json();
-  if(pathname.startsWith('/rest/v1/rpc/')&&req.method==='POST')return Response.json(await rpc(API,pathname.slice(13),p));
+  if(pathname.startsWith('/rest/v1/rpc/')&&req.method==='POST')return Response.json(await rpc(API,pathname.slice(13),p,checkDocument));
   const rows=await table(API,pathname.slice(9),req.method,searchParams,p);
   if(req.method==='HEAD')return new Response(null,{headers:{'content-range':'*/'+rows.length}});
   const fields=searchParams.get('select');

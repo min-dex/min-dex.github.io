@@ -1,3 +1,6 @@
+import {applyEditorPage,syncUntilFrozen} from './sync-source.mjs';
+import gateway from './device-access.mjs';
+import {browserCheck} from './fence-browser.mjs';
 import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
 import {api} from './api.mjs';
 import bridge from './bridge.mjs';
@@ -5,7 +8,6 @@ import {drain,mirrorRevision} from './drain.mjs';
 import {editorRollback,beginRollbackWindow,rollback} from './rollback.mjs';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {gzipSync} from 'node:zlib';
 import {randomUUID,createHash} from 'node:crypto';
 import {openWorshipTestDb} from '../../tests/helpers/worship-test-db.mjs';
 import {seedWorship} from './worship-fixture.mjs';
@@ -35,6 +37,19 @@ try{
   return true;
  }
  await sync();
+ await db.query('update mindex_state_private.entries set value=value where owner_hash=$1',[owner]);
+ await db.query("insert into mindex_bulletin_monthly_schedules(month,events) values('2026-12','before')");
+ const exportSQL=await readFile('export-dirty.sql','utf8');
+ const page=async()=> (await db.query(exportSQL)).rows.map(r=>r.mindex_change_v1);
+ const first=await page();
+ assert.equal(first.length,2);
+ await assert.rejects(applyEditorPage(APP,[...first,...first]),/duplicate/);
+ const ack=await applyEditorPage(APP,first);
+ await db.query("update mindex_bulletin_monthly_schedules set events='during' where month='2026-12'");
+ await db.exec(ack);
+ assert.equal(await one('select count(*)::int from mindex_cutover.dirty'),1);
+ const running=syncUntilFrozen(db,APP,{interval:20,signal:AbortSignal.timeout(12000)});
+ running.catch(()=>{});
  const a=await db.connect(),b=await db.connect();
  const update="update mindex_cutover.control set frozen=true where singleton";
  const save="select public.save_worship_service_v1($1)";
@@ -46,7 +61,10 @@ try{
  await new Promise(r=>setTimeout(r,120));
  assert.equal(locked,false);
  await a.query('commit'); await barrier;
- assert.ok(await one("select count(*)::int from mindex_cutover.dirty where relation_name='public.mindex_worship_services'"));
+ assert.equal(await running,2);
+ assert.equal((await api({APP}).read('schedule','2026-12')).body.events,'during');
+ assert.equal((await api({APP}).read('worship',sid)).body.service.title,'legacy committed');
+ await db.query("insert into mindex_cutover.dirty values('public.mindex_worship_services',jsonb_build_object('id',$1::text),gen_random_uuid())",[sid]);
  const pending={...req,expectedRevision:'2',requestId:randomUUID(),metadataPatch:{title:'pending'}};
  await assert.rejects(db.query(save,[pending]),/MINDEX_UPDATE_REQUIRED/);
 
@@ -59,29 +77,46 @@ try{
   assert.equal(relation,'public.mindex_worship_services');assert.equal(key.id,sid);return sync();
  },{requireFrozen:true});
  assert.equal(result.pending,0);
- const raw=Buffer.from(JSON.stringify(old));
- await APP.prepare('INSERT INTO imported_state VALUES(?,?,?,?,?,?)').bind(owner,'device',old.key,7,digest(raw),gzipSync(raw)).run();
+ assert.equal((await api({APP}).importedState(owner,'device'))[0].value,'old');
  await beginRollbackWindow(APP);
  const API=api({APP,ROLLBACK_CAPTURE:'1',worshipReplay:true});
  const blockedRequest=new Request('https://local.invalid/rest/v1/rpc/save_worship_service_v1',{method:'POST',headers:{'x-device':owner},body:'{}'});
  assert.equal((await bridge.fetch(blockedRequest,{API,requireDevice:true})).status,403);
- const write=async req=>(await bridge.fetch(new Request('https://local.invalid/rest/v1/rpc/save_worship_service_v1',{method:'POST',body:JSON.stringify({req})}),{API,requireDevice:true,verifiedDevice:owner})).json();
- const rpc=async(name,params)=>(await bridge.fetch(new Request('https://local.invalid/rest/v1/rpc/'+name,{method:'POST',body:JSON.stringify(params)}),{API})).json();
+ const env={API,APP_ORIGIN:'https://fixture.invalid'};
+ const call=(name,p,who=token)=>gateway.fetch(new Request(env.APP_ORIGIN+'/rest/v1/rpc/'+name,{method:'POST',
+  headers:{'content-type':'application/json',origin:env.APP_ORIGIN,...(who===null?{}:{'x-mindex-device':who})},body:JSON.stringify(p)}),env);
+ const rpc=async(name,p)=>(await call(name,p)).json();
+ const write=req=>rpc('save_worship_service_v1',{req});
+ const readOp='get_worship_service_v1';
+ assert.equal((await call(readOp,{sid},null)).status,200);
+ assert.equal((await call('mindex_state_read_v1',{p_scope:'device'},null)).status,401);
+ const other='b'.repeat(64);
+ assert.deepEqual(await (await call('mindex_state_read_v1',{p_scope:'device',p_token:other},other)).json(),[]);
+ assert.equal((await call('mindex_remote_admin',{})).status,404);
  const prepare={p_token:token,p_pending_key:old.key,p_pending_revision:'7',p_pending_id:randomUUID(),
   p_pending_value:JSON.stringify({request:{serviceId:sid}}),p_latest_key:'mindex.worshipRecoverySnapshot.latest.v1.'+sid,
   p_latest_value:JSON.stringify({serviceId:sid,content:'PENDING'}),p_latest_revision:'0',p_latest_id:randomUUID()};
  const prepared=await rpc('mindex_worship_snapshot_prepare_v1',prepare);
  assert.equal(prepared.prepare?.revision,'8');
  assert.deepEqual(await rpc('mindex_worship_snapshot_prepare_v1',prepare),prepared);
- assert.equal((await rpc('mindex_state_read_v1',{p_token:'b'.repeat(64),p_scope:'device'})).length,0);
+ assert.equal((await call('mindex_state_read_v1',{p_token:'b'.repeat(64),p_scope:'device'})).status,403);
+ const own=await rpc('mindex_state_read_v1',{p_token:token,p_scope:'device'});
+ assert.equal(own.find(x=>x.key===old.key).value,prepare.p_pending_value);
+ assert.deepEqual(await (await call('mindex_state_read_v1',{p_scope:'device',p_token:other},other)).json(),[]);
  const next={...pending,requestId:randomUUID(),metadataPatch:{title:'D1 saved'}};
- assert.equal((await write(next)).committedRevision,'3');
+ for(const [slides,message] of [[[{}],'INVALID_DOCUMENT_SLIDE_ID'],[[{id:'x'},{id:'x'}],'DUPLICATE_DOCUMENT_SLIDE'],[[{id:'x',elementId:'bad'}],'DOCUMENT_ELEMENT_OWNERSHIP']]){
+  assert.equal((await write({...next,document:{sourceText:'draft',slides}})).message,message);
+  assert.equal(await API.revision('worship',sid),2);
+ }
+ assert.equal((await (await call('save_worship_service_v1',{req:next},null)).json()).committedRevision,'3');
  assert.equal((await write(next)).replayed,true);
  assert.equal((await write(pending)).message,'REVISION_CONFLICT');
  assert.equal((await API.drafts(owner,'worship',sid)).length,1);
  assert.equal((await API.drafts(digest('b'.repeat(64)),'worship',sid)).length,0);
  assert.equal((await API.drafts('preview','worship',sid)).length,0);
  assert.equal((await read()).revision,'2');
+ if(process.argv.includes('--browser'))await browserCheck(sid,env);
+ assert.equal((await call(readOp,{sid},other)).status,200);
  await db.exec("create function pause_replay() returns trigger language plpgsql as $$begin raise exception 'crash';end$$; create trigger pause_replay before update on mindex_worship_services for each row execute function pause_replay()");
  const restore=()=>rollback({APP,VIDEO,target,pg:db,legacyFence:true});
  await assert.rejects(restore(),/crash/);
@@ -107,12 +142,15 @@ try{
  }finally{await again.end()}
  assert.equal(await one('select value from mindex_state_private.entries where key=$1',[old.key]),prepare.p_pending_value);
  assert.equal(await one('select value from mindex_state_private.entries where key=$1',[prepare.p_latest_key]),prepare.p_latest_value);
- assert.equal((await read()).service.title,'D1 saved');
+ const browser=process.argv.includes('--browser');
+ assert.equal((await read()).service.title,browser?'app-4':'D1 saved');
+ if(browser)assert.equal((await read()).elements.filter(e=>e.title==='추가 순서').length,1);
+ if(browser)assert.equal((await read()).service.source_ref.mindexServiceDocument.slides.length,300);
  assert.equal(await one('select frozen from mindex_cutover.control'),false);
  await assert.rejects(db.query(save,[pending]),/REVISION_CONFLICT/);
- pending.expectedRevision='3';pending.requestId=randomUUID();
- assert.equal((await one(save,[pending])).committedRevision,'4');
+ pending.expectedRevision=browser?'5':'3';pending.requestId=randomUUID();
+ assert.equal((await one(save,[pending])).committedRevision,browser?'6':'4');
  assert.equal((await one(save,[pending])).replayed,true);
- assert.equal((await read()).revision,'4');
+ assert.equal((await read()).revision,browser?'6':'4');
  console.log('PASS in-flight legacy write, barrier, stale client block, unrelated bucket, rollback retry and replay');
 }finally{await mf.dispose();await db.close()}

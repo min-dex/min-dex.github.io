@@ -2846,7 +2846,10 @@ async function fetchD1Rest(input, init) {
     return Response.json({code:"D1_DAILY_LIMIT", message:"DB 일일 한도에 도달했습니다. 저장을 완료하지 못했습니다."},
       {status:503, headers:{"Retry-After":String(Math.ceil((d1PausedUntil-Date.now())/1000))}});
   }
-  const response = await fetch(input, init);
+  const deviceRoute = url.pathname.startsWith("/rest/v1/rpc/") &&
+    document.querySelector('meta[name="mindex-device-rpc"]');
+  const send = deviceRoute ? (await import("./mindex.device-fetch.mjs")).deviceFetch(state.config.url) : fetch;
+  const response = await send(input, init);
   if (response.status === 503 && response.headers.get("x-mindex-d1") === "daily-limit" && Date.now() >= d1PausedUntil) {
     const seconds = Number(response.headers.get("retry-after"));
     d1PausedUntil = Date.now() + (Number.isInteger(seconds) && seconds > 0 && seconds <= 86400 ? seconds : 60)*1000;

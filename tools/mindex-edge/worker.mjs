@@ -27,6 +27,7 @@ export default class MindexStage extends WorkerEntrypoint {
   drafts(...args) { return api(this.env).drafts(...args); }
   recover(...args) { return api(this.env).recover(...args); }
   revision(...args){return api(this.env).revision(...args)}
+  deviceHeads(...args){return api(this.env).deviceHeads(...args)}
   importedState(...args){return api(this.env).importedState(...args)}
   seedState(...args){return api(this.env).seedState(...args)}
   catalog(...args){return api(this.env).catalog(...args)}

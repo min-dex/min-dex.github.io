@@ -15,7 +15,7 @@ const {Miniflare,convertV4MiniflareOptions}=createRequire(import.meta.url)('mini
 const here=fileURLToPath(new URL('.',import.meta.url)),root=resolve(here,'../..');
 const config=JSON.parse(readFileSync(here+'wrangler.jsonc','utf8'));
 const types={'.webp':'image/webp','.jpg':'image/jpeg','.otf':'font/otf','.ttf':'font/ttf','.html':'text/html','.mjs':'text/javascript','.js':'text/javascript','.json':'application/json','.css':'text/css','.woff2':'font/woff2','.png':'image/png','.svg':'image/svg+xml','.webmanifest':'application/manifest+json','.ico':'image/x-icon'};
-export function staticAsset(path,res,lab=false){
+export function staticAsset(path,res,lab=false,device=false){
  const file=path==='/'?'index.html':path.slice(1);
  if(!/^(?:[\w.-]+|(?:vendor|assets|styles|fonts)\/[\w./-]+)$/.test(file)||file.includes('..')||!types[extname(file)])throw Error();
  const target=resolve(root,file);
@@ -25,7 +25,8 @@ export function staticAsset(path,res,lab=false){
   const html=content.toString().replace(/else window\.MINDEX_SUPABASE = \{[^}]+\};/,
    'else throw Error("Loopback only");').replace('<head>','<head><meta name="mindex-local-d1">');
   if(!html.includes('Loopback only')||!html.includes('<meta name="mindex-local-d1">')||html.includes('.supabase.co'))throw Error();
-  content=(lab?html.replace('<head>','<head><script src="/lab-channel.js"></script>'):html).replace('<title>','<title>[LOCAL D1] ');
+  if(device)content=html.replace('<head>','<head><meta name="mindex-device-rpc">');
+  else content=(lab?html.replace('<head>','<head><script src="/lab-channel.js"></script>'):html).replace('<title>','<title>[LOCAL D1] ');
  }
  res.setHeader('Content-Type',types[extname(file)]);
  res.end(content);

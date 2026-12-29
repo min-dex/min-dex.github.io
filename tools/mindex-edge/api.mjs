@@ -316,6 +316,12 @@ export function api({APP,BIBLE,HISTORY,BULLETIN_CLOCK,PRAISE_POLL,ROLLBACK_CAPTU
     async revision(kind,id){
       return (await APP.prepare('SELECT revision FROM heads WHERE kind=? AND id=?').bind(...ref(kind,id)).first())?.revision??null;
     },
+    async deviceHeads(label,after=''){
+      key(label);
+      if(after)key(after);
+      return (await APP.prepare("SELECT id,revision FROM heads WHERE kind='settings' AND label=? AND id>? ORDER BY id LIMIT 32")
+       .bind(label,after).all()).results;
+    },
     async importedState(owner,scope,after='',entry=null) {
       requireInput((scope==='shared' && owner==='shared') ||
         (/^(device|session:[a-f0-9-]{36})$/.test(scope) && /^[0-9a-f]{64}$/.test(owner)));

@@ -26,3 +26,4 @@ CREATE TABLE IF NOT EXISTS operation_receipts (
  sha256 TEXT NOT NULL, payload BLOB NOT NULL,
  PRIMARY KEY(scope,request_id)
 ) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS device_entries ON heads(label,id,revision) WHERE kind='settings';
