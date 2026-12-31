@@ -13,7 +13,15 @@ function glob(pattern, options, callback) {
     callback = options;
     options = {};
   }
-  modern.glob(pattern, options)
+  // ASAR 3 appends a POSIX glob to a native absolute directory. Keep
+  // the directory literal so drive letters and brackets aren't glob syntax.
+  const suffix = '/**/*';
+  const root = typeof pattern === 'string' && pattern.endsWith(suffix)
+    ? pattern.slice(0, -suffix.length) : '';
+  const fromRoot = require('node:path').isAbsolute(root) && !options?.cwd;
+  const search = fromRoot ? modern.glob('**/*', { ...options, cwd: root, absolute: true })
+    : modern.glob(pattern, options);
+  search
     .then(matches => complete(matches, pattern, options))
     .then(matches => callback(null, matches), callback);
 }

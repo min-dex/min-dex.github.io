@@ -56,10 +56,10 @@ test('official amplification guard survives the legacy bridge under a deadline',
     assert.equal(r.status, 0, r.error?.message || r.stderr.toString());
   }
 });
-test('ASAR packs the installed inputs through the supported glob callback', async () => {
+for (const folder of ['app', 'app [fixture]']) test('ASAR packs the installed inputs through the supported glob callback in ' + folder, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mindex-asar-shared-'));
   try {
-    const input = path.join(dir, 'app');
+    const input = path.join(dir, folder);
     const file = path.join(dir, 'app.asar');
     fs.mkdirSync(input);
     fs.writeFileSync(path.join(input, 'index.html'), 'fixture');
