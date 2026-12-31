@@ -16,7 +16,7 @@ const from = name => createRequire(location(name) + '/package.json');
 const legacy = from('@electron/asar')('minimatch');
 test('only the pinned official patched engine performs matching', () => {
   const req = createRequire(from('@electron/asar').resolve('minimatch'));
-  assert.equal(req('minimatch/package.json').version, '11.0.10');
+  assert.equal(req('minimatch/package.json').version, '11.0.25');
   assert.equal(typeof req('minimatch').Minimatch.prototype.mergeRows, 'function');
   assert.equal(typeof legacy, 'function');
   assert.equal(typeof legacy.Minimatch.prototype.mergeRows, 'function');
@@ -37,7 +37,7 @@ test('packaging glob bridge preserves dot files, braces, nonull, ignores and cal
     const asarRequire = from('@electron/asar');
     const glob = asarRequire('glob');
     const bridge = createRequire(asarRequire.resolve('glob'));
-    assert.equal(bridge('glob/package.json').version, '14.0.6');
+    assert.equal(bridge('glob/package.json').version, '15.0.14');
     assert.equal(from('builder-util')('cross-spawn/package.json').version, '7.1.1');
     assert.deepEqual(glob.sync('{a*,b*}', { cwd: dir, nonull: true }), ['a*', 'b*']);
     assert.deepEqual(glob.sync('{.a*,b*}', { cwd: dir, nonull: true }), ['.a*', 'b*']);
@@ -56,10 +56,10 @@ test('official amplification guard survives the legacy bridge under a deadline',
     assert.equal(r.status, 0, r.error?.message || r.stderr.toString());
   }
 });
-test('ASAR packs the installed inputs through the supported glob callback', async () => {
+for (const folder of ['app', 'app [fixture]']) test('ASAR packs the installed inputs through the supported glob callback in ' + folder, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mindex-asar-shared-'));
   try {
-    const input = path.join(dir, 'app');
+    const input = path.join(dir, folder);
     const file = path.join(dir, 'app.asar');
     fs.mkdirSync(input);
     fs.writeFileSync(path.join(input, 'index.html'), 'fixture');
