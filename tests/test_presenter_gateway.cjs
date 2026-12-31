@@ -51,5 +51,46 @@ async function run() {
   assert.equal(state.worshipPresenterSlides.empty.length,0);
   assert.deepEqual(Array.from(state.worshipPresenterSlides.stored,s=>s.slide_id),['slide1','slide2']);
   console.log('PASS Presenter loader through bundled SDK, device transport and active gateway');
+  // Check query operators as well as names. The allowlist alone cannot catch unsupported filters.
+  const {default:access}=await import('../tools/mindex-edge/device-access.mjs');
+  const fixture = {
+    worship:['a','b'].map(id=>({service:{id,service_type_id:'fixture',service_date:'2026-01-01'},
+      sections:[{id:'s'+id,service_id:id}],elements:[{id:'e'+id,section_id:'s'+id,element_type:'praise'}]})),
+    archive:[{id:'a'},{id:'b'}],
+    bulletin:[{service_id:'a',updated_at:'2026-01-01',content:{}},{service_id:'b',updated_at:'2026-02-02',content:{}}]
+  };
+  const API={
+    list:async kind=>fixture[kind].map(row=>({id:row.id||row.service_id||row.service.id,revision:1})),
+    read:async(kind,id)=>({body:fixture[kind].find(row=>(row.id||row.service_id||row.service.id)===id)}),
+    candidates:async ids=>ids.map(import_source_id=>({import_source_id,candidate_level:'element'})),
+    catalog:async (name,ids)=>ids.map(id=>({id,title:'demo',hymn_no:1}))
+  };
+  globalThis.fetch=async req=>{
+    assert.equal(req.method,'GET');
+    req.headers.set('origin',location.origin);
+    return access.fetch(req,{API,APP_ORIGIN:location.origin});
+  };
+  async function rows(q){
+    const result=await q;
+    assert.equal(result.error,null,JSON.stringify(result.error));
+    return result.data;
+  }
+  const read=(name,select='*')=>client.from('mindex_'+name).select(select);
+  assert.deepEqual((await rows(read('worship_services').order('id').gt('id','a').limit(1))).map(r=>r.id),['b']);
+  assert.deepEqual((await rows(read('worship_sections').in('service_id',['a']))).map(r=>r.id),['sa']);
+  assert.deepEqual((await rows(read('worship_elements').in('section_id',['sb']))).map(r=>r.id),['eb']);
+  assert.equal((await rows(read('worship_elements').in('section_id',['sa']).eq('element_type','praise'))).length,1);
+  for(const column of ['input_mode','content_state'])await rows(read('worship_elements',column).limit(1));
+  assert.equal((await rows(read('worship_import_candidates').eq('candidate_level','element'))).length,2);
+  assert.deepEqual(await rows(read('worship_import_sources').in('id',['a'])),[{id:'a'}]);
+  assert.equal((await rows(read('bulletins','service_id,updated_at').order('updated_at',{ascending:false}).limit(1)))[0].service_id,'b');
+  const history=await rows(read('bulletins','service_id,content,mindex_worship_services!inner(service_date,service_type_id)')
+    .eq('mindex_worship_services.service_type_id','fixture').neq('service_id','a').order('service_id').range(0,199));
+  assert.equal(history.length,1);
+  assert.equal(history[0].mindex_worship_services.service_date,'2026-01-01');
+  assert.equal((await rows(read('songs','id,title,hymn_no').in('id',['song-1'])))[0].title,'demo');
+  assert.ok((await read('songs').in('id',['song-1'])).error);
+  assert.ok((await read('worship_sections').in('service_id',['a']).eq('bad','b')).error);
+  console.log('PASS service entry, typed state, archive, calendar-independent bulletin reads and cursor paging');
 }
 run().catch(error=>{console.error(String(error),error.message);process.exitCode=1});

@@ -11,6 +11,7 @@ import {drain,mirrorRevision} from './drain.mjs';
 import {finishMediaReplay,uploadForRollback,editorRollback,beginRollbackWindow,rollback} from './rollback.mjs';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
+import {gzipSync} from 'node:zlib';
 import {randomUUID,createHash} from 'node:crypto';
 import {openWorshipTestDb} from '../../tests/helpers/worship-test-db.mjs';
 import {seedWorship} from './worship-fixture.mjs';
@@ -23,6 +24,8 @@ try{
  await seedWorship({db,scalar:one,sid,section:randomUUID(),element:randomUUID(),slide:randomUUID(),song:randomUUID(),version:randomUUID()});
  await db.exec(`create schema storage; create table storage.objects(bucket_id text,name text);
  create table if not exists public.mindex_sunday_calendar(id uuid primary key,date date,notes text,children_prayer text,youth_prayer text,youth_offering_prayer text,young_adult_prayer text);
+ alter table mindex_sunday_calendar add column note text,add column church_schedule text,add column nursery_prayer text,add column preacher text,add column liturgical_color text,add column first_reading text,add column psalm text,add column second_reading text,add column gospel text;
+ alter table mindex_scriptures add column title text,add column book_code text,add column book text,add column reference text,add column translation text,add column text text,add column memo text;
  create schema mindex_state_private;create table mindex_state_private.entries(owner_hash text,scope text,key text,value text,revision bigint,request_id uuid,request_digest text,updated_at timestamptz default now(),primary key(owner_hash,scope,key));
  `);
  for(const f of ['2026-09-23-bulletin-content-layout','2026-10-24-single-song-store-candidate','2026-10-16-bulletin-templates','2026-12-05-bulletin-monthly-schedule'])
@@ -42,6 +45,8 @@ try{
  ('youth'),('wednesday'),('friday'),('sunday-first'),('sunday-second'),('sunday-main'),
  ('children'),('nursery'),('young-adult'),('sunday-afternoon')`);
  await db.exec((await readFile('../../migrations/2026-10-18-department-assignee-links.sql','utf8')).replaceAll('mindex_atomic.','mindex_atomic_lab.'));
+ const scriptureId=randomUUID();
+ await db.query("insert into mindex_scriptures(id,title) values($1,'initial')",[scriptureId]);
  const token='a'.repeat(64),digest=x=>createHash('sha256').update(x).digest('hex'),owner=digest(token);
  const old={owner_hash:owner,scope:'device',key:'mindex.atomic.pending.v2:demo',revision:7,value:'old',request_id:randomUUID()};
  await db.query('insert into mindex_state_private.entries(owner_hash,scope,key,value,revision,request_id) values($1,$2,$3,$4,$5,$6)',[owner,'device',old.key,old.value,old.revision,old.request_id]);
@@ -169,6 +174,8 @@ try{
  const API=api({APP,ROLLBACK_CAPTURE:'1',worshipReplay:true});
  const blockedRequest=new Request('https://local.invalid/rest/v1/rpc/save_worship_service_v1',{method:'POST',headers:{'x-device':owner},body:'{}'});
  assert.equal((await bridge.fetch(blockedRequest,{API,requireDevice:true})).status,403);
+ const bibleRecord=JSON.stringify(await one('select to_jsonb(t) from mindex_scriptures t where id=$1',[scriptureId]));
+ await APP.prepare("INSERT INTO import_catalog VALUES('mindex_scriptures',?,?,?)").bind(scriptureId,digest(bibleRecord),gzipSync(bibleRecord)).run();
  const env={API,DIRECT:APP,APP_ORIGIN:'https://fixture.invalid'};
  for(const name of ['mindex_reference_links','mindex_worship_import_sources','mindex_worship_service_types']){
   const blocked=await gateway.fetch(new Request(env.APP_ORIGIN+'/rest/v1/'+name,{method:name==='mindex_reference_links'?'DELETE':'PATCH',headers:{origin:env.APP_ORIGIN,'content-type':'application/json'},body:'{}'}),env);
@@ -214,10 +221,22 @@ try{
   elements:[{id:element,sectionId:section,patch:{person:'A',source_ref:{label:'대표기도'}}}],document:{sourceText:'roster'}};
  const created=await rpc('create_worship_service_v1',{req:create});
  assert.equal(created.committedRevision,'1',created.message);
+ const editField=(name,id,body)=>gateway.fetch(new Request(env.APP_ORIGIN+'/rest/v1/'+name+'?id=eq.'+id,{method:'PATCH',headers:{origin:env.APP_ORIGIN,'x-mindex-write':'1','content-type':'application/json'},body:JSON.stringify(body)}),env);
+ const getField=async(name,id)=>await (await gateway.fetch(new Request(env.APP_ORIGIN+'/rest/v1/'+name+'?id=eq.'+id,{headers:{origin:env.APP_ORIGIN}}),env)).json();
+ assert.equal((await editField('mindex_sunday_calendar',cal,{youth_prayer:'blocked'})).status,400);
+ assert.equal((await editField('mindex_sunday_calendar',cal,{note:'test'})).status,200);
+ const editScripture={title:'edited',book_code:null,book:'',reference:'test',translation:'',text:'fixture',memo:null};
+ assert.equal((await editField('mindex_scriptures',scriptureId,editScripture)).status,200);
+ assert.equal((await getField('mindex_scriptures',scriptureId))[0].title,'edited');
+ assert.equal((await editField('mindex_scriptures',scriptureId,{...editScripture,id:cal})).status,400);
  const linked={calendarId:cal,requestId:randomUUID(),expected:'A',value:'B',field:'youth_prayer',requests:[
   {protocolVersion:1,requestId:randomUUID(),serviceId,expectedRevision:'1',elementPatches:[{id:element,patch:{person:'B'}}],document:{sourceText:'after'}}]};
  const change=()=>rpc('save_calendar_assignee_v1',{req:linked});
  const changed=await change();
+ const updatedCalendar=(await getField('mindex_sunday_calendar',cal))[0];
+ assert.equal(updatedCalendar.note,'test');
+ assert.equal(changed.calendar.note,'test');
+ assert.equal(updatedCalendar.youth_prayer,'B');
  assert.equal(changed.calendar?.youth_prayer,'B',changed.message);
  assert.equal((await change()).replayed,true);
  const retired=randomUUID();
@@ -321,6 +340,8 @@ try{
  assert.equal(await one('select value from mindex_state_private.entries where key=$1',[old.key]),prepare.p_pending_value);
  assert.equal(await one('select value from mindex_state_private.entries where key=$1',[prepare.p_latest_key]),prepare.p_latest_value);
  if(process.argv.includes('--browser'))assert.equal(await one("select content->>'note' from mindex_bulletins where service_id=$1",[sid]),'offline-1');
+ assert.equal(await one('select note from mindex_sunday_calendar where id=$1',[cal]),'test');
+ assert.equal(await one('select title from mindex_scriptures where id=$1',[scriptureId]),'edited');
  assert.equal(await one('select youth_prayer from mindex_sunday_calendar where id=$1',[cal]),'B');
  assert.equal((await one('select public.get_worship_service_v1($1)',[serviceId])).elements[0].person,'B');
  assert.equal(await one('select count(*)::int from mindex_worship_services where id=$1',[retired]),0);

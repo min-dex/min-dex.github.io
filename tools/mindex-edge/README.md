@@ -1008,3 +1008,19 @@ CUTOVER=preflight에서 쓰기와 소켓 연결을 거절한다. 이 모드에�
 송출 슬라이드 조회는 mindex_worship_presenter_slides GET에서 예배 스냅샷의 sections, elements, slides를 기존 뷰와 같은 필드로 결합한다. 저장된 슬라이드가 없으면 빈 배열을 반환해 앱의 문서 기반 송출을 유지한다.
 
 송출 조회 회귀 검사는 tests/test_presenter_gateway.cjs를 cloud/check.py에서 실행한다. 앱의 실제 요청과 D1 게이트웨이를 함께 검사하고 빈 목록과 저장된 슬라이드 순서, 재조회 및 자동 송출 방지를 확인한다.
+
+### 설치본 1.5.1 요청 호환성
+
+예배 재진입과 과거 자료 갱신은 service_id, section_id, 원본 id 묶음과
+후보 목록 필터를 사용한다. 예배 목록의 두 번째 페이지는 id 오름차순에서
+gt 커서를 받는다. input_mode와 content_state 열 확인 요청에는 실제 예배
+자료를 노출하지 않고 빈 결과를 반환한다. 주보 최근 수정, 같은 유형의 다른
+주보 조회와 이전 곡 연결용 id,title,hymn_no 조회는 클라이언트의 필드 범위로 제한한다.
+
+일반 교회력 칸과 기존 성경 자료의 PATCH는 활성 D1의 reverse_direct에
+기록한다. 원본 가져오기 분류는 유지한다. 부서 담당자와 연결된 네 필드는
+save_calendar_assignee_v1에서만 처리한다. 직접 편집 내역은 목록과 부서
+응답, 주보 원본 조회에 합성하고 주보 의존성에 기록 순번을 반영한다.
+원복 시 연결된 변경을 먼저 처리한 뒤 직접 편집 컬럼의 이전 값과 결과를
+대조한다. 섹션·요소·주보 조회는 tests/test_presenter_gateway.cjs에서,
+직접 편집과 PostgreSQL 원복은 test-fence.mjs --browser에서 검증한다.

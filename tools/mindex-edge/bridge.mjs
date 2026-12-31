@@ -101,13 +101,16 @@ async function songDelta(api,known,polled){
  return {missing,changed:await bodies(api,'praise',pending),revisions};
 }
 const pick=(obj,keys)=>Object.fromEntries(keys.split(' ').filter(k=>Object.hasOwn(obj,k)).map(k=>[k,obj[k]]));
-async function bulletinSource(api,p){
+async function bulletinSource(api,p,direct){
  const aggregate=(await api.read('worship',p.service_id))?.body;
  if(!aggregate)return null;
  const {service,elements}=aggregate;
  const linked=async(source,ids,fields)=>{
   const keys=[...new Set(ids.filter(Boolean))].sort();
-  return keys.length?(await api.catalog(source,keys)).map(r=>pick(r,fields)):[];
+  if(!keys.length)return [];
+  let rows=await api.catalog(source,keys);
+  if(direct&&source==='mindex_scriptures')rows=(await direct.overlay(source,rows)).filter(r=>keys.includes(r.id));
+  return rows.map(r=>pick(r,fields));
  };
  const scriptures=await linked('mindex_scriptures',elements.map(e=>e.scripture_id),'id reference');
  const legacy=await linked('mindex_songs',elements.filter(e=>!e.praise_record_id).map(e=>e.song_id),'id title hymn_no');
@@ -122,7 +125,7 @@ async function bulletinSource(api,p){
  const until=end.toISOString().slice(0,10);
  const range=new URLSearchParams({order:'date.asc,id.asc'});
  range.append('date','gte.'+start);range.append('date','lte.'+until);
- const calendar=await table(api,'mindex_sunday_calendar','GET',range);
+ const calendar=await table(api,'mindex_sunday_calendar','GET',range,null,direct);
  const services=[],history=[];
  const prior=new Map((await bodies(api,'bulletin',await heads(api,'bulletin'))).map(r=>[r.service_id,r.content]));
  for(const w of await bodies(api,'worship',await heads(api,'worship'),true)){
@@ -362,7 +365,12 @@ async function songs(api,q){
   return {changes,guards,result:{...(create?{id}:{}),records,deleted}};
  });
 }
-async function rpc(api,name,p,validate){
+async function rpc(api,name,p,validate,direct){
+ const editor=async include=>{
+  const result=await api.bulletinEditor(p.service_id,include);
+  if(!direct?.clock)return result;
+  return {...result,dependencies:hash([result.dependencies,await direct.clock()])};
+ };
  switch(name){
  case 'search_bible_verses':{
   const {p_query:term,p_translation_id:translation,p_page:page=0,p_page_size:size=50}=p;
@@ -380,7 +388,12 @@ async function rpc(api,name,p,validate){
   return rows.map(r=>({...pick(r,'id book_code chapter verse verse_end text section_title metadata'),total_count:total,resolved_page:resolved}));
  }
  case 'delete_worship_service_v1':return removeService(api,p.req);
- case 'save_calendar_assignee_v1':return calendarWrite(api,p.req);
+ case 'save_calendar_assignee_v1':{
+  const result=await calendarWrite(api,p.req);
+  if(!direct)return result;
+  const [calendar]=await direct.overlay('mindex_sunday_calendar',[result.calendar],p.req.calendarId);
+  return {...result,calendar};
+ }
  case 'mutate_single_praise_v1':return songs(api,p.req);
  case 'mindex_worship_prepare_v1':case 'mindex_worship_snapshot_prepare_v1':return prepare(api,p,name.includes('snapshot'));
  case 'mindex_state_read_page_v1':{
@@ -388,18 +401,22 @@ async function rpc(api,name,p,validate){
   return {version:hash(rows),total:rows.length,rows:rows.filter(r=>!p.p_after||r.key>p.p_after).slice(0,32)};
  }
  case 'search_offering_videos_v1':return videos(api,p.p_query);
- case 'get_department_assignee_context_v1':return department(api,p);
- case 'get_bulletin_editor_v1':return api.bulletinEditor(p.service_id);
+ case 'get_department_assignee_context_v1':{
+  const result=await department(api,p);
+  if(direct)result.calendar=(await direct.overlay('mindex_sunday_calendar',[result.calendar],p.calendar_id))[0];
+  return result;
+ }
+ case 'get_bulletin_editor_v1':return editor(true);
  case 'get_bulletin_source_delta_v1':{
-  if(!p.track_dependencies)return bulletinSource(api,p);
-  const {dependencies}=await api.bulletinEditor(p.service_id,false);
+  if(!p.track_dependencies)return bulletinSource(api,p,direct);
+  const {dependencies}=await editor(false);
   // Periodic refresh shares the editor cache scoped by service and both months.
   if(p.known_dependencies===dependencies && object(p.known)){
    const tokens=pick(p.known,'aggregate songs scriptures calendar services history monthly');
    if(Object.keys(tokens).length===7&&Object.values(tokens).every(t=>typeof t==='string'&&/^[0-9a-f]{64}$/.test(t)))
     return {tokens,changed:{},dependencies};
   }
-  const source=await bulletinSource(api,p);
+  const source=await bulletinSource(api,p,direct);
   return source&&{...source,dependencies};
  }
  case 'get_live_praise_delta_v1':{
@@ -532,6 +549,7 @@ const tables=new Map([
  ['mindex_bulletin_templates',['template','template_key']],
  ['mindex_bulletin_monthly_schedules',['schedule','month']]
 ]);
+const historyFields='service_id,content,mindex_worship_services!inner(service_date,service_type_id)';
 const books='GEN EXO LEV NUM DEU JOS JDG RUT 1SA 2SA 1KI 2KI 1CH 2CH EZR NEH EST JOB PSA PRO ECC SNG ISA JER LAM EZK DAN HOS JOL AMO OBA JON MIC NAM HAB ZEP HAG ZEC MAL MAT MRK LUK JHN ACT ROM 1CO 2CO GAL EPH PHP COL 1TH 2TH 1TI 2TI TIT PHM HEB JAS 1PE 2PE 1JN 2JN 3JN JUD REV 1MA 2MA BAR DA1 GKE JDT SIR TOB WSD'.split(' ');
 function paginate(rows,params){
  const start=Number(params.get('offset')||0),limit=Number(params.get('limit')||1000);
@@ -548,11 +566,17 @@ function project(row,field){
  check(/^(?:raw_payload|config|source_ref|metadata)(?:->>?\w+)+$/.test(path));
  return [alias,path.split(/->>?/).reduce((v,k)=>v?.[k],row)??null];
 }
+function inFilter(params,key){
+ const values=params.get(key)?.match(/^in[.][(]([a-zA-Z0-9_:,-]+)[)]$/)?.[1].split(',');
+ check(values?.length&&values.length<=1000&&values.every(Boolean),'UNSUPPORTED_FILTER');
+ return new Set(values);
+}
 async function archive(api,name,method,params,p,direct){
  const source=name==='mindex_worship_import_sources';
  const id=params.get('id')?.match(/^eq[.](.+)$/)?.[1];
  check([...params.keys()].every(k=>['select','id','order','offset','limit',...(source?['service_date','updated_at']:['candidate_level','import_source_id'])].includes(k)));
- check(!params.has('id')||id);
+ const subset=source&&method==='GET'&&params.has('id')&&!id?inFilter(params,'id'):null;
+ check(!params.has('id')||id||subset);
  if(method==='PATCH'){
   check(source&&id&&params.get('updated_at')?.startsWith('eq.')&&Object.keys(p).join()==='raw_payload');
   const old=await api.read('archive',id);
@@ -568,13 +592,14 @@ async function archive(api,name,method,params,p,direct){
  check(method==='GET');
  if(source){
   check(!params.has('service_date')||params.get('service_date')==='not.is.null');
-  const rows=id?[(await api.read('archive',id))?.body].filter(Boolean):await bodies(api,'archive',await heads(api,'archive'));
+  const rows=id?[(await api.read('archive',id))?.body].filter(Boolean):await bodies(api,'archive',(await heads(api,'archive')).filter(h=>!subset||subset.has(h.id)));
   const merged=direct?await direct.overlay(name,rows,id):rows;
-  return paginate(merged.filter(r=>!params.has('service_date')||r.service_date!=null),params);
+  return paginate(merged.filter(r=>(!subset||subset.has(r.id))&&(!params.has('service_date')||r.service_date!=null)),params);
  }
- const ids=params.get('import_source_id')?.match(/^in[.][(]([a-zA-Z0-9_,-]+)[)]$/)?.[1].split(',');
- check(ids&&params.get('candidate_level')==='eq.element');
- const rows=await api.candidates(ids);
+ check(params.get('candidate_level')==='eq.element');
+ const ids=params.has('import_source_id')?[...inFilter(params,'import_source_id')]:(await heads(api,'archive')).map(h=>h.id);
+ const rows=[];
+ for(let n=0;n<ids.length;n+=100)rows.push(...await api.candidates(ids.slice(n,n+100)));
  return paginate(rows.filter(r=>r.candidate_level==='element'&&(!id||r.id===id)),params);
 }
 async function table(api,name,method,params,p,direct,fixture=false){
@@ -608,12 +633,29 @@ async function table(api,name,method,params,p,direct,fixture=false){
   return paginate(rows,params);
  }
  if(['mindex_worship_import_sources','mindex_worship_import_candidates'].includes(name))return archive(api,name,method,params,p,direct);
- if(method==='GET'&&(name==='mindex_worship_sections'||name==='mindex_worship_elements'&&params.get('element_type')==='eq.praise')){
-  check([...params.keys()].every(k=>['select','order','offset','limit','element_type'].includes(k)));
-  const rows=[],keys=await heads(api,'worship');
-  for(let i=0;i<keys.length;i+=32)for(const a of await bodies(api,'worship',keys.slice(i,i+32)))
-   rows.push(...(name==='mindex_worship_sections'?a.sections:a.elements.filter(e=>e.element_type==='praise')));
+ if(method==='GET'&&name==='mindex_worship_elements'&&params.get('limit')==='1'&&
+    ['input_mode','content_state'].includes(params.get('select'))&&[...params.keys()].every(k=>['select','limit'].includes(k))){
+  // Column capability checks need only the schema, never another service's data.
+  return [];
+ }
+ const sections=name==='mindex_worship_sections';
+ if(method==='GET'&&(sections||name==='mindex_worship_elements'&&(params.has('section_id')||params.has('element_type')))){
+  const key=sections?'service_id':'section_id';
+  check([...params.keys()].every(k=>['select','order','offset','limit',key].includes(k)||(!sections&&k==='element_type')),'UNSUPPORTED_FILTER');
+  check(!params.has('element_type')||params.get('element_type')==='eq.praise','UNSUPPORTED_FILTER');
+  const ids=params.has(key)?inFilter(params,key):null;
+  const rows=[],keys=(await heads(api,'worship')).filter(h=>!sections||!ids||ids.has(h.id));
+  for(let i=0;i<keys.length;i+=32)for(const a of await bodies(api,'worship',keys.slice(i,i+32))){
+   for(const row of sections?a.sections:a.elements){
+    if((ids&&!ids.has(row[key]))||(params.has('element_type')&&row.element_type!=='praise'))continue;
+    rows.push(row);
+   }
+  }
   return paginate(rows,params);
+ }
+ if(method==='GET'&&name==='mindex_songs'){
+  check(params.get('select')==='id,title,hymn_no'&&[...params.keys()].every(k=>['select','id'].includes(k)),'UNSUPPORTED_FILTER');
+  return api.catalog(name,[...inFilter(params,'id')]);
  }
  if(name==='mindex_bible_verses'&&method==='GET'&&params.has('text')){
   check(params.get('is_active')==='eq.true'&&params.get('text').startsWith('ilike.')&&params.get('translation_id')?.startsWith('eq.'));
@@ -679,7 +721,11 @@ async function table(api,name,method,params,p,direct,fixture=false){
    check(['in','gte','lte','eq'].includes(op)&&value);
    rows=rows.filter(r=>op==='in'?value.slice(1,-1).split(',').includes(r[field]):op==='gte'?r[field]>=value:op==='lte'?r[field]<=value:r[field]===value);
   }
-  if(params.has('id')){
+  if(name==='mindex_worship_services'&&params.get('id')?.startsWith('gt.')){
+   const cursor=params.get('id').slice(3);
+   check(cursor&&params.get('order')==='id.asc','UNSUPPORTED_FILTER');
+   rows=rows.filter(r=>r.id>cursor);
+  }else if(params.has('id')){
    const ids=eq('id')?[eq('id')]:params.get('id').match(/^in\.\(([^)]+)\)$/)?.[1].split(',');
    check(ids);rows=rows.filter(r=>ids.includes(r.id));
   }
@@ -710,6 +756,25 @@ async function table(api,name,method,params,p,direct,fixture=false){
   if(chapterRows)return chapterRows.filter(r=>!eq('is_active')||String(r.is_active)===eq('is_active'));
   const rows=await api.scripture(eq('translation_id'),books.indexOf(book_code)+1,chapter);
   return rows.map(r=>({book_code,chapter,verse:r.verse,text:r.body,verse_end:null,metadata:{},section_title:null}));
+ }
+ if(name==='mindex_bulletins'&&method==='GET'){
+  const recent=params.get('select')==='service_id,updated_at'&&params.get('order')==='updated_at.desc';
+  const history=params.get('select')===historyFields;
+  if(recent||history){
+   check([...params.keys()].every(k=>['select','order','offset','limit'].includes(k)||history&&['service_id','mindex_worship_services.service_type_id'].includes(k)),'UNSUPPORTED_FILTER');
+   let keys=await heads(api,'bulletin');
+   const services=new Map();
+   if(history){
+    const type=eq('mindex_worship_services.service_type_id'),except=params.get('service_id')?.match(/^neq[.](.+)$/)?.[1];
+    check(type&&except,'UNSUPPORTED_FILTER');
+    for(const w of await bodies(api,'worship',await heads(api,'worship'),true))
+     if(w.id!==except&&w.service_type_id===type)services.set(w.id,pick(w,'service_date service_type_id'));
+    keys=keys.filter(k=>services.has(k.id));
+   }
+   const rows=(await bodies(api,'bulletin',keys)).map(row=>recent?pick(row,'service_id updated_at'):
+    {...pick(row,'service_id content'),mindex_worship_services:services.get(row.service_id)});
+   return paginate(rows,params);
+  }
  }
  if(name==='mindex_bulletins'&&method==='GET'&&!params.has('service_id')){
   check(params.get('select')==='service_id'&&['service_id.asc','service_id.desc'].includes(params.get('order'))&&
@@ -766,14 +831,15 @@ export default {async fetch(req,{API:binding,direct,verifiedDevice,checkDocument
   });
   const {pathname,searchParams}=new URL(req.url);
   const p=['HEAD','GET'].includes(req.method)?{}:await req.json();
-  if(pathname.startsWith('/rest/v1/rpc/')&&req.method==='POST')return Response.json(await rpc(API,pathname.slice(13),p,checkDocument));
+  if(pathname.startsWith('/rest/v1/rpc/')&&req.method==='POST')return Response.json(await rpc(API,pathname.slice(13),p,checkDocument,direct));
   const rows=direct&&req.method!=='GET'&&req.method!=='HEAD'
    ?await direct.write(pathname.slice(9),req.method,searchParams,p)
    :await table(API,pathname.slice(9),req.method,searchParams,p,direct,!requireDevice&&verifiedDevice===undefined);
   if(rows instanceof Response)return rows;
   if(req.method==='HEAD')return new Response(null,{headers:{'content-range':'*/'+rows.length}});
   const fields=searchParams.get('select');
-  const data=!fields||fields==='*'?rows:rows.map(r=>Object.fromEntries(fields.split(',').map(k=>project(r,k))));
+  const joined=pathname==='/rest/v1/mindex_bulletins'&&fields===historyFields;
+  const data=!fields||fields==='*'||joined?rows:rows.map(r=>Object.fromEntries(fields.split(',').map(k=>project(r,k))));
   if(req.headers.get('accept')?.includes('vnd.pgrst.object')){
    if(data.length!==1)fail('JSON object requested','PGRST116',406);
    return Response.json(data[0]);

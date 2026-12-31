@@ -1,11 +1,16 @@
 import {createHash,randomUUID} from 'node:crypto';
 const links='mindex_reference_links',archive='mindex_worship_import_sources',types='mindex_worship_service_types';
+const calendar='mindex_sunday_calendar',scriptures='mindex_scriptures';
 const fields=new Map([
+ [calendar,['note','church_schedule','nursery_prayer','preacher','liturgical_color','first_reading','psalm','second_reading','gospel']],
+ [scriptures,['title','book_code','book','reference','translation','text','memo']],
  [links,['title','url','sort_order','is_active','group_name']],
  [archive,['raw_payload']],
  [types,['display_name','short_name','group_key','sort_order','default_output_context','chromakey_enabled','config']]
 ]);
-export const directTable=name=>fields.has(name);
+// Keep replica ingestion unchanged. These two sources already have their own base stores.
+export const directTable=name=>fields.has(name)&&name!==calendar&&name!==scriptures;
+export const runtimeTable=name=>fields.has(name);
 const hash=s=>createHash('sha256').update(s).digest('hex');
 function requireValue(ok){if(!ok)throw Error('invalid direct edit')}
 function stable(x){
@@ -53,6 +58,14 @@ export async function directWrite(db,api,name,method,params,p){
  const id=eq('id'),cols=fields.get(name);
  const seq=await db.prepare('SELECT coalesce(max(seq),0)+1 n FROM reverse_direct').first('n');
  const changes=[],result=[];
+ if(name===calendar||name===scriptures){
+  if(method!=='PATCH'||!id||!/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)||
+     ![...params.keys()].every(k=>['id','select'].includes(k))||Array.isArray(p)||
+     !Object.keys(p).every(k=>cols.includes(k))||
+     (name===calendar?(Object.keys(p).length!==1||typeof Object.values(p)[0]!=='string'):
+       (!cols.every(k=>typeof p[k]==='string'||(['book_code','memo'].includes(k)&&p[k]===null))||!p.title.trim())))
+   return Response.json({message:'INVALID_INPUT'},{status:400});
+ }
  const items=Array.isArray(p)?p:[p];
  requireValue(items.length>0&&items.length<=1000);
  // A reorder can submit the entire list. Read the catalog and journal once.
@@ -63,10 +76,14 @@ export async function directWrite(db,api,name,method,params,p){
   const key=method==='POST'?item.id??randomUUID():id;
   requireValue(typeof key==='string'&&key.length>0&&key.length<=120&&!seen.has(key));
   seen.add(key);
-  const old=index?index.get(key):(await overlay(db,name,[(await api.read(name===archive?'archive':'template',key))?.body].filter(Boolean),key))[0];
+  const old=index?index.get(key):(await overlay(db,name,name===scriptures?await api.catalog(name,[key]):
+    [(await api.read(name===archive?'archive':name===calendar?'calendar':'template',key))?.body].filter(Boolean),key))[0];
   if(old)requireValue(old.id===key);
   let next;
-  if(name===links){
+  if(name===calendar||name===scriptures){
+   if(!old)return conflict();
+   next={...old,...item};
+  }else if(name===links){
    requireValue(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(key));
    if(method==='DELETE'){
     if(!old)continue;

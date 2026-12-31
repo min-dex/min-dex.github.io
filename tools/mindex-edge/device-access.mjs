@@ -1,7 +1,7 @@
 import {checkDocument} from './document-check.mjs';
 import {createHash,randomBytes} from 'node:crypto';
 import bridge from './bridge.mjs';
-import {directTable,directWrite,overlay} from './direct.mjs';
+import {runtimeTable,directWrite,overlay} from './direct.mjs';
 const digest=s=>createHash('sha256').update(s).digest('hex');
 const deny=(status,message)=>Response.json({code:'MDEVICE',message},{status,headers:{'Cache-Control':'no-store'}});
 const relations=new Set(['mindex_bulletins','mindex_bulletin_templates','mindex_bulletin_monthly_schedules']);
@@ -35,7 +35,8 @@ export default {async fetch(req,{API,APP_ORIGIN,preCutoverSync,DIRECT,REALTIME})
  }
  if(!url.pathname.startsWith('/rest/v1/'))return deny(404,'UNSUPPORTED_PATH');
  const path=url.pathname.slice(9),rpc=path.startsWith('rpc/'),name=rpc?path.slice(4):path;
- const direct=DIRECT&&directTable(name)&&!preCutoverSync;
+ const direct=DIRECT&&runtimeTable(name)&&!preCutoverSync;
+ const dependencies=DIRECT&&!preCutoverSync&&rpc&&['get_bulletin_source_delta_v1','get_bulletin_editor_v1','save_calendar_assignee_v1','get_department_assignee_context_v1'].includes(name);
  if(rpc?(url.search||!routes.has(name)||req.method!=='POST'):
     (!readable.has(name)||(!read&&(direct?!(name==='mindex_reference_links'?['POST','DELETE']:['PATCH']).includes(req.method):(!relations.has(name)||!['POST','PATCH'].includes(req.method))))))return deny(404,'UNSUPPORTED_PATH');
  if(!read&&req.method!=='DELETE'&&req.headers.get('content-type')?.split(';')[0].trim()!=='application/json')return deny(415,'JSON_REQUIRED');
@@ -64,7 +65,7 @@ export default {async fetch(req,{API,APP_ORIGIN,preCutoverSync,DIRECT,REALTIME})
    await preCutoverSync(token);
   }
   const internal=new Request(url,{method:req.method,headers:{accept:req.headers.get('accept')||'*/*'},body:read?undefined:JSON.stringify(p)});
-  const result=await bridge.fetch(internal,{API,checkDocument,direct:direct?{write:(...args)=>directWrite(DIRECT,API,...args),overlay:(...args)=>overlay(DIRECT,...args)}:null,verifiedDevice:owner,requireDevice:true});
+  const result=await bridge.fetch(internal,{API,checkDocument,direct:direct||dependencies?{clock:()=>DIRECT.prepare('SELECT n FROM reverse_direct_count WHERE id=1').first('n'),write:(...args)=>directWrite(DIRECT,API,...args),overlay:(...args)=>overlay(DIRECT,...args)}:null,verifiedDevice:owner,requireDevice:true});
   const response=new Response(result.body,result);
   response.headers.set('Cache-Control','no-store');
   return response;
