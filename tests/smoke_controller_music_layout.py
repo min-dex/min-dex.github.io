@@ -115,6 +115,14 @@ try:
     page.set_viewport_size({'width':1280,'height':height})
     page.wait_for_timeout(300)
     assert footer.evaluate('e=>e.scrollWidth<=e.clientWidth+1')
+    for end in (False,True):
+     bounds=footer.evaluate('''(e,end)=>{
+      const rail=e.closest('.right-sidebar'),el=e.querySelector('[data-mindex-version]');
+      rail.scrollTop=end?rail.scrollHeight:0;
+      const r=rail.getBoundingClientRect(),v=el.getBoundingClientRect();
+      return [innerHeight-v.bottom,v.top-r.bottom,v.right-r.right,v.height];
+     }''',end)
+     assert all(abs(n)<1 for n in bounds[:3]) and bounds[3]>=24,(height,end,bounds)
     if os.getenv('MINDEX_RAIL_SCREEN'):
      page.locator('#mindexRightSidebar').screenshot(path=f'/tmp/mindex-rail-{engine}-{height}.png')
    footer.locator('.svc-broadcast-settings').click()

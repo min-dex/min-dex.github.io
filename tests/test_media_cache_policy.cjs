@@ -28,3 +28,14 @@ const replacement = context.presenterReferenceMediaUploadPath("service", { id: "
 assert.notEqual(first, replacement, "replacement gets a fresh URL");
 assert.equal(first, "services/service/item/1000-photo.png");
 console.log("PASS media cache lifetime and non-overwriting upload paths");
+
+let conversions = 0;
+context.window = { MINDEX_BACKEND: "d1", mindexElectron: { prepareVideoUpload() { conversions++; } } };
+vm.runInContext(source.match(/async function preparePresenterUpload\([^]*?\n\}/)[0], context);
+const original = { type: "video/mp4", name: "countdown.mp4", size: 424000000 };
+(async () => {
+  assert.equal(await context.preparePresenterUpload(original), original);
+  assert.equal(conversions, 0);
+  await context.preparePresenterUpload({ ...original, size: 50 * 1024 * 1024 });
+  assert.equal(conversions, 1);
+})().catch(error => { console.error(error); process.exitCode = 1; });

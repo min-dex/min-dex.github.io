@@ -35,6 +35,8 @@ async function read(req,env,path){
 async function upload(req,env,path){
  if(req.headers.get('x-mindex-write')!=='1')return fail(409,'MINDEX_UPDATE_REQUIRED');
  if(req.headers.get('x-upsert')==='true')return fail(409,'IMMUTABLE_MEDIA');
+ const query=new URL(req.url).searchParams;
+ if(query.has('videoStep'))return multipart(req,env,path,query);
  const bytes=Number(req.headers.get('content-length')),mime=req.headers.get('content-type');
  const sha256=req.headers.get('x-mindex-sha256');
  if(!req.body||!Number.isSafeInteger(bytes)||bytes<1||bytes>52428800)return fail(413,'MEDIA_SIZE');
@@ -45,6 +47,52 @@ async function upload(req,env,path){
  const staged=await env.STAGING.put(temp,req.body,{sha256,httpMetadata:{contentType:mime}});
  try{
   if(staged?.size!==bytes)return fail(400,'BAD_LENGTH');
+  return await publishStaged(env,path,temp,staged,bytes,mime,sha256);
+ }finally{await env.STAGING.delete(temp)}
+}
+const videoChunk=8*1024*1024;
+async function multipart(req,env,path,query){
+ const bytes=Number(query.get('videoBytes')),step=query.get('videoStep');
+ if(!path.startsWith('services/')||!path.toLowerCase().endsWith('.mp4')||
+    !Number.isSafeInteger(bytes)||bytes<=52428800||bytes>500*1024*1024)return fail(413,'MEDIA_SIZE_OR_FORMAT');
+ const key=step==='start'?crypto.randomUUID():query.get('videoUpload')?.slice(0,36);
+ if(!key||!/^[-a-f0-9]{36}$/.test(key))return fail(400,'BAD_UPLOAD');
+ const mime='video/mp4',temp='multipart/'+key+'/'+bytes+'/'+path;
+ if(step==='start'){
+  if(await env.VIDEO.head(path))return fail(409,'IMMUTABLE_MEDIA');
+  const {uploadId}=await env.STAGING.createMultipartUpload(temp,{httpMetadata:{contentType:mime}});
+  return Response.json({uploadId:key+uploadId});
+ }
+ const id=query.get('videoUpload').slice(36);
+ if(!id||id.length>2048)return fail(400,'BAD_UPLOAD');
+ const session=env.STAGING.resumeMultipartUpload(temp,id);
+ if(step==='abort'){await session.abort();return Response.json({aborted:true})}
+ const count=Math.ceil(bytes/videoChunk),length=Number(req.headers.get('content-length'));
+ if(step!=='complete'){
+  const n=Number(step);
+  if(!Number.isInteger(n)||n<1||n>count||length!==Math.min(videoChunk,bytes-(n-1)*videoChunk))return fail(400,'BAD_PART');
+  const data=await req.arrayBuffer();
+  if(data.byteLength!==length||(n===1&&new TextDecoder().decode(data.slice(4,8))!=='ftyp'))return fail(400,'BAD_VIDEO');
+  const sha=await crypto.subtle.digest('SHA-256',data);
+  if(hex(sha)!==req.headers.get('x-mindex-sha256'))return fail(400,'BAD_CHECKSUM');
+  return Response.json(await session.uploadPart(n,data));
+ }
+ if(!length||length>16384)return fail(400,'BAD_MANIFEST');
+ const parts=await req.json();
+ if(!Array.isArray(parts)||parts.length!==count||parts.some((p,i)=>p?.partNumber!==i+1||typeof p.etag!=='string'))return fail(400,'BAD_MANIFEST');
+ const sha256=req.headers.get('x-mindex-sha256');
+ if(!/^[a-f0-9]{64}$/.test(sha256||''))return fail(400,'BAD_CHECKSUM');
+ const staged=await session.complete(parts);
+ try{
+  if(staged.size!==bytes)return fail(400,'BAD_LENGTH');
+  // R2 verifies the client digest during conditional PUT without Worker CPU hashing.
+  return await publishStaged(env,path,temp,staged,bytes,mime,sha256);
+ }finally{
+  if((await env.STAGING.head(temp))?.etag===staged.etag)await env.STAGING.delete(temp);
+ }
+}
+function hex(buffer){return Array.from(new Uint8Array(buffer),b=>b.toString(16).padStart(2,'0')).join('')}
+async function publishStaged(env,path,temp,staged,bytes,mime,sha256){
   const entry=await reserve(env.APP,path,bytes,mime,sha256);
   if(!entry.ready){
    const copy=await env.STAGING.get(temp,{onlyIf:{etagMatches:staged.etag}});
@@ -56,7 +104,7 @@ async function upload(req,env,path){
   if(!entry.ready)await publishMedia(env.APP,entry);
   if(!await visibleMedia(env.APP,path))return fail(409,'MEDIA_RETIRED');
   return Response.json({Key:bucket+path});
- }finally{await env.STAGING.delete(temp)}
+
 }
 async function route(req,env){
  const url=new URL(req.url),path=url.pathname;

@@ -341,3 +341,5 @@ AudioWorklet capture of the published prayer asset reduced the reproduced native
 ~10-second seek error to 0–3 ms relative to the captured playback clock. This is
 a local PCM measurement, not an operating deployment or an auditory evaluation.
 Publication requires the shared full gate and operational readback.
+
+데스크톱 예배 컨트롤러의 버전은 우측 패널 맨 아래 고정한다. BGM과 송출 도구를 스크롤해도 버전 영역과 겹치지 않으며 좁은 세로 배치에서는 도구 아래에 둔다.

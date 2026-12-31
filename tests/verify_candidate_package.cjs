@@ -76,6 +76,7 @@ for (const {name, blob} of files) {
 assert.ok(dawnAudio, 'approved dawn MP3 is included');
 assert.ok(dawnBgm, 'approved dawn MR BGM is included');
 const desktop = execFileSync('git',['ls-files','-z','electron','tools/broadcast-prototype']).toString().split('\0').filter(Boolean);
+desktop.push('mindex.device-fetch.mjs', 'mindex.sha256.mjs');
 const sha256 = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 for (const name of desktop) assert.equal(sha256(asar.extractFile(archive,path.normalize(name))), sha256(fs.readFileSync(name)), name);
 const binary = target.startsWith('win-') ? 'ffmpeg.exe' : 'ffmpeg';

@@ -1024,3 +1024,18 @@ save_calendar_assignee_v1에서만 처리한다. 직접 편집 내역은 목록�
 원복 시 연결된 변경을 먼저 처리한 뒤 직접 편집 컬럼의 이전 값과 결과를
 대조한다. 섹션·요소·주보 조회는 tests/test_presenter_gateway.cjs에서,
 직접 편집과 PostgreSQL 원복은 test-fence.mjs --browser에서 검증한다.
+
+### D1 예배 영상 원본 업로드
+
+활성 게이트웨이에서 services/ 아래 50 MiB 초과 500 MiB 이하 MP4는
+변환 없이 8 MiB 단위로 전송한다. 각 조각의 SHA-256과 길이를 확인하고
+전송 오류나 5xx에서만 최대 두 번 재시도한다. 임시 버킷에서만 multipart를
+완료하고 전체 해시를 계산한다. 기존 예약, 조건부 생성, 해시 검증,
+공개 기록 절차를 유지한다. 게이트웨이 적용 후 클라이언트를 배포한다.
+격리 검증은 node test-edge-gateway.mjs 로 실행한다.
+
+운영자 복구 시 large-video.mjs의 stageVideo(STAGING, file, path)가
+반환한 manifest를 원본 해시와 대조하고 보관한다. publishVideo({APP,
+STAGING, VIDEO}, manifest)는 기존 promoteMultipart를 호출한다.
+대용량 버킷 간 복사는 서버에서 실행한다. 공개 주소의 길이, SHA-256과
+Range를 검증한 후 예배 저장 경로에서 연결한다.

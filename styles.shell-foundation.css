@@ -246,3 +246,22 @@ body:not(.presenter-output-body) :is(.svc-form-help-panel, .svc-presenter-help-p
 @media (max-width:980px) {
   .right-sidebar .svc-presenter-side-panel:has(> .svc-presenter-top[data-output-live="true"]) { padding-inline:15px; }
 }
+
+/* Keep version outside the scrolling controls on a desktop-sized rail. */
+@media screen and (min-width:981px) {
+  body.right-sidebar-open:has([data-presenter-right-sidebar]) {
+    --version-strip: 30px;
+  }
+  .right-sidebar:has(> [data-presenter-right-sidebar]) {
+    margin-bottom:var(--version-strip);
+  }
+  .right-sidebar [data-mindex-version] {
+    position:absolute; right:0; bottom:0; box-sizing:border-box;
+    width:var(--shell-right-w); height:var(--version-strip);
+    padding:6px 12px; background:var(--ui-surface-panel);
+    box-shadow:inset 1px 0 var(--shell-separator);
+  }
+  body.right-sidebar-open:has([data-presenter-right-sidebar]) .feedback-rail {
+    bottom:var(--version-strip);
+  }
+}

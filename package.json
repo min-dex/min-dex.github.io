@@ -1,6 +1,6 @@
 {
   "name": "mindex",
-  "version": "1.5.1",
+  "version": "1.5.2",
   "private": true,
   "description": "Mindex desktop shell",
   "author": "Mindex",
@@ -103,6 +103,7 @@
       "mindex.worship-store.mjs",
       "mindex.server-state.mjs",
       "mindex.device-fetch.mjs",
+      "mindex.sha256.mjs",
       "mindex.edge-client.mjs",
       "mindex.bulletin-template-store.mjs",
       "mindex.legacy-state.mjs",
