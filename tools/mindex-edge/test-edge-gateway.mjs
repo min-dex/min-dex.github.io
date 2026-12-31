@@ -64,3 +64,16 @@ assert.deepEqual(await query('_list?service_date=gte.2027-01-08&service_date=lte
  [{...service,source_ref:{label:'test'},has_service_document:true,has_service_document_history:true}]);
 assert.deepEqual(await query('_list?service_date=gte.2027-01-09'),[]);
 assert.deepEqual(await query('?id=eq.example'),[service]);
+
+const {default:access}=await import('./device-access.mjs');
+const slidesAPI={read:async(kind,id)=>id==='example'?{body:{service,
+ sections:[{id:'a',service_id:id}],elements:[{section_id:'a',id:'e'}],
+ slides:[{element_id:'e',id:'two',sort_order:2},{element_id:'e',id:'one',sort_order:1,body:'test'},{element_id:'missing',id:'skip'}]}}:null};
+const slidesRead=(filter,method='GET')=>access.fetch(new Request(desktop.endpoint+'/rest/v1/mindex_worship_presenter_slides?select=*&service_id='+filter+'&order=section_order.asc,element_order.asc,slide_order.asc',{method,headers:{origin:'https://min-dex.github.io'}}),{API:slidesAPI,APP_ORIGIN:'https://min-dex.github.io'});
+assert.deepEqual(await (await slidesRead('eq.absent')).json(),[]);
+const result=await (await slidesRead('eq.example')).json();
+assert.deepEqual(result.map(s=>s.slide_id),['one','two']);
+assert.equal(result[0].slide_body,'test');
+assert.deepEqual(await (await slidesRead('in.(example)')).json(),result);
+assert.equal((await slidesRead('eq.example','POST')).status,404);
+console.log('PASS presenter read-only view');

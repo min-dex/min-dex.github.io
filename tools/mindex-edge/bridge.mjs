@@ -578,6 +578,35 @@ async function archive(api,name,method,params,p,direct){
  return paginate(rows.filter(r=>r.candidate_level==='element'&&(!id||r.id===id)),params);
 }
 async function table(api,name,method,params,p,direct,fixture=false){
+ if(method==='GET'&&name==='mindex_worship_presenter_slides'){
+  check([...params.keys()].every(k=>['select','order','offset','limit','service_id'].includes(k)),'UNSUPPORTED_FILTER');
+  const filter=params.get('service_id');
+  const ids=filter?.match(/^eq[.]([a-zA-Z0-9_-]+)$/)?.slice(1) ??
+   filter?.match(/^in[.][(]([a-zA-Z0-9_,-]+)[)]$/)?.[1].split(',');
+  check(filter===null||ids?.length&&ids.length<=100&&ids.every(Boolean),'UNSUPPORTED_FILTER');
+  const rows=[];
+  function append(a){
+   if(!a)return;
+   const svc=a.service,sections=new Map(a.sections.map(x=>[x.id,x])),elements=new Map(a.elements.map(x=>[x.id,x]));
+   for(const sl of a.slides||[]){
+    const el=elements.get(sl.element_id),sec=sections.get(el?.section_id);
+    if(!sec||sec.service_id!==svc.id)continue;
+    rows.push({service_id:svc.id,service_type_id:svc.service_type_id,service_date:svc.service_date,
+     section_id:sec.id,section_order:sec.sort_order,section_key:sec.section_key,section_title:sec.title,
+     element_id:el.id,element_order:el.sort_order,element_type:el.element_type,element_title:el.title,
+     element_person:el.person,song_id:el.song_id,song_version_id:el.song_version_id,scripture_id:el.scripture_id,
+     scripture_reference:el.scripture_reference,slide_id:sl.id,slide_order:sl.sort_order,slide_type:sl.slide_type,
+     output_context:sl.output_context,slide_title:sl.title,slide_body:sl.body,slide_marker:sl.marker,
+     media:sl.media,layout:sl.layout});
+   }
+  }
+  if(ids)for(const id of new Set(ids))append((await api.read('worship',id))?.body);
+  else{
+   const keys=await heads(api,'worship');
+   for(let i=0;i<keys.length;i+=32)for(const a of await bodies(api,'worship',keys.slice(i,i+32)))append(a);
+  }
+  return paginate(rows,params);
+ }
  if(['mindex_worship_import_sources','mindex_worship_import_candidates'].includes(name))return archive(api,name,method,params,p,direct);
  if(method==='GET'&&(name==='mindex_worship_sections'||name==='mindex_worship_elements'&&params.get('element_type')==='eq.praise')){
   check([...params.keys()].every(k=>['select','order','offset','limit','element_type'].includes(k)));

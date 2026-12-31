@@ -1004,3 +1004,5 @@ CUTOVER=preflight에서 쓰기와 소켓 연결을 거절한다. 이 모드에�
 * 격리 검사는 이 디렉터리에서 node test-edge-gateway.mjs,
   node test-public-sync.mjs, node test-fence.mjs --browser로 실행한다.
   운영 PIN 입력, 설치본 실기, 실제 운영 동결과 게시 여부는 별도 확인한다.
+
+송출 슬라이드 조회는 mindex_worship_presenter_slides GET에서 예배 스냅샷의 sections, elements, slides를 기존 뷰와 같은 필드로 결합한다. 저장된 슬라이드가 없으면 빈 배열을 반환해 앱의 문서 기반 송출을 유지한다.

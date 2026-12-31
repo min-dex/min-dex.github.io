@@ -5,7 +5,7 @@ import {directTable,directWrite,overlay} from './direct.mjs';
 const digest=s=>createHash('sha256').update(s).digest('hex');
 const deny=(status,message)=>Response.json({code:'MDEVICE',message},{status,headers:{'Cache-Control':'no-store'}});
 const relations=new Set(['mindex_bulletins','mindex_bulletin_templates','mindex_bulletin_monthly_schedules']);
-const readable=new Set([...relations,'mindex_bible_translations','mindex_bible_verses','mindex_reference_links',
+const readable=new Set([...relations,'mindex_worship_presenter_slides','mindex_bible_translations','mindex_bible_verses','mindex_reference_links',
  'mindex_scripture_books','mindex_scriptures','mindex_songs','mindex_sunday_calendar','mindex_worship_elements',
  'mindex_worship_import_candidates','mindex_worship_import_sources','mindex_worship_sections','mindex_worship_service_types',
  'mindex_worship_services','mindex_worship_services_list','mindex_worship_template_items','mindex_worship_templates']);
