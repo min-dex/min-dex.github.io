@@ -13246,6 +13246,7 @@ function presenterReferenceMediaUploadPath(serviceId, item, file) {
 }
 
 async function preparePresenterUpload(file) {
+  if (window.MINDEX_BACKEND === "d1" && file.type === "video/mp4" && file.size > 50 * 1024 * 1024) return file;
   if (file.size < 20 * 1024 * 1024 || file.type !== 'video/mp4' || !/\.mp4$/i.test(file.name)
       || !window.mindexElectron?.prepareVideoUpload) return file;
   try {
@@ -13507,6 +13508,9 @@ async function uploadPresenterReferenceMediaAsset({ file, imageFiles = null, ser
 function presenterMediaUploadErrorMessage(error, file = null) {
   const message = String(error?.message || "");
   const status = Number(error?.statusCode || error?.status || 0);
+  if (window.MINDEX_BACKEND === "d1" && (status === 413 || /MEDIA_SIZE/.test(message))) {
+    return "50MB를 넘는 파일은 MP4 영상만 최대 500MB까지 올릴 수 있습니다. 파일 크기와 형식을 확인해 주세요.";
+  }
   if (status === 413 || /exceeded the maximum allowed size|payload too large|too large/i.test(message)) {
     const sizeMb = file?.size ? ` (${Math.round(file.size / 1024 / 1024)}MB)` : "";
     return `파일${sizeMb}이 저장소의 파일 크기 한도를 넘었습니다. Supabase 무료 요금제는 파일 하나에 50MB까지입니다. 파일을 줄이거나, 다른 곳에 올린 뒤 공개 링크로 넣어 주세요.`;

@@ -1004,3 +1004,18 @@ CUTOVER=preflight에서 쓰기와 소켓 연결을 거절한다. 이 모드에�
 * 격리 검사는 이 디렉터리에서 node test-edge-gateway.mjs,
   node test-public-sync.mjs, node test-fence.mjs --browser로 실행한다.
   운영 PIN 입력, 설치본 실기, 실제 운영 동결과 게시 여부는 별도 확인한다.
+
+### D1 예배 영상 원본 업로드
+
+활성 게이트웨이에서 services/ 아래 50 MiB 초과 500 MiB 이하 MP4는
+변환 없이 8 MiB 단위로 전송한다. 각 조각의 SHA-256과 길이를 확인하고
+전송 오류나 5xx에서만 최대 두 번 재시도한다. 임시 버킷에서만 multipart를
+완료하고 전체 해시를 계산한다. 기존 예약, 조건부 생성, 해시 검증,
+공개 기록 절차를 유지한다. 게이트웨이 적용 후 클라이언트를 배포한다.
+격리 검증은 node test-edge-gateway.mjs 로 실행한다.
+
+운영자 복구 시 large-video.mjs의 stageVideo(STAGING, file, path)가
+반환한 manifest를 원본 해시와 대조하고 보관한다. publishVideo({APP,
+STAGING, VIDEO}, manifest)는 기존 promoteMultipart를 호출한다.
+대용량 버킷 간 복사는 서버에서 실행한다. 공개 주소의 길이, SHA-256과
+Range를 검증한 후 예배 저장 경로에서 연결한다.
