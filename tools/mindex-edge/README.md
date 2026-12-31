@@ -1006,3 +1006,5 @@ CUTOVER=preflight에서 쓰기와 소켓 연결을 거절한다. 이 모드에�
   운영 PIN 입력, 설치본 실기, 실제 운영 동결과 게시 여부는 별도 확인한다.
 
 송출 슬라이드 조회는 mindex_worship_presenter_slides GET에서 예배 스냅샷의 sections, elements, slides를 기존 뷰와 같은 필드로 결합한다. 저장된 슬라이드가 없으면 빈 배열을 반환해 앱의 문서 기반 송출을 유지한다.
+
+송출 조회 회귀 검사는 tests/test_presenter_gateway.cjs를 cloud/check.py에서 실행한다. 앱의 실제 요청과 D1 게이트웨이를 함께 검사하고 빈 목록과 저장된 슬라이드 순서, 재조회 및 자동 송출 방지를 확인한다.
