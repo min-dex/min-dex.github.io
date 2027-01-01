@@ -7,6 +7,12 @@ Legacy backends still probe. A committed notification for the open D1
 service schedules a refresh on the next task. Read the aggregate directly,
 validate its identity and revision, and retain all draft, focus, playback
 and stale-response guards. Other checks retain conditional reads.
+If a D1 worship broadcast fails or its relay acknowledgement times out,
+retry the same identifier-only notice once while the original project and
+client remain active and online. Peers deduplicate the id. Never repeat
+a save or Remote control command on a missing broadcast acknowledgement.
+An acknowledgement confirms relay reception only. Reconnect and periodic
+revision checks remain necessary for disconnected peers.
 
 Before saving, confirm recovery and pending journal state as before.
 Read the operation receipt and device heads in one D1 batch. On a receipt

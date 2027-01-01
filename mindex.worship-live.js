@@ -64,6 +64,19 @@
     // Coalesce in the next task without delaying an open D1 editor.
     schedule(globalThis.MINDEX_BACKEND === 'd1' && message.serviceId === state.selectedServiceId ? 0 : undefined);
   }
+  async function notifyCommit(message, client, retry) {
+    let result;
+    try {
+      result = await departmentTabSync?.remote?.send({ type: 'broadcast', event: 'worship-committed', payload: message });
+    } catch { result = 'error'; }
+    if (!retry || result === 'ok') return;
+    // Retry only this invalidation. The same id is ignored by peers that already saw it.
+    setTimeout(() => {
+      if (state.client !== client || state.config.url !== message.project || navigator.onLine === false) return;
+      connectDepartmentRealtime();
+      void notifyCommit(message, client, false);
+    }, result === 'timed out' ? 0 : 750);
+  }
   function publish(serviceId) {
     if (!serviceId || !state.config.url) return;
     const message = { id: createUuid(), project: state.config.url, serviceId };
@@ -71,7 +84,7 @@
     if (seen.size > 256) seen.delete(seen.values().next().value);
     try { channel?.postMessage(message); } catch {}
     connectDepartmentRealtime();
-    try { void departmentTabSync?.remote?.send({ type: 'broadcast', event: 'worship-committed', payload: message }).catch(() => {}); } catch {}
+    void notifyCommit(message, state.client, globalThis.MINDEX_BACKEND === 'd1');
   }
   async function flush() {
     if (busy || !pending.size) return;

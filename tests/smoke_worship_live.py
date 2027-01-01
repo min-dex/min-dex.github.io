@@ -93,6 +93,32 @@ try:
    signal();b.wait_for_timeout(300);assert b.evaluate("state.services[0].title==='After media'")
    b.evaluate('modal.close();modal.remove();live=true');b.wait_for_timeout(2200);assert b.evaluate("state.services[0].title==='After media'")
    b.evaluate('live=false');b.wait_for_function("state.services[0].title==='After dialog'")
+   # A lost D1 acknowledgement must replay the same invalidation only once.
+   a.evaluate('''()=>{
+    window.MINDEX_BACKEND='d1';window.attempts=[];
+    departmentTabSync.remote.send=async packet=>{
+     attempts.push(packet);return 'timed out';
+    };
+    MINDEX_WORSHIP_LIVE.publish(sid);
+   }''')
+   a.wait_for_function('attempts.length>=2');a.wait_for_timeout(100)
+   sent=a.evaluate('attempts')
+   assert len(sent)==2 and sent[0]==sent[1] and set(sent[0]['payload'])=={'id','serviceId','project'}
+   baseline=b.evaluate('directReads')
+   for packet in sent:b.evaluate('(payload)=>remoteReceive({payload})',packet['payload'])
+   b.wait_for_function('n=>directReads>n',arg=baseline);b.wait_for_timeout(150)
+   assert b.evaluate('directReads')==baseline+1
+   a.evaluate('''()=>{
+    departmentTabSync.remote.send=async packet=>{attempts.push(packet);return 'error'};
+    MINDEX_WORSHIP_LIVE.publish(sid);
+    state.config.url='another-project';
+   }''')
+   a.wait_for_timeout(900)
+   assert a.evaluate('attempts.length')==3
+   a.evaluate('''()=>{
+    state.config.url='worship-live-fixture';
+    departmentTabSync.remote.send=async m=>{await remoteSend(m);return 'ok'};
+   }''')
    # Failed save never emits a notification.
    messages.clear();a.evaluate("failSave=true;atomic.commit({serviceId:sid,rows:{sections:[],elements:[]},metadata:{title:'Rejected'},document:{sourceText:'Rejected'}}).catch(()=>{})")
    a.wait_for_timeout(100);assert not messages
