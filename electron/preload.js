@@ -1,7 +1,10 @@
 const { contextBridge, ipcRenderer, webUtils } = require("electron");
 
+// Match the native allowlist before an independently updated UI uses Pages.
+const syncOrigin='';
 contextBridge.exposeInMainWorld("mindexElectron", {
   isDesktop: true,
+  syncOrigin,
   edgeRequest: input => ipcRenderer.invoke('mindex:edge-request',input),
   bgm: (action,value) => ipcRenderer.invoke('mindex:bgm',action,value),
   onBgmState: callback => { ipcRenderer.on('mindex:bgm-state',(_,status)=>callback(status)); },

@@ -2,6 +2,10 @@
 // Keep file origins out of the server CORS allowlist.
 const endpoint='https://mindex-gateway.mindex-b69.workers.dev';
 const origin='https://min-dex.github.io';
+// Release pin only. Never accept a host from a document, query or user preference.
+const syncOrigin='';
+const syncRpc=/^\/rest\/v1\/rpc\/(?:get_worship_service(?:_if_changed)?|save_worship_service|mindex_worship_(?:snapshot_)?prepare)_v1$/;
+const syncSocket=syncOrigin.replace('https:', 'wss:');
 const socketOrigin=endpoint.replace('https:', 'wss:');
 const allowedHeaders=new Set(['accept','content-type','prefer','range','x-mindex-device','x-mindex-write','x-upsert','cache-control','x-mindex-sha256']);
 function trusted(frame,contents,windows,index){
@@ -11,7 +15,8 @@ function trusted(frame,contents,windows,index){
 async function request(input,send=fetch){
  const {url,method,headers,body}=input;
  const u=new URL(url);
- if(u.origin!==endpoint||u.username||u.password||u.hash||
+ const synced=syncOrigin&&u.origin===syncOrigin&&method==='POST'&&!u.search&&syncRpc.test(u.pathname);
+ if((u.origin!==endpoint&&!synced)||u.username||u.password||u.hash||
     !(/^\/rest\/v1\/(rpc\/)?[a-z0-9_]+$/.test(u.pathname)||u.pathname.startsWith('/storage/v1/object/mindex-worship-media/'))||
     !['GET','HEAD','POST','PATCH','DELETE'].includes(method))throw Error('EDGE_ROUTE_DENIED');
  const h=new Headers({origin});
@@ -27,8 +32,10 @@ function install({ipcMain,session,windows,index}){
   if(!trusted(e.senderFrame,e.sender,windows(),index()))throw Error('EDGE_FRAME_DENIED');
   return request(input);
  });
- session.webRequest.onBeforeSendHeaders({urls:[socketOrigin+'/*']},(d,done)=>{
-  if(![socketOrigin+'/socket',socketOrigin+'/notices'].includes(d.url)||
+ const urls=[socketOrigin+'/*'];
+ if(syncSocket)urls.push(syncSocket+'/*');
+ session.webRequest.onBeforeSendHeaders({urls},(d,done)=>{
+  if(![socketOrigin+'/socket',socketOrigin+'/notices',(syncSocket||socketOrigin)+'/notices'].includes(d.url)||
      !trusted(d.frame,d.webContents,windows(),index()))return done({cancel:true});
   const headers=d.requestHeaders;
   for(const k of Object.keys(headers))if(['origin','cookie','authorization'].includes(k.toLowerCase()))delete headers[k];
@@ -36,4 +43,4 @@ function install({ipcMain,session,windows,index}){
   done({requestHeaders:headers});
  });
 }
-module.exports={install,request,trusted,endpoint};
+module.exports={install,request,trusted,endpoint,syncSocket};

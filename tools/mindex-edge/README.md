@@ -1039,3 +1039,22 @@ save_calendar_assignee_v1에서만 처리한다. 직접 편집 내역은 목록�
 STAGING, VIDEO}, manifest)는 기존 promoteMultipart를 호출한다.
 대용량 버킷 간 복사는 서버에서 실행한다. 공개 주소의 길이, SHA-256과
 Range를 검증한 후 예배 저장 경로에서 연결한다.
+
+### 예배 동기화 Pages 후보
+
+- 기존 게이트웨이와 같은 D1 APP·HISTORY, 같은 REALTIME 서비스에 연결한다.
+  새 알림 방을 만들지 않는다. GitHub Pages 앱 주소와 기기별 저장 키는 유지한다.
+- sync-pages.mjs를 Pages의 _worker.js로 번들한다. 기존 게이트웨이와 같은
+  nodejs_compat 설정을 사용한다. SYNC_ORIGIN은 민덱스가 소유하고 제어하는
+  고정 HTTPS 주소로 지정한다. 임시 QA 주소나 미확인 주소는 사용하지 않는다.
+  미리보기 환경에 운영 바인딩을 전달하지 않는다. CUTOVER=active와
+  ROLLBACK_CAPTURE=1이 모두 있어야 예배 요청을 처리한다.
+- 기본 syncOrigin은 비어 있다. 전환 후보는 mindex.edge-client.mjs,
+  electron/edge-transport.js, electron/preload.js 세 파일에 검증한 동일 주소를
+  고정하고 앱과 설치본을 함께 검증한다. 예배 문서나 로컬 설정에서 주소를 읽지 않는다.
+- 로컬에서 node test-sync-pages.mjs로 구·신 경로 간 저장, 요청 재처리,
+  양방향 알림을 확인한다. 저장소 루트에서 node tests/test_sync_pages.cjs로
+  구버전 호환과 접근 범위를 확인한다. 실제 전환 전 브라우저와 설치본에서
+  접속 지역, CORS, 재연결, 저장 실패 시 초안 보존을 다시 대조한다.
+- 원복할 때는 두 진입점 모두 쓰기를 닫고 확인한 후에 원복 기록을 처리한다.
+  배포된 클라이언트에 주소가 남아 있는 동안 해당 도메인은 계속 보유한다.

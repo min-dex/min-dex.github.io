@@ -1,5 +1,19 @@
 # Current Worship Persistence Contract
 
+## Optional Pages route for worship sync
+
+Keep the Workers URL as the logical project ID for drafts, notices and device
+identity. Only single and snapshot preparation, save, aggregate and conditional
+reads, and the shared /notices channel may use the release-pinned Pages origin.
+All other paths, including Remote /socket and media, keep their current host.
+An empty pin uses Workers. Older desktop shells without an identical preload
+pin keep Workers even after a UI-only update. No automatic cross-host retry
+on a lost response. The existing pending journal and request ID own retries.
+
+Use the same APP, HISTORY and private REALTIME service on both hosts. Preserve
+the same notice topic and durable object. Close writes on both hosts before
+rollback. See tools/mindex-edge/README.md for the pre-release checks.
+
 ## D1 save and live refresh · 2027-01-01
 
 D1 supports both input_mode and content_state without column discovery.

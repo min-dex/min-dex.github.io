@@ -65,7 +65,8 @@ test('main-process IPC accepts controller only and blocks install while presente
  const event={sender:windows[0].webContents,senderFrame:windows[0].webContents.mainFrame};
  const wr=electron.session.defaultSession.webRequest;
  const ws='wss://mindex-gateway.mindex-b69.workers.dev';
- assert.deepEqual(wr.filter.urls,[ws+'/*']);
+ const syncWs=require('../electron/edge-transport').syncSocket;
+ assert.deepEqual(wr.filter.urls,syncWs?[ws+'/*',syncWs+'/*']:[ws+'/*']);
  const before=(frame,url)=>new Promise(done=>wr.hook({webContents:event.sender,frame,url,
   requestHeaders:{Origin:'null',Cookie:'test',Authorization:'test'}},done));
  const fixtureURL=file=>require('node:url').pathToFileURL(path.join(app.getAppPath(),file)).href;

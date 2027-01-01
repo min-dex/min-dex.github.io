@@ -147,6 +147,7 @@ NODE_TESTS = (
     "test_offering_prayer_input.cjs",
     "test_praise_leader_defaults.cjs",
     "test_presenter_gateway.cjs",
+    "test_sync_pages.cjs",
     "test_presenter_live_selection.cjs",
     "test_presenter_lyric_verse_gutter.cjs",
     "test_presenter_screen_detection_feedback.cjs",

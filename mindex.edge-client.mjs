@@ -1,3 +1,10 @@
+// Release pin only. Never accept a host from a document, query or user preference.
+const syncOrigin='';
+const syncRpc=/^\/rest\/v1\/rpc\/(?:get_worship_service(?:_if_changed)?|save_worship_service|mindex_worship_(?:snapshot_)?prepare)_v1$/;
+function syncEnabled(){
+ return syncOrigin&&location.hostname!=='127.0.0.1'&&
+  (location.protocol!=='file:'||window.mindexElectron?.syncOrigin===syncOrigin);
+}
 export function edgeOrigin(){
  if(location.hostname==='127.0.0.1')return location.origin;
  if(location.origin==='https://min-dex.github.io'||(location.protocol==='file:'&&window.mindexElectron?.edgeRequest))
@@ -5,7 +12,12 @@ export function edgeOrigin(){
  throw Error('D1_GATEWAY_REQUIRED');
 }
 export async function transport(request){
- if(new URL(request.url).origin!==edgeOrigin())throw Error('EDGE_ROUTE_DENIED');
+ const url=new URL(request.url);
+ if(url.origin!==edgeOrigin())throw Error('EDGE_ROUTE_DENIED');
+ if(syncEnabled()&&request.method==='POST'&&syncRpc.test(url.pathname)&&!url.search){
+  request=new Request(syncOrigin+url.pathname,{method:'POST',headers:request.headers,signal:request.signal,
+   body:await request.arrayBuffer(),credentials:'omit',redirect:'error',cache:'no-store'});
+ }
  if(location.protocol!=='file:')return fetch(request);
  const result=await window.mindexElectron.edgeRequest({url:request.url,method:request.method,
   headers:Object.fromEntries(request.headers),body:request.body?new Uint8Array(await request.arrayBuffer()):null});
@@ -13,7 +25,12 @@ export async function transport(request){
 }
 // Implements the channel subset consumed by mindex.remote-session.mjs.
 // Never put the room capability in a URL or retry an unacknowledged command.
-export function remoteClient(connect=path=>new WebSocket(edgeOrigin().replace(/^http/,'ws')+path)){
+function connectSocket(path){
+ const origin=edgeOrigin();
+ const target=path==='/notices'&&syncEnabled()?syncOrigin:origin;
+ return new WebSocket(target.replace(/^http/,'ws')+path);
+}
+export function remoteClient(connect=connectSocket){
  return {
   removeChannel:channel=>channel.unsubscribe(),
   channel(topic){
