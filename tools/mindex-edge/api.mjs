@@ -252,6 +252,21 @@ export function api({APP,BIBLE,HISTORY,BULLETIN_CLOCK,PRAISE_POLL,ROLLBACK_CAPTU
       const [left,right]=await Promise.all([readBatch(items.slice(0,mid)),readBatch(items.slice(mid))]);
       return left.concat(right);
     },
+    async worshipBase(id,revision) {
+      // Read the exact requested version, even on a retry after newer edits.
+      // A missing head must never resurrect an archived or removed service.
+      const args=ref('worship',id);
+      number(revision);
+      const row=await APP.prepare(
+        'SELECT r.revision,r.saved_at,r.sha256,hex(r.payload) AS packed FROM heads h '+
+        'LEFT JOIN revisions r ON r.kind=h.kind AND r.id=h.id AND r.revision=? '+
+        'WHERE h.kind=? AND h.id=? AND h.revision>=?'
+      ).bind(revision,...args,revision).first();
+      if(!row)return null;
+      if(row.revision!==null)return unpack(row);
+      return unpack(await HISTORY.prepare('SELECT '+snapshot+
+        ' FROM archives WHERE kind=? AND id=? AND revision=?').bind(...args,revision).first());
+    },
     async read(kind,id,revision=null) {
       const args=ref(kind,id);
       if(revision===null) return unpack(await APP.prepare('SELECT '+snapshot+

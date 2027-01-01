@@ -14,6 +14,12 @@ a save or Remote control command on a missing broadcast acknowledgement.
 An acknowledgement confirms relay reception only. Reconnect and periodic
 revision checks remain necessary for disconnected peers.
 
+For a D1 worship edit, read the head and the requested revision together.
+Reject absent heads and future revisions. If the head covers the requested
+revision but the hot row was archived, read that exact revision from HISTORY.
+Never substitute a newer body for the base of a replay. Keep the durable
+draft, compare-and-swap commit and rollback journal separate from this read.
+
 Before saving, confirm recovery and pending journal state as before.
 Read the operation receipt and device heads in one D1 batch. On a receipt
 miss, batch missing-key import probes and rollback owner registration.

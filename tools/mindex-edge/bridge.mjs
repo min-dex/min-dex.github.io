@@ -63,8 +63,8 @@ async function worship(api,q,create,validate){
  const id=q.serviceId,n=create?0:Number(q.expectedRevision);
  check(create||Number.isSafeInteger(n)&&n>0,'REVISION_CONFLICT');
  const a=create?{service:{id,service_type_id:q.serviceTypeId,service_date:q.serviceDate},sections:[],elements:[],slides:[]}:
-  (await api.read('worship',id,n))?.body;
- check(a&&(create||await api.revision('worship',id)>=n),'REVISION_CONFLICT');
+  (api.worshipBase?await api.worshipBase(id,n):await api.read('worship',id,n))?.body;
+ check(a&&(create||api.worshipBase||await api.revision('worship',id)>=n),'REVISION_CONFLICT');
  for(const key of ['sections','elements']){
   const singular=key.slice(0,-1),suffix=key==='sections'?'Section':'Element';
   for(const c of q[singular+'Patches']||[])patch(a[key].find(r=>r.id===c.id),c);
