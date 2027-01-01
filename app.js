@@ -7578,6 +7578,8 @@ async function saveDirtyServiceTypes() {
 }
 
 async function worshipElementTypedStateColumns() {
+  // D1 always persists both fields. Legacy schemas still need the probes.
+  if (globalThis.MINDEX_BACKEND === "d1") return { inputMode: true, contentState: true };
   const [inputMode, contentState] = await Promise.all([
     detectTableColumnSupport("mindex_worship_elements", "input_mode"),
     detectTableColumnSupport("mindex_worship_elements", "content_state"),

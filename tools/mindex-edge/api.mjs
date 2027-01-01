@@ -63,6 +63,11 @@ async function poll(db,enabled,name,queries,project){
   return value;
 }
 export function api({APP,BIBLE,HISTORY,BULLETIN_CLOCK,PRAISE_POLL,ROLLBACK_CAPTURE,worshipReplay=false}) {
+  function ownerLink(owner,scope,entry,device,id){
+    requireInput(id===digest(JSON.stringify([device,entry]))&&/^[a-f0-9]{64}$/.test(device));
+    return APP.prepare("INSERT INTO reverse_owners(id,device,owner_hash,scope,entry_key) SELECT ?,?,?,?,? WHERE (SELECT sealed FROM reverse_window WHERE id=1)=0 ON CONFLICT(id) DO UPDATE SET device=excluded.device WHERE device=excluded.device AND owner_hash=excluded.owner_hash AND scope=excluded.scope AND entry_key=excluded.entry_key RETURNING id")
+      .bind(id,device,owner,scope,entry);
+  }
   return {
     // Own bulletin is not part of its source history. Read the row and dependency
     // revisions in one transaction so a concurrent write cannot mask a change.
@@ -77,6 +82,18 @@ export function api({APP,BIBLE,HISTORY,BULLETIN_CLOCK,PRAISE_POLL,ROLLBACK_CAPTU
     },
     async receipt(scope,id){
       return unpack(await APP.prepare('SELECT request_hash,sha256,hex(payload) AS packed FROM operation_receipts WHERE scope=? AND request_id=?').bind(scope,key(id)).first());
+    },
+    // One D1 snapshot for the replay receipt and the two or three device heads.
+    // A subsequent atomic batch still checks every expected revision.
+    async prepareStateStatus(scope,requestId,ids){
+      requireInput(ids.length>=2&&ids.length<=3);
+      const [prior,heads]=await APP.batch([
+        APP.prepare('SELECT request_hash,sha256,hex(payload) AS packed FROM operation_receipts WHERE scope=? AND request_id=?')
+          .bind(key(scope),key(requestId)),
+        APP.prepare("SELECT id FROM heads WHERE kind='settings' AND id IN ("+ids.map(()=>'?').join(',')+')')
+          .bind(...ids.map(id=>key(id)))
+      ]);
+      return {receipt:unpack(prior.results[0]),present:new Set(heads.results.map(row=>row.id))};
     },
     async canRetirePraise(id){
       // No imported record can be retired before historical references are indexed.
@@ -348,12 +365,21 @@ export function api({APP,BIBLE,HISTORY,BULLETIN_CLOCK,PRAISE_POLL,ROLLBACK_CAPTU
         return {key:r.key,value:r.value,revision:String(r.revision),requestId:r.request_id};
       });
     },
+    async seedDeviceStates(owner,device,missing){
+      // Only after the receipt miss. Keep imported rows on the verified decode path.
+      const probes=missing.map(({body})=>APP.prepare("SELECT 1 FROM imported_state WHERE owner_hash=? AND scope='device' AND entry_key=?")
+        .bind(owner,body.key));
+      const links=ROLLBACK_CAPTURE==='1'?missing.map(({id,body})=>ownerLink(owner,'device',body.key,device,id)):[];
+      const rows=await APP.batch([...probes,...links]);
+      for(const [i,{id,body}] of missing.entries()){
+        if(links.length)requireInput(rows[missing.length+i].results[0]?.id===id);
+        if(rows[i].results.length)await this.seedState(owner,'device',body.key,device,id);
+      }
+    },
     async seedState(owner,scope,entry,device,id){
       const [body]=await this.importedState(owner,scope,'',entry);
       if(ROLLBACK_CAPTURE==='1'){
-        requireInput(id===digest(JSON.stringify([device,entry]))&&/^[a-f0-9]{64}$/.test(device));
-        const link=await APP.prepare("INSERT INTO reverse_owners(id,device,owner_hash,scope,entry_key) SELECT ?,?,?,?,? WHERE (SELECT sealed FROM reverse_window WHERE id=1)=0 ON CONFLICT(id) DO UPDATE SET device=excluded.device WHERE device=excluded.device AND owner_hash=excluded.owner_hash AND scope=excluded.scope AND entry_key=excluded.entry_key RETURNING id")
-          .bind(id,device,owner,scope,entry).first();
+        const link=await ownerLink(owner,scope,entry,device,id).first();
         requireInput(link?.id===id);
       }
       if(!body)return false;

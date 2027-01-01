@@ -63,6 +63,10 @@ console.log('PASS partial row scope, explicit removals, ownership, date patch an
   assert.equal(conditional.baselineRevision('service'),null);
   await assert.rejects(conditional.readIfChanged('service'),error=>error.code==='42501');
   assert.deepEqual(requests,[name,name,name]);
+  assert.deepEqual(await conditional.readIfChanged('service','1',{direct:true}),{status:'unchanged'});
+  assert.deepEqual(await conditional.readIfChanged('service','0',{direct:true}),{status:'changed',aggregate:baseline});
+  assert.deepEqual(requests.splice(3),['get_worship_service_v1','get_worship_service_v1']);
+  assert.equal(conditional.baselineRevision('service'),null);
   fallback = true;
   assert.deepEqual(await conditional.readIfChanged('service','1'),{status:'unchanged'});
   assert.deepEqual(await conditional.readIfChanged('service','0'),{status:'changed',aggregate:baseline});

@@ -198,14 +198,14 @@ async function videos(api,query){
  return [...unique.values()];
 }
 const stamp=rows=>rows.map(r=>[r.id,r.revision]).sort(([a],[b])=>a<b?-1:a>b?1:0);
-async function transaction(api,scope,id,q,plan){
+async function transaction(api,scope,id,q,plan,prior=undefined){
  const digest=hash(q);
  async function replay(prior){
   check(prior.request_hash===digest,'REQUEST_ID_REUSED');
   if(scope==='songs'&&q.operation==='create')check(await api.revision('praise',prior.body.id),'SINGLE_SONG_CREATED_THEN_REMOVED');
   return Object.hasOwn(prior.body,'replayed')?{...prior.body,replayed:true}:prior.body;
  }
- const old=await api.receipt(scope,id);
+ const old=prior===undefined?await api.receipt(scope,id):prior;
  if(old)return replay(old);
  const {changes,result,guards}=await plan();
  try{await api.atomic(scope,id,digest,changes,result,guards||[],scope==='calendar'||scope==='songs'||scope.startsWith('delete:')?q:null)}
@@ -229,19 +229,25 @@ async function prepare(api,p,snapshot){
  }
  if(!snapshot||p.p_history_value!=null||p.p_history_id!=null)names.push('history');
  check(new Set(names.map(k=>p['p_'+k+'_id'])).size===names.length,'INVALID_WORSHIP_PREPARE');
+ const status=await api.prepareStateStatus?.(label,p.p_pending_id,names.map(name=>hash([label,keys[name]])));
  return transaction(api,label,p.p_pending_id,p,async()=>{
   const changes=[],result={};
   for(const name of names){
    const key=keys[name],id=hash([label,key]),value=p['p_'+name+'_value'],requestId=p['p_'+name+'_id'],n=p['p_'+name+'_revision'];
    check(typeof requestId==='string'&&/^(0|[1-9]\d*)$/.test(n)&&(typeof value==='string'||(!snapshot&&name==='pending'&&value===null)),'INVALID_WORSHIP_PREPARE');
-   if(!await api.revision('settings',id))await api.seedState(owner,'device',key,label,id);
    const body={key,value,revision:String(Number(n)+1),requestId};
    changes.push({kind:'settings',id,expected:Number(n),requestId,label,body});
    result[name==='pending'?'prepare':name]=snapshot&&p.p_history_revision==='receipt-v1'?
     {key,requestId,revision:body.revision,sha256:createHash('sha256').update(value).digest('hex')}:body;
   }
+  if(status){
+   const missing=changes.filter(row=>!status.present.has(row.id));
+   if(missing.length)await api.seedDeviceStates(owner,label,missing);
+  }else{
+   for(const {id,body} of changes)if(!await api.revision('settings',id))await api.seedState(owner,'device',body.key,label,id);
+  }
   return {changes,result};
- });
+ },status?.receipt);
 }
 async function removeService(api,q){
  check(q.confirmDelete===true&&q.protocolVersion===1,'DELETE_INTENT_REQUIRED');

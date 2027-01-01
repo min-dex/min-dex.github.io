@@ -1,5 +1,21 @@
 # Current Worship Persistence Contract
 
+## D1 save and live refresh · 2027-01-01
+
+D1 supports both input_mode and content_state without column discovery.
+Legacy backends still probe. A committed notification for the open D1
+service schedules a refresh on the next task. Read the aggregate directly,
+validate its identity and revision, and retain all draft, focus, playback
+and stale-response guards. Other checks retain conditional reads.
+
+Before saving, confirm recovery and pending journal state as before.
+Read the operation receipt and device heads in one D1 batch. On a receipt
+miss, batch missing-key import probes and rollback owner registration.
+Verify existing imported values before use. The final atomic write still
+checks each expected revision. A replay cannot create another revision.
+Run tools/mindex-edge/test-device-sync.mjs locally without remote flags
+to check round trips, replay and conflict handling.
+
 ## Direct lyrics · 2026-12-22
 
 Save standalone interlude screens in manual and audio praise as `[INT]`.

@@ -66,6 +66,7 @@ try{
   console.log('PASS remote read-only delta for synthetic empty namespace');
  }
  await beginRollbackWindow(APP);
+ if(!remote)await (await import("./test-prepare-latency.mjs")).prepareLatency(APP);
  await assert.rejects(run(),/imports closed/);
  console.log('PASS device delta, paging, tombstone, missing key, concurrent update, cutover guard');
 }finally{try{await mf.dispose()}finally{await remote?.close()}}

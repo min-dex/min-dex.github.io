@@ -66,12 +66,20 @@ try:
    assert b.evaluate("atomic.baseline(sid).revision==='2'&&getServiceItems(sid)[state.selectedServiceItemIndex].id===eid&&refs.detailPane.scrollTop===320")
    assert b.evaluate("state.worshipElements.find(e=>e.id===eid).config.manualLyrics==='New lyrics'&&state.worshipElements.find(e=>e.id===eid).config.formHint==='V2-C-V1-C'&&state.worshipElements.find(e=>e.id===eid).asset.url.endsWith('clip.mp3')")
    count=b.evaluate('renders');signal();b.wait_for_timeout(350);assert b.evaluate('renders')==count
+   # A D1 commit invalidates the selected service. The detached read must
+   # still defer adoption while the editor is dirty or the output is live.
+   b.evaluate('''()=>{
+    window.MINDEX_BACKEND='d1';window.directReads=0;
+    const rpc=state.client.rpc;
+    state.client.rpc=(name,...args)=>{if(name==='get_worship_service_v1')directReads++;return rpc(name,...args)};
+   }''')
    # Focus/draft protection retains both DOM text and committed baseline.
    b.evaluate("db.revision='3';db.service.title='Deferred';document.getElementById('draft').focus();document.getElementById('draft').value='unsaved'")
    signal();b.wait_for_timeout(300);assert b.evaluate("atomic.baseline(sid).revision==='2'&&document.getElementById('draft').value==='unsaved'")
    b.evaluate("dirty=true;document.getElementById('draft').blur();document.getElementById('outside').focus()")
    b.wait_for_timeout(2200);assert b.evaluate("state.services[0].title==='Saved'")
    b.evaluate('dirty=false');b.wait_for_function("state.services[0].title==='Deferred'")
+   assert b.evaluate('directReads')==1
    # Missed signal recovered by cheap revision check; unchanged revision does no aggregate read.
    count=b.evaluate('reads');b.evaluate('MINDEX_WORSHIP_LIVE.reconcile()');assert b.evaluate('reads')==count
    b.evaluate("db.revision='4';db.service.title='Recovered';remoteStatus('SUBSCRIBED')")

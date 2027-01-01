@@ -230,12 +230,14 @@ export function createWorshipAtomicClient({rpc, journal, namespace = '', makeId 
       reloadRequired.delete(id);
       return store.baseline(id).aggregate;
     },
-    async readIfChanged(id, knownRevision = null) {
+    async readIfChanged(id, knownRevision = null, {direct = false} = {}) {
       const valid = aggregate => aggregate?.service?.id === id && Array.isArray(aggregate.sections)
         && Array.isArray(aggregate.elements) && typeof aggregate.revision === 'string' && /^(0|[1-9][0-9]*)$/.test(aggregate.revision);
       const name = 'get_worship_service_if_changed_v1';
       let result;
-      if (conditionalReadSupported) {
+      // After a commit notification D1 can fetch the aggregate in one lookup.
+      // Keep the same detached validation, revision comparison and missing result.
+      if (!direct && conditionalReadSupported) {
         result = await rpc(name, {sid:id, known_revision:knownRevision});
         if (result.error?.code === 'PGRST202' && String(result.error.message).includes(name)) conditionalReadSupported = false;
         else {

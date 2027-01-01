@@ -61,7 +61,8 @@
     seen.add(message.id);
     if (seen.size > 256) seen.delete(seen.values().next().value);
     pending.set(message.serviceId, message);
-    schedule();
+    // Coalesce in the next task without delaying an open D1 editor.
+    schedule(globalThis.MINDEX_BACKEND === 'd1' && message.serviceId === state.selectedServiceId ? 0 : undefined);
   }
   function publish(serviceId) {
     if (!serviceId || !state.config.url) return;
@@ -82,7 +83,7 @@
         if (message.project !== state.config.url) { if (pending.get(id) === message) pending.delete(id); continue; }
         let done = false;
         if (id === state.selectedServiceId && ['service', 'presenter'].includes(state.module)) {
-          done = await window.MINDEX_SERVICE_ENTRY.check(id, undefined, { background: true });
+          done = await window.MINDEX_SERVICE_ENTRY.check(id, undefined, { background: true, committed: true });
         } else if (!sundayEditSyncHasLocalDraft(id)) {
           state.loadedWorshipServiceIds.delete(id);
           state.loadedWorshipPresenterServiceIds.delete(id);

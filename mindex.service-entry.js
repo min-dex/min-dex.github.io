@@ -266,7 +266,7 @@
 
     captureCleanFingerprint("service");
   }
-  async function check(serviceId, token = entryToken, { background = false } = {}) {
+  async function check(serviceId, token = entryToken, { background = false, committed = false } = {}) {
     const focusedInput = () => background && departmentRefreshBlocked();
     if (token !== entryToken || !serviceId || busy || !state.client || !["service", "presenter"].includes(state.module)
       || state.selectedServiceId !== serviceId || blockedReason() || focusedInput()) return false;
@@ -284,7 +284,9 @@
         const loaded = state.loadedWorshipServiceIds.has(serviceId)
           && !state.services.find(service=>service.id===serviceId)?._worshipSourceRefPartial;
         const previousRevision = loaded ? atomic.baselineRevision(serviceId) : null;
-        const {status, aggregate} = await atomic.readIfChanged(serviceId, previousRevision);
+        const {status, aggregate} = await atomic.readIfChanged(serviceId, previousRevision, {
+          direct: committed && globalThis.MINDEX_BACKEND === 'd1',
+        });
         if (!safe()) return false;
         if (status === "missing") {
           const key = `${state.config.url}:${serviceId}`;

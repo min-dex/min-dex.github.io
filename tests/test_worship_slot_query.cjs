@@ -26,6 +26,11 @@ for (const name of ['worshipElementListSelect', 'worshipElementTypedStateColumns
   context.state.singleSongStorage = 'native';
   assert.equal(await context.worshipElementListSelect(), context.WORSHIP_ELEMENT_BASE_LIST_SELECT + ',praise_record_id');
   assert.equal(calls.length, 0, 'Listing elements must not require a speculative schema request');
+  context.MINDEX_BACKEND = 'd1';
+  const typed = await context.worshipElementTypedStateColumns();
+  assert.ok(typed.inputMode && typed.contentState);
+  assert.equal(calls.length, 0);
+  delete context.MINDEX_BACKEND;
   const pending = context.worshipElementTypedStateColumns();
   assert.equal(calls.length, 2, 'Independent column probes must both start before either completes');
   finish.get('content_state')(true);
