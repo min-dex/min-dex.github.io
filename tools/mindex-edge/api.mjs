@@ -62,6 +62,10 @@ async function poll(db,enabled,name,queries,project){
   polls.set(name,{epoch:row.epoch,tick:row.tick,value});
   return value;
 }
+// The immutable service JSON may have no revision or an old imported one.
+function serviceRevision(revision,service){
+  return revision===1&&service?.save_revision===0?0:revision;
+}
 function worshipSummary(service){
   const ref=service.source_ref;
   if(ref==null)return {...service,has_service_document:null,has_service_document_history:null};
@@ -188,7 +192,7 @@ export function api({APP,BIBLE,HISTORY,BULLETIN_CLOCK,PRAISE_POLL,WORSHIP_LIST,R
     async worshipIds(limit){
       return (await APP.prepare("SELECT id FROM heads WHERE kind='worship' ORDER BY id LIMIT ?").bind(limit).all()).results;
     },
-    async worshipList(id,ids){
+    async worshipList(id,ids,includeRevision=false){
       if(WORSHIP_LIST!=='1')return null;
       const {results}=await APP.prepare("SELECT h.id,h.revision,w.summary FROM heads h LEFT JOIN worship_list w USING(id,revision) "+
         "WHERE h.kind='worship'"+(id?' AND h.id=?':ids?' AND h.id IN (SELECT value FROM json_each(?))':'')+
@@ -199,15 +203,18 @@ export function api({APP,BIBLE,HISTORY,BULLETIN_CLOCK,PRAISE_POLL,WORSHIP_LIST,R
         const services=await this.readMany('worship',page,true);
         page.forEach((row,j)=>row.service=worshipSummary(services[j]));
       }
-      return results.map(row=>row.service??JSON.parse(row.summary));
+      return results.map(row=>{
+        const service=row.service??JSON.parse(row.summary);
+        if(includeRevision)service.save_revision=serviceRevision(row.revision,service);
+        return service;
+      });
     },
     async worshipHead(id){
       // Keep legacy source revision zero distinct from D1's first snapshot.
       const q=APP.prepare("SELECT h.revision,CASE WHEN h.revision=1 THEN hex(r.payload) END packed,r.sha256 FROM heads h JOIN revisions r USING(kind,id,revision) WHERE h.kind='worship' AND h.id=?").bind(key(id));
       return poll(APP,BULLETIN_CLOCK==='1','worship:'+id,[q],([{results:[row]}])=>{
         if(!row)return null;
-        const legacy=row.revision===1 && unpack(row)?.body?.service?.save_revision===0;
-        return {id,save_revision:legacy?0:row.revision};
+        return {id,save_revision:serviceRevision(row.revision,row.revision===1?unpack(row)?.body?.service:null)};
       });
     },
     async praiseStatus(){
@@ -281,7 +288,7 @@ export function api({APP,BIBLE,HISTORY,BULLETIN_CLOCK,PRAISE_POLL,WORSHIP_LIST,R
       }
       return out;
     },
-    async readMany(kind,items,serviceOnly=false) {
+    async readMany(kind,items,serviceOnly=false,includeRevision=false) {
       requireInput(Array.isArray(items)&&items.length>0&&items.length<=64);
       for(const item of items){ref(kind,item.id);number(item.revision)}
       const readBatch=async batch=>{
@@ -292,6 +299,7 @@ export function api({APP,BIBLE,HISTORY,BULLETIN_CLOCK,PRAISE_POLL,WORSHIP_LIST,R
         requireInput(rows.results.length===batch.length);
         return rows.results.sort((a,b)=>a.position-b.position).map(({position,...row})=>{
           const {body}=unpack(row);
+          if(includeRevision&&serviceOnly&&kind==='worship')body.service.save_revision=serviceRevision(row.revision,body.service);
           return serviceOnly?body.service:body;
         });
       };
@@ -403,8 +411,11 @@ export function api({APP,BIBLE,HISTORY,BULLETIN_CLOCK,PRAISE_POLL,WORSHIP_LIST,R
           .bind(label,sortKey,...proof),
         ...(indexing&&kind==='worship'?[indexService(APP,id,revision,body.service,sha)]:[]),
         APP.prepare('SELECT revision,sha256 FROM revisions WHERE kind=? AND id=? AND request_id=?').bind(...doc,requestId),
+        // An exact worship receipt also proves an older retry already committed.
+        // Never clear a conflicting draft or move the current head on replay.
         APP.prepare('DELETE FROM recovery WHERE '+same+' AND EXISTS(SELECT 1 FROM revisions WHERE '+receipt+
-          ' AND revision=(SELECT max(newer.revision) FROM revisions newer WHERE newer.kind=revisions.kind AND newer.id=revisions.id)'+')').bind(...args,...proof),
+          (kind==='worship'?'':' AND revision=(SELECT max(newer.revision) FROM revisions newer WHERE newer.kind=revisions.kind AND newer.id=revisions.id)')+
+          ')').bind(...args,...proof),
       ]);
       const insert=committed[0],row=committed.at(-2).results[0];
       if(!row) return {error:'REVISION_CONFLICT'};

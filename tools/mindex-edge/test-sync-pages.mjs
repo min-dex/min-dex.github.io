@@ -62,6 +62,11 @@ try{
   const summary=await APP.prepare('SELECT revision,summary FROM worship_list WHERE id=?').bind(serviceId).first();
   assert.equal(summary.revision,n+1);
   assert.equal(JSON.parse(summary.summary).title,title);
+  for(const enabled of ['1','0']){
+   const url='https://old.invalid/rest/v1/mindex_worship_services?select=id,save_revision&id=in.('+serviceId+')';
+   const result=await gateway.fetch(new Request(url,{headers:{origin}}),{...env,WORSHIP_LIST:enabled});
+   assert.deepEqual(await result.json(),[{id:serviceId,save_revision:n+1}]);
+  }
   const saved=await call(reader,'get_worship_service',{sid:serviceId});
   assert.equal(saved.service.title,title);assert.equal(String(saved.revision),String(n+1));
  }

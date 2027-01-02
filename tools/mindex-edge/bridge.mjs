@@ -16,11 +16,11 @@ async function heads(api,kind){
   if(batch.length<200)return rows;
  }
 }
-async function bodies(api,kind,keys,serviceOnly=false){
+async function bodies(api,kind,keys,serviceOnly=false,includeRevision=false){
  const rows=[];
  for(let i=0;i<keys.length;i+=64){
   const page=keys.slice(i,i+64);
-  if(typeof api.readMany==='function')rows.push(...await api.readMany(kind,page,serviceOnly));
+  if(typeof api.readMany==='function')rows.push(...await api.readMany(kind,page,serviceOnly,includeRevision));
   else for(const h of page){
    const {body}=await api.read(kind,h.id,h.revision);
    rows.push(serviceOnly?body.service:body);
@@ -731,14 +731,15 @@ async function table(api,name,method,params,p,direct,fixture=false){
    if(fixture&&!rows.length)rows=[{id:'fixture',display_name:'로컬 테스트 예배',short_name:'테스트',sort_order:1,config:{}}];
   }
   else {
+   const includeRevision=fields?.includes('save_revision');
    const indexed=(name==='mindex_worship_services_list'||summary)&&api.worshipList
-    ?await api.worshipList(eq('id'),params.get('id')?.match(/^in[.][(]([^)]+)[)]$/)?.[1].split(',')):null;
+    ?await api.worshipList(eq('id'),params.get('id')?.match(/^in[.][(]([^)]+)[)]$/)?.[1].split(','),includeRevision):null;
    if(indexed!==null)rows=indexed;
    else {
     const keys=eq('id')&&typeof api.worshipHead==='function'
      ?[await api.worshipHead(eq('id'))].filter(Boolean).map(r=>({id:r.id,revision:Math.max(1,r.save_revision)}))
      :await heads(api,'worship');
-    rows=await bodies(api,'worship',keys,true);
+    rows=await bodies(api,'worship',keys,true,includeRevision);
     if(name==='mindex_worship_services_list')rows=rows.map(service=>{
      const ref=service.source_ref;
      if(ref==null)return {...service,has_service_document:null,has_service_document_history:null};

@@ -81,6 +81,10 @@ export async function checkList(APP){
  assert.equal(await APP.prepare("SELECT revision FROM worship_list WHERE id='service-003'").first('revision'),2);
  await old.atomic('fixture','older','1'.repeat(64),[change(1,2)],{});
  assert.deepEqual(await read(list),await read(list,false));
+ assert((await current.save(save)).replayed);
+ assert.equal(await current.recover('qa','worship',id(1),'edit1'),null);
+ assert((await current.recover('qa','worship',id(1),'lose')).body);
+ assert.deepEqual(await read('?select=id,save_revision&id=in.(service-001)'),[{id:id(1),save_revision:3}]);
  await current.atomic('fixture','drop','2'.repeat(64),[{...change(1,3),body:null},change(2,1)],{});
  assert.equal(await APP.prepare("SELECT revision FROM worship_list WHERE id='service-001'").first(),null);
  assert.deepEqual(await read(list),await read(list,false));
