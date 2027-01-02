@@ -85,6 +85,32 @@ COMPARE = r"""async () => {
         }
         const output=stage.querySelector('.presenter-output-layer.is-active');
         if(output?.dataset.presenterFrameKey!==expectedKey) throw Error('missing output '+label);
+        if(name==='scripture' && mode==='clean'){
+          for(const root of [canvas,output]){
+            const heads=root.querySelectorAll('.presenter-scripture-reading-ref,.presenter-scripture-reading-version');
+            if(heads.length!==2||[...heads].some(h=>getComputedStyle(h).fontWeight!=='600'))throw Error('reading header weights');
+            if(getComputedStyle(root.querySelector('.presenter-scripture-reading-text')).fontWeight!=='700')throw Error('reading text');
+          }
+        }
+        if(name==='scripture' && mode==='clean'){
+          const sample=document.createElement('div');
+          sample.className='presenter-output-root no-chromakey';
+          sample.innerHTML=renderPresenterSlideFrame(current,{serviceDate:svc.date,noChromakey:true,annualStyles:{scripture:{headerWeight:500,bodyWeight:600}}});
+          host.append(sample);
+          if(getComputedStyle(sample.querySelector('.presenter-scripture-reading-ref')).fontWeight!=='500'||getComputedStyle(sample.querySelector('.presenter-scripture-reading-text')).fontWeight!=='600')throw Error('annual reading override');
+          sample.remove();
+        }
+        if(name==='ready' && mode==='clean'){
+          for(const root of [canvas,output]){
+            const message=root.querySelector('.presenter-slide--fullscreen-2027 .presenter-ready-screen-message');
+            if(!message || !message.textContent.includes('잠시 후'))throw Error('missing fullscreen greeting');
+          }
+          const sample=document.createElement('div');
+          sample.innerHTML=renderPresenterSlideFrame(current,{serviceDate:svc.date,noChromakey:true,annualStyles:{ready:{color:'#562211'}}});
+          host.append(sample);
+          if(getComputedStyle(sample.querySelector('.presenter-ready-screen-message')).color!=='rgb(86, 34, 17)')throw Error('annual greeting');
+          sample.remove();
+        }
         const a=snapshot(canvas),b=snapshot(output);
         count++;
         if(!a.length||a.length!==b.length||canvas.classList.contains('no-chromakey')!==stage.classList.contains('no-chromakey')){

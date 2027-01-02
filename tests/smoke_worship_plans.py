@@ -5,6 +5,34 @@ SCRIPT = r"""()=>{
  const check=(ok,m)=>{if(!ok)throw Error(m)};
  const service={id:'p',type_id:'sunday-main',date:'2027-01-10'};
  state.calendarData=[];state.calendarLoaded=false;state.services=[service];
+ state.annualPlans={2027:{closing:{url:'https://example.org/2027.png'}}};
+ const closing=publicWorshipClosingImageElement();
+ check(worshipTemplateElementAsset(closing,'마무리',service).name==='2027 표어 이미지','annual closing');
+ check(worshipTemplateElementAsset(closing,'마무리',{date:'2026-12-27'}).name==='2026 표어 이미지','historical closing');
+ check(publicClosingAssetForService(service,{url:'custom.png'}).url==='custom.png','custom closing');
+ const originalClosing={label:'마무리',raw_title:'2026 표어 이미지',memo:serializeServiceItemMemo({elementType:'image',asset:closing.asset})};
+ const updatedClosing=projectAnnualClosingItem(originalClosing,service);
+ check(updatedClosing.raw_title==='2027 표어 이미지'&&originalClosing.raw_title==='2026 표어 이미지','loaded title');
+ state.annualPlans[2027].closing.url='https://example.org/revised.png';
+ check(parseServiceItemMemo(projectAnnualClosingItem(updatedClosing,service).memo).asset.url.endsWith('revised.png'),'updated setting');
+ check(publicClosingAssetForService(service,{url:'manual.png',annualClosingUrl:'old.png'}).url==='manual.png','manual replace');
+ const wedPlan={from:'2027-02-01',firstWeekAlias:'온세대 월삭예배',firstWeekTemplate:'monthly'};
+ state.serviceTypes=[normalizeWorshipServiceType({id:'wed',config:{worshipPlansV1:[wedPlan]}}),normalizeWorshipServiceType({id:'monthly',config:{worshipPlansV1:[{from:'2027-01-01',team:'테스트팀'}]}})];
+ const wedItems=(date,alias='')=>projectWorshipServiceItemsFromTemplate({id:'wed-check',type_id:'wednesday',date,alias},[]);
+ const hasGroup=i=>i._worshipSectionKey==='corporate_prayer';
+ for(let month=1;month<12;month++){
+   const d=new Date(2027,month,1);
+   while(d.getDay()!==3)d.setDate(d.getDate()+1);
+   const date=toLocalDateStr(d);
+   const items=wedItems(date,wedPlan.firstWeekAlias);
+   check(items.filter(hasGroup).map(i=>i.label).join('/')==='공동기도 1·2/기도찬양/공동기도 3·4','monthly groups '+date);
+   check(items.filter(is=>is.label.startsWith('공동기도')).flatMap(i=>monthlyCorporatePrayerEntries(i)).every(p=>!p.assignee),'no prior assignees');
+   check(items.slice(-7).map(i=>i.label).join('/').endsWith('봉헌찬양/봉헌기도/교회소식/파송찬송/축도/마무리'),'sending '+date+items.map(i=>i.label));
+   check(!wedItems(date,'별도 특별예배').some(hasGroup),'explicit alias');
+   d.setDate(d.getDate()+7);
+   check(!wedItems(toLocalDateStr(d)).some(hasGroup),'second Wednesday');
+ }
+ check(!wedItems('2027-01-06',wedPlan.firstWeekAlias).some(hasGroup),'January protected');
  const slot={section:'praise',label:'입례찬양',songs:[{title:'첫 번째 테스트곡',form:'V-C-V-C'},{title:'두 번째 테스트곡',form:'C-C'}]};
  const plan={from:'2027-01-03',until:'2027-12-26',hours:{start:'09:15',end:'10:15'},
   ministers:{sermon:'테스트 목사'},team:'테스트 팀',slots:[slot],skip:['2027-01-10']};
@@ -41,6 +69,14 @@ SCRIPT = r"""()=>{
    check(rows.map(i=>serviceItemConnectedPraiseRole(i)).join('/')==='primary/secondary','roles');
    check(rows.every(i=>serviceItemConnectedPraise(i).itemIds.join('/')===rows.map(r=>r.id).join('/')),'group identity');
  };
+ const display=serviceSidebarChildItemDisplayParts(pair[0],service);
+ check(display.meta==='입례찬양'&&display.title===slot.songs.map(x=>x.title).join(' + '),'medley label '+JSON.stringify(display));
+ check(serviceItemConnectedPraiseOrderTitle({label:'찬양 3'},{itemIds:['a','b']})==='찬양 3–4','number range');
+ const oldPair={...serviceItemConnectedPraise(pair[0])};
+ delete oldPair.orderTitle;
+ check(serviceItemConnectedPraiseOrderTitle(pair[0],oldPair)==='입례찬양','missing order label');
+ check(serviceItemConnectedPraiseOrderTitle(pair[0],{...oldPair,orderTitle:oldPair.title})==='입례찬양','duplicate song label');
+ check(connectedPraiseSubgroupRangeLabel(oldPair,pair[0])==='입례찬양','board label');
  match(pair);match(entrance(project(first)));match(entrance(project(cold)));
  const custom={...pair[0],song_id:'custom',version_id:'custom-v',memo:serializeServiceItemMemo({formHint:'B-C',elementType:'praise'}),_worshipElementTemplateModified:true};
  const kept=entrance(project([custom]));
@@ -50,6 +86,20 @@ SCRIPT = r"""()=>{
  check(JSON.stringify(plan)===original,'mutated rule');
  const host=document.createElement('div');host.innerHTML=renderServerWorshipPlans([type]);
  check(host.querySelector('summary').textContent.includes('2027-01-03')&&host.textContent.includes('두 번째 테스트곡 C-C'),'inventory');
+ const keys=serviceOrderTemplate(type.id,{service}).map(worshipPlanSection);
+ const order=['ready','creed',...keys.filter(k=>!['ready','creed'].includes(k))];
+ const call={...plan,order,slots:[slot,{section:'creed',label:'사도신경',sectionTitle:'예배의 부름'}]};
+ state.serviceTypes=[normalizeWorshipServiceType({id:'sun_3rd',config:{worshipPlansV1:[call]}})];
+ const moved=project([]);
+ const sections=[...new Set(moved.map(i=>i._worshipSectionKey))];
+ check(sections.indexOf('creed')<sections.indexOf('praise')&&sections.includes('creed'),'call order '+sections);
+ const creeds=moved.filter(i=>i._worshipSectionKey==='creed');
+ check(creeds.length===1&&creeds[0].label==='사도신경','creed item');
+ check(creeds[0]._worshipSectionTitle==='예배의 부름','section '+creeds[0]._worshipSectionTitle);
+ check(serviceSourceSectionTitle(creeds[0])==='예배의 부름','display');
+ check(parseServiceItemMemo(creeds[0].memo).introSlide.title==='예배의 부름','intro');
+ check(!projectWorshipServiceItemsFromTemplate({...service,alias:'온세대 찬양예배'},[]).some(i=>i._worshipSectionKey==='creed'),'all variant');
+ match(entrance(moved));
  return 'PASS dates, variants, invalid plans, order, schedule, roles, linked forms, authored input and inventory';
 }"""
 

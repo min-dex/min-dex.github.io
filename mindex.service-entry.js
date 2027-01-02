@@ -437,7 +437,7 @@ function openOperationsAdmin() {
   dialog.className="ops-settings";
   dialog.setAttribute("aria-labelledby","ops-heading");
   const features={autoCreate:"예배 자동 생성",special:"추가 예배 규칙",styles:"송출 스타일",layouts:"주보 지면"};
-  const areas={special:"예배 규칙",styles:"송출 디자인",bulletins:"주보 양식",calendar:"교회력"};
+  const areas={special:"예배 규칙",styles:"송출 디자인",bulletins:"주보 양식",closing:"폐회 표어",calendar:"교회력"};
   dialog.innerHTML=`
     <header><h2 id="ops-heading">운영 설정</h2><button class="btn secondary" data-close>닫기</button></header>
     <div class="ops-access">
@@ -470,8 +470,8 @@ function openOperationsAdmin() {
   function sync() {
     const value=JSON.parse(box.value);
     if(current==="calendar"){
-      if(!value||Array.isArray(value)||typeof value!=="object"||Object.keys(value).some(k=>!["advent","events","exclude"].includes(k)))throw Error("교회력 항목을 확인해 주세요.");
-      for(const k of ["advent","events","exclude"])delete draft[k];
+      if(!value||Array.isArray(value)||typeof value!=="object"||Object.keys(value).some(k=>!["advent","events","exclude","themeWeeks"].includes(k)))throw Error("교회력 항목을 확인해 주세요.");
+      for(const k of ["advent","events","exclude","themeWeeks"])delete draft[k];
       Object.assign(draft,value);
     }else draft[current]=value;
   }
@@ -493,10 +493,16 @@ function openOperationsAdmin() {
     if(current==="special"){
       add("date","예배일","date");
       add("effect","적용 방식",[["all","온세대"],["regular","일반 3부"],["monthly","월삭"],["3355","삼삼오오"],["culture","문화예배"],["district-union","구역연합"],["skip","금요 제외"],["young-adult","청년부 제외"],["children","어린이부 제외"],["youth","청소년부 제외"]]);
+    }else if(current==="closing"){
+      add("url","표어 이미지 HTTPS 주소","url",draft.closing?.url || "");
     }else if(current==="styles"){
-      add("kind","화면",[["lyrics","가사"],["scripture","말씀"],["title","제목"],["song-title","곡 제목"],["title-assignee","담당자"],["component","본문"]]);
+      add("kind","화면",[["lyrics","가사"],["ready","풀스크린 · 환영 대기 화면"],["scripture","말씀"],["title","제목"],["song-title","곡 제목"],["title-assignee","담당자"],["component","본문"]]);
       add("font","글꼴",[["","유지"],"sans-serif","serif","system-ui","Paperlogy"]);
       add("color","색상 (#RRGGBB)","text");
+      const weights=[["","유지"],"400","500","600","700","800"];
+      const readingFields=[add("headerWeight","장절·번역본 굵기",weights),add("bodyWeight","성경 본문 굵기",weights)];
+      fields.kind.onchange=()=>readingFields.forEach(f=>f.parentElement.hidden=fields.kind.value!=="scripture");
+      fields.kind.onchange();
       for(const [k,label] of Object.entries({size:"크기 %",padding:"여백 %",x:"가로 이동 %",y:"세로 이동 %"}))add(k,label,"number");
     }else if(current==="bulletins"){
       const department=add("dept","부서",[["young-adult","청년부"],["children","어린이부"],["youth","청소년부"]]);
@@ -513,6 +519,7 @@ function openOperationsAdmin() {
       for(const [k,label] of Object.entries({x:"가로 mm",y:"세로 mm",w:"너비 mm",h:"높이 mm"}))add(k,label,"number");
     }else{
       add("date","날짜","date");add("label","일정 이름","text");
+      add("theme","주간 배경 (주일)",[["","일정만 추가"],["default","일반 배경"],["S1","대림"],["S2","성탄"],["S3","주현"],["S4","종려·고난"],["S5","부활"],["S6","성령강림"],["SH","맥추"],["ST","추수"],["reset","자동 선택"]]);
     }
     const apply=document.createElement("button");
     apply.className="btn secondary";apply.textContent="편집본에 반영";apply.dataset.apply="";
@@ -528,8 +535,12 @@ function openOperationsAdmin() {
         const sunday=["all","regular","young-adult","children","youth"].includes(effect);
         if(parseLocalDate(date).getDay()!==(sunday?0:5))throw Error(sunday?"주일을 선택해 주세요.":"금요일을 선택해 주세요.");
         value.push({date,...(["all","regular"].includes(effect)?{all:effect==="all"}:sunday?{skip:[effect]}:{friday:effect})});
+      }else if(current==="closing"){
+        if(input.url)value.url=input.url;
+        else delete value.url;
       }else if(current==="styles"){
         value[kind]={...value[kind],...numeric(["size","x","y","padding"])};
+        if(kind==="scripture")Object.assign(value[kind],numeric(["headerWeight","bodyWeight"]));
         for(const k of ["font","color"])if(input[k])value[kind][k]=input[k];
       }else if(current==="bulletins"){
         if(!name||from>until)throw Error("양식 이름과 적용 기간을 확인해 주세요.");
@@ -541,8 +552,12 @@ function openOperationsAdmin() {
         if(!patch){patch={id:frame};layout.frames.push(patch)}
         Object.assign(patch,numeric(["x","y","w","h"]));
       }else{
-        if(!input.label)throw Error("일정 이름을 입력해 주세요.");
-        (value.events??=[]).push({date,label:input.label});
+        if(input.theme){
+          if(parseLocalDate(date).getDay()!==0)throw Error("테마를 시작할 주일을 선택해 주세요.");
+          if(input.theme==="reset")delete value.themeWeeks?.[date];
+          else (value.themeWeeks??={})[date]=input.theme;
+        }else if(!input.label)throw Error("일정 이름을 입력해 주세요.");
+        if(input.label)(value.events??=[]).push({date,label:input.label});
       }
       box.value=pretty(value);edited();status("편집본에 반영했어요. 변경 비교 후 저장해 주세요.");
     });
@@ -554,16 +569,18 @@ function openOperationsAdmin() {
       special:[{weekday:0,week:3,contains:"연합",all:true,skip:["children"]},{weekday:5,week:3,friday:"3355"}],
       styles:{lyrics:{font:"sans-serif",size:4,color:"#ffffff",x:0,y:-2,padding:3,align:"center"}},
       bulletins:{"young-adult":{profile:{brand:"청년부"},layouts:[{name:"상반기",from:y+"-01-01",until:y+"-06-30",design:"simple",frames:[{id:"news",x:12,y:35,w:110,h:85,size:11}]}]}},
+      closing:{url:"https://example.org/"+y+".png"},
       calendar:{events:[{date:y+"-05-01",label:"기념일"}],exclude:[]}
     };
     const tips={special:"요일은 일요일 0부터 토요일 6까지예요. 조건이 겹치면 뒤의 유형을 쓰고 제외 목록은 합쳐요.",
-      styles:"가사 lyrics · 성경 scripture · 제목 title. 크기와 가로 이동은 화면 너비 %, 세로 이동은 높이 %예요.",
+      styles:"풀스크린 대기 화면 ready · 가사 lyrics · 성경 scripture · 제목 title. 크기와 가로 이동은 화면 너비 %, 세로 이동은 높이 %예요.",
       bulletins:"부서별 기간과 디자인, 요소 위치를 mm로 입력해요. 저장된 주보와 초안은 유지돼요.",
+      closing:"예배 연도별 16:9 PNG·JPG·WebP 주소를 입력하세요. 비우면 기존 기본 이미지를 사용해요.",
       calendar:"events에 일정을 추가하고 exclude에 자동 절기를 숨길 날짜를 입력해요."};
     el("[data-tip]").textContent=tips[current];
     sample.textContent=pretty(examples[current]);
     sample.hidden=true;
-    box.value=pretty(current==="calendar"?Object.fromEntries(["advent","events","exclude"].filter(k=>k in draft).map(k=>[k,draft[k]])):draft[current]??(current==="special"?[]:{}));
+    box.value=pretty(current==="calendar"?Object.fromEntries(["advent","events","exclude","themeWeeks"].filter(k=>k in draft).map(k=>[k,draft[k]])):draft[current]??(current==="special"?[]:{}));
     invalidate();
   }
   function compare(before,after,label){

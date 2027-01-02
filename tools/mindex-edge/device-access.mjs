@@ -79,7 +79,7 @@ export default {async fetch(req,{API,policyKey,serverSchedule=false,APP_ORIGIN,p
   if((serverSchedule||API.policyEnabled)&&result.ok&&req.method==='GET'&&name==='mindex_worship_service_types'){
    const types=await result.json();
    const policy=await API.operationsPolicy?.()||{};
-   const plans=Object.fromEntries(Object.entries(policy).map(([year,{special,styles,features}])=>[year,{special,styles,features}]));
+   const plans=Object.fromEntries(Object.entries(policy).map(([year,{special,styles,features,themeWeeks,closing}])=>[year,{special,styles,features,themeWeeks,closing}]));
    const mark=(row,i=0)=>({...row,...(serverSchedule?{server_schedule:true}:{}),...(i===0&&API.policyEnabled?{annual_plans:plans}:{})});
    return Response.json(Array.isArray(types)?types.map(mark):mark(types),{headers:{'Cache-Control':'no-store'}});
   }

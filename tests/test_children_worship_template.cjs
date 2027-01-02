@@ -81,7 +81,7 @@ for(const type_id of ['children','youth','young-adult','sunday-main']) {
   assert.equal(serviceItemEditableAssigneeValue({...openingItem,label,assignee:'직접 담당'},svc),'직접 담당');
  }
 }
-for(const [date,expected] of [['2026-11-29','박지훈 서기'],['2026-12-06','이슬 총무'],['2026-12-13','이슬 총무']]) {
+for(const [date,expected] of [['2026-11-29','박지훈 서기'],['2026-12-06','인도자'],['2026-12-13','인도자'],['2027-01-03','인도자']]) {
  const svc={...service,type_id:'young-adult',date};
  assert.equal(worshipAnnouncementDefaultAssignee(svc),expected);
  assert.equal(serviceItemEditableAssigneeValue({...openingItem,label:'광고',assignee:'직접 지정'},svc),'직접 지정');

@@ -667,6 +667,7 @@ function serviceCanonicalSectionTitle(sectionKey = "") {
 
 function serviceSectionDisplayTitle(sectionKey = "", title = "", modified = false) {
   const rawTitle = String(title || "").trim();
+  if (sectionKey === "creed" && rawTitle && rawTitle !== "사도신경") return rawTitle;
   if (sectionKey === "special_song" && modified && rawTitle) return rawTitle;
   const canonical = serviceCanonicalSectionTitle(sectionKey);
   return sectionKey === "community_confession" && rawTitle === "나래파송" ? rawTitle : canonical || rawTitle;
@@ -732,6 +733,7 @@ function updateConnectedPraiseSubgroupLabel(group = {}, subgroup = {}) {
 
 function connectedPraiseSubgroupRangeLabel(connected = null, fallbackItem = {}) {
   const title = serviceItemConnectedPraiseOrderTitle(fallbackItem, connected);
+  if (connected && title === "입례찬양") return title;
   const match = title.match(/(?:찬양\s*)?(\d+)\s*[-–~]\s*(\d+)/);
   if (match) return `찬양 ${match[1]}–${match[2]}`;
   const single = title.match(/^찬양\s*(\d+)$/);

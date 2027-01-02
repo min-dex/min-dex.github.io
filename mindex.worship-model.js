@@ -14,7 +14,10 @@ function worshipAnnouncementDefaultAssignee(service = {}) {
   if (type === "youth") return "허호범 선생님";
   const date = String(service.date || service.service_date || "");
   if (type !== "young-adult" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return "";
-  return date < "2026-12-06" ? "박지훈 서기" : "이슬 총무";
+  const plan = typeof worshipPlanFor === "function" ? worshipPlanFor(type, service) : null;
+  const person = plan?.slots?.find(slot => slot.section === "announcements" && slot.label === "광고")?.person;
+  if (person?.trim()) return person.trim();
+  return date < "2026-12-06" ? "박지훈 서기" : "인도자";
 }
 
 function worshipOpeningText(item, memo, displayText, canonical) {
@@ -230,6 +233,7 @@ function normalizeServiceAsset(value) {
     url: String(value.url || value.path || value.href || "").trim(),
     ...(slides.length ? { slides } : {}),
   };
+  if (normalized.url && value.annualClosingUrl === normalized.url) normalized.annualClosingUrl = normalized.url;
   if (value.pptx?.url) normalized.pptx = { url: String(value.pptx.url).trim() };
   const original = value.original;
   if (original && ['key', 'pptx'].includes(original.format) && typeof original.url === 'string'
@@ -822,6 +826,8 @@ function worshipServiceOutputContext(service = {}) {
   // Honor per-service overrides above, including archived recordings.
   const date = service?.date || service?.service_date || '';
   const type = worshipAppServiceTypeId(service?.type_id || service?.service_type_id);
+  const plan = typeof worshipPlanFor === "function" ? worshipPlanFor(type, service) : null;
+  if (plan?.output) return plan.output;
   if (date >= '2027-01-01' && (type === 'friday' || type === 'monthly' || source.friday_variant)) return 'chromakey';
   return '';
 }

@@ -11,7 +11,7 @@ function keys(value,names,path){
 }
 const profiles='brand church notices staff motto verse website address meeting welcome'.split(' ');
 export function validatePolicy(year,r){
-  keys(r,['advent','events','exclude','bulletins','special','styles','features'],'연간 설정');
+  keys(r,['advent','events','exclude','bulletins','special','styles','features','themeWeeks','closing'],'연간 설정');
   const day=s=>text(s,10)&&/^\d{4}-\d\d-\d\d$/.test(s)&&s.startsWith(year+'-')&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().startsWith(s);
   check(JSON.stringify(r).length<=48000,'설정 크기');
   if('events' in r){
@@ -20,6 +20,19 @@ export function validatePolicy(year,r){
   }
   if('exclude' in r)check(Array.isArray(r.exclude)&&r.exclude.every(day),'절기 제외일');
   calendarPlan([year],{[year]:r});adventPlan([year],{[year]:r});
+  if('closing' in r){
+    keys(r.closing,['url'],'폐회 표어');
+    if('url' in r.closing){
+      const url=r.closing.url;
+      check(text(url,2048)&&/^https:\/\/[^\s]+$/i.test(url),'표어 이미지 HTTPS 주소');
+      const parsed=new URL(url);
+      check(!parsed.username&&!parsed.password&&!parsed.hash&&/\.(png|jpe?g|webp)$/i.test(parsed.pathname),'표어 이미지 형식');
+    }
+  }
+  if('themeWeeks' in r){
+    check(obj(r.themeWeeks),'주간 테마');
+    for(const [date,code] of Object.entries(r.themeWeeks))check(day(date)&&new Date(date).getUTCDay()===0&&['default','S1','S2','S3','S4','S5','S6','SH','ST'].includes(code),'주일 날짜 또는 테마 코드');
+  }
   if('features' in r){
     keys(r.features,['special','styles','layouts','autoCreate'],'기능');
     check(Object.values(r.features).every(v=>typeof v==='boolean'),'기능 값');
@@ -40,9 +53,11 @@ export function validatePolicy(year,r){
     }
   }
   if('styles' in r){
-    keys(r.styles,['lyrics','scripture','title','song-title','title-assignee','component','liturgical-body','title-content'],'송출 유형');
-    for(const v of Object.values(r.styles)){
-      keys(v,['font','size','color','x','y','padding','align'],'송출 속성');
+    keys(r.styles,['ready','lyrics','scripture','title','song-title','title-assignee','component','liturgical-body','title-content'],'송출 유형');
+    for(const [kind,v] of Object.entries(r.styles)){
+      const weights=kind==='scripture'?['headerWeight','bodyWeight']:[];
+      keys(v,['font','size','color','x','y','padding','align',...weights],'송출 속성');
+      for(const k of weights)if(k in v)check([400,500,600,700,800].includes(v[k]),'말씀 글자 굵기');
       if('font' in v)check(['sans-serif','serif','system-ui','Paperlogy'].includes(v.font),'글꼴');
       if('align' in v)check(['left','center','right'].includes(v.align),'정렬');
       if('color' in v)check(typeof v.color==='string'&&/^#[a-f0-9]{6}$/i.test(v.color),'색상');

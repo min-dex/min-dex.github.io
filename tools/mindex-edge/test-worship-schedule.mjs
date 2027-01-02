@@ -17,18 +17,26 @@ const now=Date.parse('2027-01-02T14:59:00Z');
 const types=['sun_1st','sun_2nd','sun_3rd','sunday-afternoon','fri','wed','monthly','children','nursery','youth','young_adult'].map(id=>({id,display_name:id,config:{autoScheduleEnabled:true}}));
 const calendar=[{id:randomUUID(),date:'2027-01-03',young_adult_prayer:'테스트 청년',youth_prayer:'학생',youth_offering_prayer:'학생2',children_prayer:'어린이'}];
 const plan=(opts={})=>createSchedule({types,calendar,services:[],now,...opts});
-const Friday={from:'2027-01-01',weeks:['monthly','regular','regular','regular','regular'],dates:{'2027-01-01':'skip','2027-01-08':'monthly'}};
+const Friday={from:'2027-01-01',weeks:['regular','regular','regular','regular','regular'],dates:{'2027-01-01':'skip','2027-01-08':'district-union'}};
 const configured=types.map(t=>t.id==='fri'?{...t,config:{fridayScheduleV1:Friday}}:t);
 for(let i=0;i<365;i++){
  const day=Date.UTC(2027,0,1)+i*86400000;
- assert.deepEqual(plan({now:day,types:configured}).targets,plan({now:day}).targets);
+ const expected=plan({now:day}).targets.map(t=>t.typeId==='friday'&&t.date==='2027-01-08'?{...t,alias:'구역연합예배',title:'',sourceRef:{friday_variant:'district-union',friday_variant_name:'구역연합예배',friday_template:'friday_prayer'}}:t);
+ assert.deepEqual(plan({now:day,types:configured}).targets,expected);
 }
+const wedTypes=structuredClone(configured);
+wedTypes.find(t=>t.id==='wed').config.worshipPlansV1=[{from:'2027-02-01',firstWeekAlias:'온세대 월삭예배',firstWeekTemplate:'monthly'}];
+const feb=plan({types:wedTypes,now:Date.parse('2027-02-01')});
+const wedResult=await feb.build(feb.missing.find(t=>t.typeId==='wednesday'));
+assert.equal(wedResult.service.service_type_id,'wed');
+assert.equal(wedResult.service.source_ref.order_template,'monthly');
+assert.equal(wedResult.service.service_alias,'온세대 월삭예배');
 const override=structuredClone(configured);
 override.find(t=>t.id==='fri').config.fridayScheduleV1.dates['2027-01-08']='3355';
 assert(plan({types:override}).targets.some(t=>t.sourceRef?.friday_variant==='3355'));
-const sunday=plan();
+const sunday=plan({types:configured});
 assert.equal(sunday.missing.length,10);
-assert(sunday.targets.some(x=>x.typeId==='monthly'&&x.date==='2027-01-08'));
+assert(sunday.targets.some(x=>x.typeId==='friday'&&x.sourceRef?.friday_variant==='district-union'&&x.date==='2027-01-08'));
 const annualPlans={2027:{special:[{weekday:0,week:1,contains:'연합',all:true,skip:['young-adult']},{date:'2027-01-08',friday:'3355'}]}};
 const custom=plan({annualPlans,calendar:[{...calendar[0],church_schedule:'연합'}]});
 assert(!custom.targets.some(x=>x.typeId==='young-adult'));
@@ -56,7 +64,7 @@ try {
  await APP.batch((await readFile('app.sql','utf8')).split(';').filter(x=>x.trim()).map(x=>APP.prepare(x)));
  const store=api({APP});
  const seed=(kind,label,body,id=body.id)=>store.save({kind,id,body,label,sortKey:body.service?.service_date||'',expected:0,device:'fixture',requestId:randomUUID()});
- for(const row of types)await seed('template','mindex_worship_service_types',row);
+ for(const row of configured)await seed('template','mindex_worship_service_types',row);
  await seed('calendar','mindex_sunday_calendar',calendar[0]);
  const manual={id:randomUUID(),service_type_id:'sun_1st',service_date:'2027-01-03',title:'보존'};
  const prior={id:randomUUID(),service_type_id:'young_adult',service_date:'2026-12-27'};
@@ -76,7 +84,7 @@ try {
    const sql=await readFile(file,'utf8');
    await APP.batch(sql.replace(/^--.*$/gm,'').split(/;\n(?=CREATE |INSERT |$)/).filter(x=>x.trim()).map(s=>APP.prepare(s)));
  }
- await APP.prepare('INSERT INTO ops_policy VALUES(?,?)').bind(2027,JSON.stringify({features:{styles:false}})).run();
+ await APP.prepare('INSERT INTO ops_policy VALUES(?,?)').bind(2027,JSON.stringify({features:{styles:false},closing:{url:"https://example.org/2027.jpg"}})).run();
  const count=table=>APP.prepare('SELECT count(*) n FROM '+table).first('n');
  const indexed=indexMode!=='off';
  if(indexed){
@@ -126,10 +134,10 @@ try {
  assert.equal(await count('revisions'),before+9);
  assert.deepEqual((await store.read('worship',manual.id)).body.service,manual);
  const rows=await store.readMany('worship',await store.list('worship'));
- const monthly=rows.find(x=>x.service.service_type_id==='monthly');
- assert.equal(monthly.service.service_alias,'온세대 월삭예배');
- assert.equal(monthly.service.source_ref.mindexServiceDocument.serviceAlias,'온세대 월삭예배');
- assert.equal(monthly.service.source_ref.friday_variant,'monthly');
+ const district=rows.find(x=>x.service.service_type_id==='fri');
+ assert.equal(district.service.service_alias,'구역연합예배');
+ assert.equal(district.service.source_ref.mindexServiceDocument.serviceAlias,'구역연합예배');
+ assert.equal(district.service.source_ref.friday_variant,'district-union');
  const youth=rows.find(x=>x.service.service_type_id==='young_adult'&&x.service.service_date==='2027-01-03');
  assert(youth.elements.some(e=>e.person==='테스트 청년'));
  assert(youth.elements.some(e=>e.body==='이전 공지'));
@@ -141,6 +149,7 @@ try {
  const typeRows=await response.json();
  assert(typeRows.every(x=>x.server_schedule===true));
  assert.equal(typeRows[0].annual_plans[2027].features.styles,false);
+ assert.equal(typeRows[0].annual_plans[2027].closing.url,"https://example.org/2027.jpg");
  const blocked=await mf.dispatchFetch(url+'rpc/create_worship_service_v1',{headers,method:'POST',
    body:JSON.stringify({req:{serviceId:randomUUID(),metadataPatch:{source_ref:{auto_generated:true}}}})});
  assert.equal(blocked.status,409);

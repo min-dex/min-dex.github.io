@@ -1095,7 +1095,7 @@ const FULLSCREEN_DESIGN_TEMPLATES = {
 function fullscreenDesignTemplate(slide, options) {
   if (!options.noChromakey || options.emergencyMode || !slide || slide.formBackgroundImage
       || presenterSlideIsScoreLike(slide) || String(slide.id || "").startsWith("presenter:safety-")
-      || [PRESENTER_SLIDE_LAYOUTS.BLANK, PRESENTER_SLIDE_LAYOUTS.MEDIA].includes(presenterSlideLayout(slide))
+      || (slide.type !== "ready" && [PRESENTER_SLIDE_LAYOUTS.BLANK, PRESENTER_SLIDE_LAYOUTS.MEDIA].includes(presenterSlideLayout(slide)))
       || presenterServiceDesignForSlide(slide, options)) return null;
   const year = /^(\d{4})-\d{2}-\d{2}/.exec(options.serviceDate || "")?.[1];
   return FULLSCREEN_DESIGN_TEMPLATES[year] || null;
@@ -2030,6 +2030,7 @@ function annualPresenterStyle(style) {
   number("x",-20,20,"cqw");
   number("y",-20,20,"cqh");
   number("padding",0,20,"cqw");
+  for(const field of ["headerWeight","bodyWeight"])if([400,500,600,700,800].includes(style?.[field]))rules.push([field,style[field]]);
   if (["sans-serif","serif","system-ui","Paperlogy"].includes(style?.font)) rules.push(["font",style.font]);
   if (["left","center","right"].includes(style?.align)) rules.push(["align",style.align]);
   if (typeof style?.color==="string" && /^#[a-f0-9]{6}$/i.test(style.color)) rules.push(["color",style.color]);

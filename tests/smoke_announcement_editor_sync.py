@@ -65,7 +65,8 @@ try:
                 ['children','2026-12-06','인도자'],
                 ['youth','2026-12-06','허호범 선생님'],
                 ['young_adult','2026-12-05','박지훈 서기'],
-                ['young-adult','2026-12-06','이슬 총무'],
+                ['young-adult','2026-12-06','인도자'],
+                ['young-adult','2027-01-03','인도자'],
               ];
               for(const [type,date,expected] of defaults){
                 const serviceForDefault={...service,type_id:type,date};
@@ -87,6 +88,8 @@ try:
                 sections:rows.sections,elements:[{...row,person:''}],linkedWorship:true});
               const snapshot={serviceId:service.id,date:published.date,weekly:{announcer:'',order:published.order}};
               if(MindexBulletin.applySourceSnapshot(published,snapshot).announcer!=='')throw Error('이전 저장 주보 공란 변경');
+              const december={...published,date:'2026-12-13',announcer:'인도자'};
+              if(MindexBulletin.applySourceSnapshot(december,{...snapshot,date:december.date,weekly:{...snapshot.weekly,announcer:'발행 담당'}}).announcer!=='발행 담당')throw Error('발행 담당 보존');
               const manual=MindexBulletin.resolveSource({service:{id:service.id,service_type_id:'young_adult',service_date:'2026-11-22'},
                 sections:rows.sections,elements:[row],linkedWorship:true});
               if(MindexBulletin.applySourceSnapshot(manual,snapshot).announcer!==row.person)throw Error('직접 입력 담당 변경');

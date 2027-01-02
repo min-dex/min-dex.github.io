@@ -104,7 +104,7 @@ function isChristmasReplacementMarker(row, services) {
 // App navigation labels; stored titles and output/print naming remain independent.
 function serviceNavigationDetails(service = {}, names) {
   const typeId = worshipAppServiceTypeId(service.type_id || service.service_type_id || "");
-  const base = serviceTypeDisplayName(typeId, names);
+  const base = typeof plannedServiceName === "function" ? plannedServiceName(service, names) : serviceTypeDisplayName(typeId, names);
   const source = service._worshipSourceRef || service.source_ref || {};
   const raw = normalizeServiceDisplayName(serviceAlias(service));
   const reason = String(source.no_gathering_reason || service.no_gathering_reason || service.weekly_reason || "").trim();
