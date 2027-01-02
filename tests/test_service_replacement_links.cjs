@@ -51,6 +51,7 @@ assert.equal(autoFridayServiceTarget('2028-02-04').typeId,'monthly');
 assert.equal(autoFridayServiceTarget('2027-01-08').typeId,'friday');
 assert.throws(()=>{fridayRule.dates['2028-01-08']='skip';autoFridayServiceTarget('2028-01-07')},/INVALID_FRIDAY_SCHEDULE/);
 state.serviceTypes=[
+ ['fri',{displayName:'금요오픈예배'}],
  ['wed',{displayName:'수요기도회',firstWeekAlias:'온세대 월삭예배'}],
  ['young_adult',{from:'2027-01-10',displayName:'주일예배 [4부] · 청년부',output:'chromakey'}],
  ['sunday-afternoon',{auto:false}],
@@ -64,6 +65,16 @@ assert.equal(worshipPlanAllowsTarget({typeId:'sunday-afternoon',date:'2027-01-10
 assert.equal(worshipServiceOutputContext({type_id:'young-adult',date:'2027-01-03'}),'');
 assert.equal(worshipServiceOutputContext({type_id:'young-adult',date:'2027-01-10'}),'chromakey');
 assert.equal(normalizeWorshipService({service_type_id:'monthly',service_date:'2027-01-08',source_ref:{friday_variant:'district-union'}}).type_id,'friday');
+const weekdayTypes=state.serviceTypes;
+const previewNames=new Map([['wednesday','수요예배'],['friday','금요기도회']]);
+previewNames.previewTypes=new Map(weekdayTypes.map(t=>[t.id,t]));
+for(const names of [undefined,previewNames]){
+ state.serviceTypes=names?[]:weekdayTypes;
+ for(const [id,date,alias,title] of [['wed','2027-01-06','온세대 월삭예배','수요기도회'],['monthly','2027-01-08','구역장파송예배','금요오픈예배']]){
+  const row=normalizeWorshipService({service_type_id:id,service_date:date,service_alias:alias,source_ref:id==='monthly'?{friday_variant:'district-union'}:{}});
+  assert.deepEqual(serviceUpcomingNavigationDetails(row,names),{title,alias});
+ }
+}
 state.serviceAliasSupported=previousAliasSupport;
 state.serviceTypes=savedTypes;
 assert.equal(serviceStartSortMinutes({type_id:'wednesday',date:'2027-12-29'}),1170);

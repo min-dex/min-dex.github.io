@@ -14,6 +14,7 @@ for (const section of manual.sections) {
     lines.push(`## ${category}`, '');
   }
   lines.push(`### ${section.title}`, '');
+  if (section.released) lines.push(section.released.replaceAll('-', '.'), '');
   if (section.layout === 'schedule') {
     for (const group of section.groups) {
       lines.push(`#### ${group.title}`, '', '| 항목 | 내용 |', '| --- | --- |');

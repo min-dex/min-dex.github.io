@@ -127,6 +127,7 @@ try:
                     if topic == 'versions':
                         assert not page.locator('.manuals-index').is_visible()
                         page.locator('#detailPane').screenshot(path=f'/tmp/mindex-versions-{engine}-{width}.png')
+                        assert page.locator('.version-history time').all_inner_texts() == ['2026.12.27','2026.12.20','2026.12.14','2026.11.29','2026.11.27','2026.11.06']
                         assert page.locator('.version-history h4').first.inner_text() == '1.5.0 Epiphany'
                         assert '예배 자동 생성과 연도별 운영 설정을 서버에서 관리하고, 예배 편집과 송출 안정성을 개선했습니다.' in page.locator('.version-history').inner_text()
                     else:

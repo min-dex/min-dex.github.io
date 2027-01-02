@@ -17327,6 +17327,7 @@ function renderManualsDetail() {
                 ${versions ? "" : `<span>${String(index + 1).padStart(2, "0")}</span>`}
                 <div>
                   <h4 id="${sectionId}-title">${escapeHtml(section.title)}</h4>
+                  ${versions && section.released ? `<time datetime="${escapeAttr(section.released)}">${escapeHtml(section.released.replaceAll("-", "."))}</time>` : ""}
                   ${versions ? "" : '<button type="button" class="manual-return">↑ 목차</button>'}
                 </div>
               </header>
@@ -23271,7 +23272,7 @@ function serviceTypeDisplayName(typeId, names) {
 
 function plannedServiceName(service, names) {
   const type = service.type_id || service.service_type_id;
-  return worshipPlanFor(type, service)?.displayName || serviceTypeDisplayName(type, names);
+  return worshipPlanFor(type, service, names?.previewTypes?.get(worshipAppServiceTypeId(type)))?.displayName || serviceTypeDisplayName(type, names);
 }
 
 function serviceCustomTitle(service) {
@@ -23530,10 +23531,10 @@ function parseWorshipPlans(value) {
   return plans;
 }
 
-function worshipPlanFor(typeId, service) {
+function worshipPlanFor(typeId, service, previewType) {
   const date = serviceDateString(service);
   if (!date) return null;
-  const type = serviceTypeById(typeId);
+  const type = previewType || serviceTypeById(typeId);
   const plans = parseWorshipPlans(type?._worshipConfig?.worshipPlansV1);
   if (!plans.length) return null;
   let variant = "regular";
