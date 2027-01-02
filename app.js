@@ -4565,10 +4565,10 @@ function autoWorshipServicePayload(target = {}) {
     notes: "",
   };
   const firstWeek = Number(target.date.slice(-2)) <= 7;
-  if (firstWeek && plan?.firstWeekTemplate && (!target.alias || target.alias === plan.firstWeekAlias)) {
-    payload.source_ref.order_template = plan.firstWeekTemplate;
-  }
-  if (state.serviceAliasSupported) payload.service_alias = String(target.alias || (firstWeek && plan?.firstWeekAlias) || "").trim();
+  const alias = String(target.alias || (firstWeek && plan?.firstWeekAlias) || "").trim();
+  if (state.serviceAliasSupported) payload.service_alias = alias;
+  const orderType = serviceOrderTypeId(typeId, {type_id:typeId,date:target.date,alias,source_ref:sourceRef});
+  if (orderType !== typeId) payload.source_ref.order_template = orderType;
   return payload;
 }
 
@@ -14219,14 +14219,19 @@ function canonicalWorshipServiceTypeId(typeId) {
 
 function serviceOrderTypeId(typeId, service) {
   const type = worshipAppServiceTypeId(typeId);
-  if (type !== "wednesday" || !service) return type;
+  if (!service || !["wednesday","friday"].includes(type)) return type;
   const date = serviceDateString(service);
-  if (!date || Number(date.slice(-2)) > 7 || parseLocalDate(date).getDay() !== 3) return type;
+  if (!date || parseLocalDate(date).getDay() !== (type === "wednesday" ? 3 : 5)) return type;
+  if (type === "friday" && serviceFridayVariantKey(service) !== "friday") return type;
   const plan = worshipPlanFor(type, service);
-  if (!plan && (service._worshipSourceRef || service.source_ref)?.order_template === "monthly") return "monthly";
+  const stored = (service._worshipSourceRef || service.source_ref)?.order_template;
   const alias = service.alias || service.service_alias;
-  if (alias && alias !== plan?.firstWeekAlias) return type;
-  return plan?.firstWeekTemplate || type;
+  if (type === "wednesday" && Number(date.slice(-2)) <= 7) {
+    if (!plan && stored === "monthly") return "monthly";
+    if (plan?.firstWeekTemplate && (!alias || alias === plan.firstWeekAlias)) return plan.firstWeekTemplate;
+  }
+  if (alias) return type;
+  return plan?.orderTemplate || (!plan && ["wednesday","friday"].includes(stored) ? stored : type);
 }
 
 function serviceTemplateVersionName(typeId, service = null) {
@@ -23581,7 +23586,7 @@ function parseWorshipPlans(value) {
     && (x.mode == null || ["score","lyrics"].includes(x.mode))
     && (x.asset == null || (text(x.asset) && /^assets\/[\w./-]+$/.test(x.asset) && !x.asset.includes("..")))
     && (x.songs == null || (Array.isArray(x.songs) && x.songs.length > 0 && x.songs.length <= 8 && x.songs.every(song)));
-  const valid = x => keys(x, ["from","until","variant","order","slots","ministers","team","auto","skip","rotation","hours","creationSermon","displayName","firstWeekAlias","firstWeekTemplate","output"])
+  const valid = x => keys(x, ["from","until","variant","order","slots","ministers","team","auto","skip","rotation","hours","creationSermon","displayName","firstWeekAlias","firstWeekTemplate","orderTemplate","output"])
     && date(x.from) && (x.until == null || (date(x.until) && x.until >= x.from))
     && ["regular","all","3355"].includes(x.variant || "regular")
     && (x.order == null || (Array.isArray(x.order) && x.order.length && x.order.every(text) && new Set(x.order).size === x.order.length))
@@ -23593,6 +23598,7 @@ function parseWorshipPlans(value) {
     && (x.hours == null || (keys(x.hours, ["start","end"]) && [x.hours.start,x.hours.end].every(v => typeof v === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(v)) && x.hours.start < x.hours.end))
     && (x.displayName == null || text(x.displayName))
     && (x.firstWeekAlias == null || text(x.firstWeekAlias))
+    && (x.orderTemplate == null || ["wednesday","friday"].includes(x.orderTemplate))
     && (x.firstWeekTemplate == null || (x.firstWeekTemplate === "monthly" && text(x.firstWeekAlias)))
     && (x.output == null || ["chromakey","clean"].includes(x.output))
     && (x.creationSermon == null || text(x.creationSermon))
@@ -23707,7 +23713,9 @@ function serviceOrderTemplate(typeId, options = {}) {
   const steps = fallbackSteps
     .map((step, index) => normalizeFallbackServiceTemplateStep(step, index, appTypeId))
     .filter((step) => step.label || step.name);
-  return applyWorshipPlan(withCommonServiceTemplateSteps(steps, appTypeId), worshipPlanFor(appTypeId, options.service), options.items, appTypeId);
+  // Only borrow the order. Keep the actual weekday's ministers, slots and time.
+  const planType = appTypeId === "monthly" ? appTypeId : typeId;
+  return applyWorshipPlan(withCommonServiceTemplateSteps(steps, appTypeId), worshipPlanFor(planType, options.service), options.items, appTypeId);
 }
 
 function serviceOrderTemplateFallback(appTypeId = "", options = {}) {
@@ -25673,7 +25681,7 @@ function renderServerWorshipPlans(types) {
         ...(plan.creationSermon ? ["새 예배 설교 · " + plan.creationSermon] : []),
         ...(plan.rotation ? ["교대 · " + plan.rotation.people.join(" → ")] : []),
         ...(plan.slots || []).map(slot => [slot.label, slot.person, slot.mode === "score" ? "악보" : slot.mode === "lyrics" ? "가사" : "", slot.text, slot.asset, slot.songs?.map(song => [song.title,song.form].filter(Boolean).join(" ")).join(" + ")].filter(Boolean).join(" · ")),
-        ...[plan.displayName,plan.firstWeekAlias && "첫 주 · "+plan.firstWeekAlias+(plan.firstWeekTemplate ? " (월삭예배 순서)" : ""),plan.output].filter(Boolean),
+        ...[plan.displayName,plan.orderTemplate && (plan.orderTemplate==="friday"?"기도회 순서":"일반예배 순서"),plan.firstWeekAlias && "첫 주 · "+plan.firstWeekAlias+(plan.firstWeekTemplate ? " (월삭예배 순서)" : ""),plan.output].filter(Boolean),
         ...(plan.auto === false ? ["자동 생성 꺼짐"] : []),
         ...(plan.skip || []).map(day => day + " 자동 생성 제외"),
       ];

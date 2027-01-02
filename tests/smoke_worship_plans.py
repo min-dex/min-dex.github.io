@@ -33,6 +33,15 @@ SCRIPT = r"""()=>{
    check(!wedItems(toLocalDateStr(d)).some(hasGroup),'second Wednesday');
  }
  check(!wedItems('2027-01-06',wedPlan.firstWeekAlias).some(hasGroup),'January protected');
+ const weekday=(type_id,date,alias='')=>projectWorshipServiceItemsFromTemplate({id:'check',type_id,date,alias},[]).map(i=>i.label);
+ const priorWed=weekday('wednesday','2026-12-16'),priorFri=weekday('friday','2026-12-18');
+ state.serviceTypes.push(normalizeWorshipServiceType({id:'fri',config:{worshipPlansV1:[{from:'2027-01-01',orderTemplate:'wednesday'}]}}));
+ state.serviceTypes[0]=normalizeWorshipServiceType({id:'wed',config:{worshipPlansV1:[{...wedPlan,orderTemplate:'friday'}]}});
+ const w=weekday('wednesday','2027-02-10'),f=weekday('friday','2027-02-12');
+ check(w.join('/')===priorFri.join('/')&&w.includes('자율기도'),'Wednesday '+w+' vs '+priorFri);
+ check(f.join('/')===priorWed.join('/')&&f.includes('마무리'),'Friday '+f+' vs '+priorWed);
+ check(weekday('wednesday','2027-02-03').includes('공동기도 3·4'),'monthly takes precedence');
+ check(weekday('friday','2027-02-12','구역연합예배').includes('자율기도'),'district separate');
  const slot={section:'praise',label:'입례찬양',songs:[{title:'첫 번째 테스트곡',form:'V-C-V-C'},{title:'두 번째 테스트곡',form:'C-C'}]};
  const plan={from:'2027-01-03',until:'2027-12-26',hours:{start:'09:15',end:'10:15'},
   ministers:{sermon:'테스트 목사'},team:'테스트 팀',slots:[slot],skip:['2027-01-10']};
