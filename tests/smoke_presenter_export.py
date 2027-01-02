@@ -49,6 +49,14 @@ def main():
                         assert all(image in data for image in images)
                     assert page.evaluate('state.presenter.index===2 && JSON.stringify(state.presenter.slides)===beforeExport && !document.querySelector(".svc-export-progress")')
                     print(engine,fmt,len(data),flush=True)
+                # Equal files could still both be missing the Christmas background.
+                assert page.evaluate("""async data=>{
+                    const img=new Image();img.src='data:image/jpeg;base64,'+data; await img.decode();
+                    const ctx=document.createElement('canvas').getContext('2d');
+                    ctx.drawImage(img,0,0);
+                    const [r,g,b]=ctx.getImageData(20,20,1,1).data;
+                    return r>g+30 && b>g+30;
+                }""", base64.b64encode(images[0]).decode())
                 assert page.evaluate("""async data=>{
                     const img=new Image();img.src='data:image/jpeg;base64,'+data; await img.decode();
                     const canvas=document.createElement('canvas');

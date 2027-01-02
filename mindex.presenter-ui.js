@@ -1849,14 +1849,14 @@ async function presenterExportFrame(stage, payload, slide, capture, movie) {
   })) root.classList.toggle(name,Boolean(active));
   root.dataset.serviceType = frame.serviceType;
   root.dataset.outputTheme = frame.outputTheme;
-  if (frame.showBackground) {
-    await Promise.all(frame.backgroundImages.map(async src => {
-      const image = new Image();
-      image.src = src;
-      await image.decode();
-    }));
-    root.style.setProperty("--presenter-bg-image",presenterBackgroundCssValue(frame.backgroundImages));
-  }
+  const backgrounds = frame.showBackground ? await Promise.all(frame.backgroundImages.map(async src => {
+    const image = new Image();
+    if (/^https?:/i.test(src)) image.crossOrigin = "anonymous";
+    image.src = src;
+    await image.decode();
+    return image;
+  })) : [];
+  if (backgrounds.length) root.style.setProperty("--presenter-bg-image",presenterBackgroundCssValue(frame.backgroundImages));
   const ink = presenterBackgroundInkSource(frame);
   if (ink) await preloadPresenterOutputImage(ink);
   root.dataset.outputInk = presenterBackgroundInk(ink);
@@ -1897,7 +1897,29 @@ async function presenterExportFrame(stage, payload, slide, capture, movie) {
     fitPresenterChromakeyScriptureText(layer,frame);
     fitPresenterSongTitleText(layer);
     fitPresenterSermonTitleText(layer);
-    return await capture(root,{width:1920,height:1080,scale:1,quality:.96,timeout:30000});
+    // WebKit can report the SVG ready before its nested CSS images paint.
+    // Capture the foreground once, then draw the decoded backgrounds in CSS order.
+    const composite = backgrounds.length && frame.noChromakey && !frame.blackoutOutput;
+    const fill = getComputedStyle(root).backgroundColor;
+    if (composite) root.style.background = "transparent";
+    const foreground = await capture(root,{width:1920,height:1080,scale:1,timeout:30000});
+    if (!composite) return foreground.toDataURL("image/jpeg",.96);
+    const canvas = document.createElement("canvas");
+    canvas.width = foreground.width;
+    canvas.height = foreground.height;
+    const ctx = canvas.getContext("2d",{willReadFrequently:true});
+    ctx.fillStyle = fill;
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+    for (const image of backgrounds.reverse()) {
+      const scale = Math.max(canvas.width / image.naturalWidth,
+        frame.formBackground ? canvas.height / image.naturalHeight : 0);
+      const width = image.naturalWidth * scale, height = image.naturalHeight * scale;
+      const bitmap = await createImageBitmap(image);
+      try { ctx.drawImage(bitmap,(canvas.width-width)/2,(canvas.height-height)/2,width,height); }
+      finally { bitmap.close(); }
+    }
+    ctx.drawImage(foreground,0,0);
+    return canvas.toDataURL("image/jpeg",.96);
   } finally {
     session?.destroy();
     stage.replaceChildren();
@@ -1922,7 +1944,7 @@ async function exportPresenterScreens(serviceId,format) {
     if (!slides.length) throw new Error("내보낼 송출 화면이 없습니다.");
     document.body.append(stage,progress);
     status.textContent = "송출 화면 준비 중…";
-    const [{domToJpeg},writer] = await Promise.all([
+    const [{domToCanvas},writer] = await Promise.all([
       import("./vendor/presenter-export/modern-screenshot.mjs"),presenterExportWriter(format)
     ]);
     let stillOnly = false;
@@ -1930,7 +1952,7 @@ async function exportPresenterScreens(serviceId,format) {
       if (cancelled) return;
       status.textContent = format.toUpperCase()+" 내보내는 중 · "+(++page)+" / "+slides.length;
       const movie = format === "pptx" ? {} : null;
-      const image = await presenterExportFrame(stage,payload,slide,domToJpeg,movie);
+      const image = await presenterExportFrame(stage,payload,slide,domToCanvas,movie);
       if (movie?.stillOnly) stillOnly = true;
       if (cancelled) return;
       await writer.add(image,movie?.media);
