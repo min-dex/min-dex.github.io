@@ -46,3 +46,13 @@ assert.equal(shared.common.brand,'new');
 assert.equal(shared.overrides.motto,'');
 assert.equal(shared.events,'event');
 console.log('PASS calendar, bulletin, edit versions, search, grouped counts, usage and media review');
+
+globalThis.window={};
+await import('../mindex.manuals.js');
+const manuals=Object.fromEntries(window.MINDEX_MANUALS.map(m=>[m.id,m.sections]));
+validatePolicy(2027,{manuals});
+const major=manuals.versions[0];
+for(const invalid of [{...major,title:'1.4.1 Patch'},{...major,items:['a\nb']},{...major,layout:'schedule',groups:[{}]}]){
+  assert.throws(()=>validatePolicy(2027,{manuals:{versions:[invalid]}}));
+}
+assert.throws(()=>validatePolicy(2027,{manuals:{operations:[{...major,layout:'schedule',groups:[{title:'표',rows:[['a']]}]}]}}));

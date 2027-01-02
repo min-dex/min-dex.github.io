@@ -558,7 +558,8 @@ window.MINDEX_MANUALS = Object.freeze([
           "마무리 항목에서 예배 연도에 맞는 폐회 이미지를 확인한다. 2027년은 ‘BEGIN AGAIN’이다. 직접 지정한 사진은 유지된다.",
           "운영 설정 권한이 있으면 적용 연도를 선택해 조회한다. ‘폐회 이미지’에 16:9 완성 이미지의 HTTPS 주소를 넣는다. ‘편집본에 반영’ → ‘변경 비교’ → ‘변경 저장’ 순으로 진행하고 예배를 다시 열어 확인한다.",
           "‘송출 디자인’에서 ‘말씀’을 선택하면 장절·번역본과 본문 굵기를 따로 조정할 수 있다. 2027년 풀스크린 기본값은 상단 600, 본문 700이다. ‘잠시 후 예배가 시작됩니다’ 화면은 ‘풀스크린 · 환영 대기 화면’에서 조정한다.",
-          "절기 배경은 해당 주일에서 토요일까지만 적용한다. ‘교회력’에서 시작 주일과 주간 배경을 지정할 수 있다."
+          "절기 배경은 해당 주일에서 토요일까지만 적용한다. ‘교회력’에서 시작 주일과 주간 배경을 지정할 수 있다.",
+          "운영 설정의 ‘매뉴얼’에서 적용 연도와 문서를 확인하고 항목을 편집한다. 변경을 비교한 뒤 저장한다. 버전 일람에는 이름이 붙은 주요 버전과 핵심 기능만 한 줄씩 적는다."
         ]
       },
       {
@@ -688,44 +689,14 @@ window.MINDEX_MANUALS = Object.freeze([
         "category": "주요 버전",
         "title": "1.5.0 Epiphany",
         "items": [
-          "예배 순서를 옮겨도 선택한 항목을 유지하고, 왼쪽에서 편집을 열면 입력칸이 보이도록 이동합니다.",
-          "다가오는 예배에는 기준일을 포함해 7일 동안의 일정이 표시됩니다. 신정 휴회와 월삭예배를 구분합니다.",
-          "Mac에서 검증된 화면 업데이트를 다시 실행할 때 불러옵니다. 이전 Mac 버전에서는 이번 설치본으로 앱을 교체해 주세요.",
-          "민덱스와 리모트의 십자가 아이콘을 흰색으로 통일했습니다."
-        ]
-      },
-      {
-        "category": "주요 버전",
-        "title": "1.4.3",
-        "items": [
-          "특별찬양에서 특송과 칸타타를 선택해도 곡과 담당자, 송폼은 유지됩니다.",
-          "컨트롤러에 저장할 때 연동되는 예배와 항목이 표시됩니다. ↔는 양방향, →는 보내기, ←는 받기입니다.",
-          "신정 휴회 표시를 추가했습니다. 2027년 확정 일정은 1월 6일 온세대 월삭예배, 1월 8일 구역장파송예배입니다.",
-          "청년부 봉헌찬양 ‘옥합을 깨뜨려’는 V-C1, 파송찬양 358장은 V1-V2-C-V3-V4-CC가 기본입니다."
-        ]
-      },
-      {
-        "category": "주요 버전",
-        "title": "1.4.2",
-        "items": [
-          "설교 부제가 풀스크린과 크로마키 미리보기에서도 실제 송출과 같은 위치에 표시됩니다.",
-          "특송의 사진 자동 넘김에서 ‘원래 자막으로 복귀’를 추가하고 가사 장이나 음원 시각을 선택하세요. 간주가 끝나면 원래 자막으로 돌아옵니다."
-        ]
-      },
-      {
-        "category": "주요 버전",
-        "title": "1.4.1",
-        "items": [
-          "저장 중 연결이 끊겼을 때 편집 초안을 복구하고, 다시 연결되면 저장 요청이 처리됐는지 확인할 수 있습니다.",
-          "찬양 검색과 예배 저장 속도를 개선하고 예배 전환 시 송출 창이 더 안정적으로 복구되도록 했습니다."
+          "7일간의 예배 일정을 한눈에 확인하고, 순서를 옮겨도 선택한 항목을 이어서 편집할 수 있습니다."
         ]
       },
       {
         "category": "주요 버전",
         "title": "1.4.0 Daylight",
         "items": [
-          "예배 송출 화면을 PPTX 또는 PDF로 내보낼 수 있습니다.",
-          "어린이부 설교에서 인용할 구절을 선택할 수 있습니다."
+          "예배 송출 화면을 PPTX 또는 PDF로 내보낼 수 있습니다."
         ]
       },
       {
@@ -818,3 +789,92 @@ window.bindMindexManualNavigation = function (pane, active, selectManual) {
     });
   });
 };
+
+// Read-only content is isolated from the annual policy's private administration.
+window.MindexManualContent = (() => {
+  const yearNow = () => new Date(Date.now()+9*3600000).getUTCFullYear();
+  const cacheKey = year => 'mindex.manuals.v1.'+window.MINDEX_BACKEND+'.'+year;
+  let current, pending, nextRead=0;
+  const enabled = () => ['d1','local-d1'].includes(window.MINDEX_BACKEND);
+  function valid(value){
+    return value && typeof value==='object' && !Array.isArray(value) && Object.entries(value).every(([id,sections])=>
+      window.MINDEX_MANUALS.some(m=>m.id===id) && Array.isArray(sections) && sections.length &&
+      sections.every(s=>s?.title && s.category && (!s.items||Array.isArray(s.items)) &&
+        (s.layout==='schedule'?Array.isArray(s.groups)&&s.groups.every(g=>Array.isArray(g.rows)&&g.rows.every(Array.isArray)):
+         s.layout==='camera'?Array.isArray(s.cameras)&&s.cameras.every(c=>Array.isArray(c.positions)&&c.positions.every(Array.isArray)):
+         s.layout?Array.isArray(s.steps)&&s.steps.every(x=>x&&(!x.items||Array.isArray(x.items))):Array.isArray(s.items))));
+  }
+  function read(client){
+    if(!enabled())return window.MINDEX_MANUALS;
+    const year=yearNow();
+    if(current?.client!==client || current?.year!==year){
+      let books={};
+      try{const saved=JSON.parse(localStorage.getItem(cacheKey(year)));if(valid(saved))books=saved}catch{}
+      current={year,client,books};nextRead=0;pending=null;
+    }
+    return window.MINDEX_MANUALS.map(m=>current.books[m.id]?{...m,sections:current.books[m.id]}:m);
+  }
+  function adopt(client,year,books){
+    if(!enabled()||year!==yearNow()||!valid(books))return;
+    current={client,year,books};pending=null;nextRead=Date.now()+30000;
+    try{localStorage.setItem(cacheKey(year),JSON.stringify(books))}catch{}
+  }
+  async function refresh(client,onChange){
+    if(!enabled()||!client?.rpc)return;
+    read(client);
+    if(pending||Date.now()<nextRead)return;
+    const request=current;
+    pending=request;
+    try{
+      const {data,error}=await client.rpc('get_manuals_v1',{year:request.year});
+      if(request!==current||pending!==request||error||!valid(data?.manuals))return;
+      const changed=JSON.stringify(data.manuals)!==JSON.stringify(request.books);
+      adopt(client,request.year,data.manuals);
+      if(changed)onChange?.();
+    }catch{/* Keep the last verified copy offline. */}
+    finally{if(pending===request){pending=null;nextRead=Date.now()+15000}}
+  }
+  function editor(host,box,initial,edited){
+    const books=structuredClone(initial);
+    host.innerHTML='<label>문서<select data-book></select></label><label>항목<select data-part></select></label><label>제목<input data-heading></label><button class="btn secondary" type="button" data-new>항목 추가</button><label style="grid-column:1/-1">본문<textarea data-copy></textarea></label><button type="button" class="btn secondary" data-original>이 문서 기본값</button>';
+    const [book,part]=host.querySelectorAll('select');
+    const title=host.querySelector('input'),body=host.querySelector('textarea');
+    for(const m of window.MINDEX_MANUALS)book.add(new Option(m.title,m.id));
+    const sections=()=>books[book.value]||window.MINDEX_MANUALS.find(m=>m.id===book.value).sections;
+    function show(){
+      const s=sections()[part.selectedIndex];
+      title.value=s.title;
+      body.value=s.layout?JSON.stringify(s,null,2):s.items.join('\n');
+      title.disabled=!!s.layout;
+      body.setCustomValidity('');
+    }
+    function list(){
+      part.replaceChildren(...sections().map(s=>new Option(s.title)));
+      show();
+    }
+    function write(){
+      box.value=JSON.stringify(books,null,2);edited();
+    }
+    function edit(){
+      const i=part.selectedIndex,rows=structuredClone(sections());
+      try{
+        rows[i]=rows[i].layout?JSON.parse(body.value):{...rows[i],title:title.value,items:body.value.split('\n').filter(x=>x.trim())};
+        if(!rows[i]?.title||!valid({[book.value]:rows}))throw Error();
+      }catch{body.setCustomValidity('제목과 본문 형식을 확인하세요.');box.value='';edited();return}
+      body.setCustomValidity('');books[book.value]=rows;part.options[i].text=rows[i].title;write();
+    }
+    title.oninput=body.oninput=edit;
+    book.onchange=list;part.onchange=show;
+    host.querySelector('[data-new]').onclick=()=>{
+      const rows=structuredClone(sections());
+      rows.unshift({category:rows[0].category,title:book.value==='versions'?'0.0.0 버전명':'새 항목',items:['내용을 입력하세요.']});
+      books[book.value]=rows;list();write();title.select();
+    };
+    host.querySelector('[data-original]').onclick=()=>{
+      if(!confirm('이 문서만 앱 기본 내용으로 되돌릴까요?'))return;
+      delete books[book.value];list();write();
+    };
+    list();
+  }
+  return {read,adopt,refresh,editor};
+})();

@@ -437,7 +437,7 @@ function openOperationsAdmin() {
   dialog.className="ops-settings";
   dialog.setAttribute("aria-labelledby","ops-heading");
   const features={autoCreate:"예배 자동 생성",special:"추가 예배 규칙",styles:"송출 스타일",layouts:"주보 지면"};
-  const areas={special:"예배 규칙",styles:"송출 디자인",bulletins:"주보 양식",closing:"폐회 이미지",calendar:"교회력"};
+  const areas={special:"예배 규칙",styles:"송출 디자인",bulletins:"주보 양식",closing:"폐회 이미지",manuals:"매뉴얼",calendar:"교회력"};
   dialog.innerHTML=`
     <header><h2 id="ops-heading">운영 설정</h2><button class="btn secondary" data-close>닫기</button></header>
     <div class="ops-access">
@@ -489,6 +489,10 @@ function openOperationsAdmin() {
       if(choices==="number")field.step="any";
       wrap.append(field);container.append(wrap);fields[name]=field;
       return field;
+    }
+    if(current==="manuals"){
+      window.MindexManualContent.editor(container,box,draft.manuals||{},edited);
+      return;
     }
     if(current==="special"){
       add("date","예배일","date");
@@ -563,18 +567,21 @@ function openOperationsAdmin() {
     });
   }
   function display(){
+    box.hidden=current==="manuals";
     buildControls();
     const y=active.year;
     const examples={
       special:[{weekday:0,week:3,contains:"연합",all:true,skip:["children"]},{weekday:5,week:3,friday:"3355"}],
       styles:{lyrics:{font:"sans-serif",size:4,color:"#ffffff",x:0,y:-2,padding:3,align:"center"}},
       bulletins:{"young-adult":{profile:{brand:"청년부"},layouts:[{name:"상반기",from:y+"-01-01",until:y+"-06-30",design:"simple",frames:[{id:"news",x:12,y:35,w:110,h:85,size:11}]}]}},
+      manuals:{versions:[{category:"주요 버전",title:"1.5.0 Epiphany",items:["7일간의 예배 일정을 확인합니다."]}]},
       closing:{url:"https://example.org/"+y+".png"},
       calendar:{events:[{date:y+"-05-01",label:"기념일"}],exclude:[]}
     };
     const tips={special:"요일은 일요일 0부터 토요일 6까지예요. 조건이 겹치면 뒤의 유형을 쓰고 제외 목록은 합쳐요.",
       styles:"풀스크린 대기 화면 ready · 가사 lyrics · 성경 scripture · 제목 title. 크기와 가로 이동은 화면 너비 %, 세로 이동은 높이 %예요.",
       bulletins:"부서별 기간과 디자인, 요소 위치를 mm로 입력해요. 저장된 주보와 초안은 유지돼요.",
+      manuals:"편집할 문서와 제목을 고르세요. 일반 본문은 한 줄에 한 항목씩, 표와 순서는 JSON으로 편집합니다. 복원은 해당 연도의 전체 설정에 적용됩니다.",
       closing:"예배 연도별 16:9 PNG·JPG·WebP 주소를 입력하세요. 비우면 기존 기본 이미지를 사용해요.",
       calendar:"events에 일정을 추가하고 exclude에 자동 절기를 숨길 날짜를 입력해요."};
     el("[data-tip]").textContent=tips[current];
@@ -655,6 +662,7 @@ function openOperationsAdmin() {
       const result=await request(restore&&compared?"restore":"save",{expected:active.revision,...(restore&&compared?{revision:compared}:{rules:restore?{}:draft})});
       const verified=await request("read");
       if(result.revision!==verified.revision||pretty(result.rules)!==pretty(verified.rules))throw Error("저장 이후 새 변경이 있어요. 다시 조회해 주세요.");
+      window.MindexManualContent?.adopt(client,verified.year,verified.rules.manuals||{});
       adopt(verified,true);
     });
   }

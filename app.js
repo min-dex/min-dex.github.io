@@ -17238,7 +17238,7 @@ function renderReferencesDetail() {
 }
 
 function getMindexManuals() {
-  return Array.isArray(window.MINDEX_MANUALS) ? window.MINDEX_MANUALS : [];
+  return window.MindexManualContent?.read(state.client) || window.MINDEX_MANUALS || [];
 }
 
 function renderManualSectionContent(section = {}) {
@@ -17269,6 +17269,11 @@ function renderManualSectionContent(section = {}) {
 }
 
 function renderManualsDetail() {
+  const manualClient = state.client;
+  window.MindexManualContent?.refresh(manualClient, () => {
+    if (state.client !== manualClient || state.module !== "manuals" || refs.detailPane.querySelector(".manual-search input")?.value) return;
+    renderManualsDetail();
+  });
   const manuals = getMindexManuals();
   const active = manuals.find(item => item.id === state.manualId) || manuals[0];
   if (!active) {

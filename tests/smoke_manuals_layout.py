@@ -94,7 +94,8 @@ try:
               check(refs.detailPane.querySelectorAll('.manual-sources a[href^="https://www.notion.so/"]').length===2,'original source links missing');
               const choose=id=>refs.detailPane.querySelector('[data-manual="'+id+'"]').click();
               choose('versions');
-              for (const name of ['1.0.0 Dawn','1.1.0 Morning','1.2.0 Advent','1.3.0 Christmas','1.4.0 Daylight','1.4.1','1.4.2','1.4.3','1.5.0 Epiphany']) check(refs.detailPane.textContent.includes(name),name);
+              for (const name of ['1.0.0 Dawn','1.1.0 Morning','1.2.0 Advent','1.3.0 Christmas','1.4.0 Daylight','1.5.0 Epiphany']) check(refs.detailPane.textContent.includes(name),name);
+              check(refs.detailPane.querySelectorAll('.version-history h4').length===6 && !refs.detailPane.textContent.includes('어린이부 설교에서 인용'),'major releases only');
               check(!refs.detailPane.textContent.includes('1.2.0 Christmas'),'Advent name must stay on 1.2.0');
               check(!refs.detailPane.textContent.includes('월삭예배는 1월 8일'),'obsolete January date');
               choose('mindex');

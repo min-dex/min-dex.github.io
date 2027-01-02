@@ -10,7 +10,7 @@ const readable=new Set([...relations,'mindex_worship_presenter_slides','mindex_b
  'mindex_scripture_books','mindex_scriptures','mindex_songs','mindex_sunday_calendar','mindex_worship_elements',
  'mindex_worship_import_candidates','mindex_worship_import_sources','mindex_worship_sections','mindex_worship_service_types',
  'mindex_worship_services','mindex_worship_services_list','mindex_worship_template_items','mindex_worship_templates']);
-const routes=new Set(['save_operations_policy_v1','get_home_overview_v1','get_recent_edits_v1','get_calendar_plan_v1','save_single_praise_record_v1','mutate_single_praise_v1','get_single_praise_records_v1','get_bulletin_editor_v1','get_bulletin_source_delta_v1',
+const routes=new Set(['get_manuals_v1','save_operations_policy_v1','get_home_overview_v1','get_recent_edits_v1','get_calendar_plan_v1','save_single_praise_record_v1','mutate_single_praise_v1','get_single_praise_records_v1','get_bulletin_editor_v1','get_bulletin_source_delta_v1',
  'get_praise_catalog_search_v1','get_praise_catalog_columns_v1','get_praise_catalog_brief_v1','get_praise_catalog_records_v1',
  'get_praise_catalog_boot_v1','get_praise_catalog_index_v1','get_praise_storage_status_v1','get_single_praise_catalog_page_v1',
  'get_live_praise_delta_v1','get_presenter_live_changes_v1','search_bible_verses','search_offering_videos_v1','create_worship_service_v1','delete_worship_service_v1','save_calendar_assignee_v1','get_department_assignee_context_v1','get_worship_service_v1','get_worship_service_if_changed_v1','save_worship_service_v1',
@@ -56,6 +56,12 @@ export default {async fetch(req,{API,policyKey,serverSchedule=false,APP_ORIGIN,p
   let p;
   try{p=read||req.method==='DELETE'?{}:JSON.parse(new TextDecoder().decode(raw))}catch{return deny(400,'INVALID_JSON')}
   if(!p||typeof p!=='object'||(Array.isArray(p)&&!(direct&&name==='mindex_reference_links'&&req.method==='POST')))return deny(400,'INVALID_INPUT');
+  if(name==='get_manuals_v1'){
+   if(!API.policyEnabled||preCutoverSync)return deny(404,'UNSUPPORTED_PATH');
+   if(!Number.isInteger(p.year)||p.year<2000||p.year>2199)return deny(400,'INVALID_YEAR');
+   const policy=await API.operationsPolicy();
+   return Response.json({manuals:policy[p.year]?.manuals||{}},{headers:{'Cache-Control':'no-store'}});
+  }
   if(name==='save_operations_policy_v1'&&!preCutoverSync)return await managePolicy(DIRECT,policyKey,p);
   if(serverSchedule&&name==='create_worship_service_v1'){
    const ref=p.req?.metadataPatch?.source_ref;

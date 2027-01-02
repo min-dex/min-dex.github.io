@@ -11,9 +11,32 @@ function keys(value,names,path){
 }
 const profiles='brand church notices staff motto verse website address meeting welcome'.split(' ');
 export function validatePolicy(year,r){
-  keys(r,['advent','events','exclude','bulletins','special','styles','features','themeWeeks','closing'],'연간 설정');
+  keys(r,['advent','events','exclude','bulletins','special','styles','features','themeWeeks','closing','manuals'],'연간 설정');
   const day=s=>text(s,10)&&/^\d{4}-\d\d-\d\d$/.test(s)&&s.startsWith(year+'-')&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().startsWith(s);
   check(JSON.stringify(r).length<=48000,'설정 크기');
+  if('manuals' in r){
+    keys(r.manuals,['operations','mindex','versions'],'매뉴얼');
+    const label=v=>text(v,160)&&v.trim();
+    const list=(a,test)=>Array.isArray(a)&&a.length>0&&a.length<=120&&a.every(test);
+    const lines=a=>list(a,x=>text(x,2000)&&x.trim());
+    const pairs=a=>list(a,x=>Array.isArray(x)&&x.length===2&&lines(x));
+    for(const [id,sections] of Object.entries(r.manuals)){
+      check(list(sections,s=>obj(s)&&label(s.title)&&label(s.category)),'매뉴얼 제목과 분류');
+      const titles=new Set();
+      for(const s of sections){
+        check(!titles.has(s.title),'중복 제목');titles.add(s.title);
+        keys(s,['category','title','layout','items','steps','groups','cameras','note'],'매뉴얼 항목');
+        if('note' in s)check(text(s.note,2000),'안내');
+        if('items' in s)check(lines(s.items),'본문');
+        if(id==='versions')check(/^\d+\.\d+\.0 [^\s]+/.test(s.title)&&!s.layout&&s.items?.length===1&&!/[\r\n]/.test(s.items[0])&&!s.note,'주요 버전과 한 줄 설명');
+        if(s.layout==='order')check(list(s.steps,x=>obj(x)&&label(x.title)&&(!('items' in x)||lines(x.items))),'예배 순서');
+        else if(s.layout==='flow')check(lines(s.steps),'진행 단계');
+        else if(s.layout==='camera')check(list(s.cameras,x=>obj(x)&&label(x.title)&&pairs(x.positions)),'카메라');
+        else if(s.layout==='schedule')check(list(s.groups,x=>obj(x)&&label(x.title)&&pairs(x.rows)),'일정 표');
+        else check(!s.layout&&lines(s.items),'본문 목록');
+      }
+    }
+  }
   if('events' in r){
     check(Array.isArray(r.events)&&r.events.length<=366,'행사');
     for(const e of r.events){keys(e,['date','label'],'행사');check(day(e.date)&&text(e.label,120)&&e.label.trim(),'행사 날짜와 이름')}
