@@ -85,6 +85,17 @@ COMPARE = r"""async () => {
         }
         const output=stage.querySelector('.presenter-output-layer.is-active');
         if(output?.dataset.presenterFrameKey!==expectedKey) throw Error('missing output '+label);
+        if(name==='ready' && mode==='clean'){
+          for(const root of [canvas,output]){
+            const message=root.querySelector('.presenter-slide--fullscreen-2027 .presenter-ready-screen-message');
+            if(!message || !message.textContent.includes('잠시 후'))throw Error('missing fullscreen greeting');
+          }
+          const sample=document.createElement('div');
+          sample.innerHTML=renderPresenterSlideFrame(current,{serviceDate:svc.date,noChromakey:true,annualStyles:{ready:{color:'#562211'}}});
+          host.append(sample);
+          if(getComputedStyle(sample.querySelector('.presenter-ready-screen-message')).color!=='rgb(86, 34, 17)')throw Error('annual greeting');
+          sample.remove();
+        }
         const a=snapshot(canvas),b=snapshot(output);
         count++;
         if(!a.length||a.length!==b.length||canvas.classList.contains('no-chromakey')!==stage.classList.contains('no-chromakey')){

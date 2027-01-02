@@ -5,6 +5,17 @@ SCRIPT = r"""()=>{
  const check=(ok,m)=>{if(!ok)throw Error(m)};
  const service={id:'p',type_id:'sunday-main',date:'2027-01-10'};
  state.calendarData=[];state.calendarLoaded=false;state.services=[service];
+ state.annualPlans={2027:{closing:{url:'https://example.org/2027.png'}}};
+ const closing=publicWorshipClosingImageElement();
+ check(worshipTemplateElementAsset(closing,'마무리',service).name==='2027 표어 이미지','annual closing');
+ check(worshipTemplateElementAsset(closing,'마무리',{date:'2026-12-27'}).name==='2026 표어 이미지','historical closing');
+ check(publicClosingAssetForService(service,{url:'custom.png'}).url==='custom.png','custom closing');
+ const originalClosing={label:'마무리',raw_title:'2026 표어 이미지',memo:serializeServiceItemMemo({elementType:'image',asset:closing.asset})};
+ const updatedClosing=projectAnnualClosingItem(originalClosing,service);
+ check(updatedClosing.raw_title==='2027 표어 이미지'&&originalClosing.raw_title==='2026 표어 이미지','loaded title');
+ state.annualPlans[2027].closing.url='https://example.org/revised.png';
+ check(parseServiceItemMemo(projectAnnualClosingItem(updatedClosing,service).memo).asset.url.endsWith('revised.png'),'updated setting');
+ check(publicClosingAssetForService(service,{url:'manual.png',annualClosingUrl:'old.png'}).url==='manual.png','manual replace');
  const slot={section:'praise',label:'입례찬양',songs:[{title:'첫 번째 테스트곡',form:'V-C-V-C'},{title:'두 번째 테스트곡',form:'C-C'}]};
  const plan={from:'2027-01-03',until:'2027-12-26',hours:{start:'09:15',end:'10:15'},
   ministers:{sermon:'테스트 목사'},team:'테스트 팀',slots:[slot],skip:['2027-01-10']};

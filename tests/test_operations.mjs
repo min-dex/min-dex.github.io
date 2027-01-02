@@ -3,10 +3,13 @@ import {calendarPlan,bulletinDefaults,getSearchCandidate} from '../tools/mindex-
 import {project,summarize} from '../tools/mindex-edge/maintenance.mjs';
 import {withEditVersion} from '../tools/mindex-edge/direct.mjs';
 import {validatePolicy} from '../tools/mindex-edge/policy-admin.mjs';
-const style={lyrics:{font:'sans-serif',size:4,x:-1,padding:1,color:'#11aabb'}};
+const style={ready:{size:5,font:'Paperlogy'},lyrics:{font:'sans-serif',size:4,x:-1,padding:1,color:'#11aabb'}};
 const layout={name:'test',from:'2027-01-01',until:'2027-01-31',design:'simple',frames:[{id:'news',x:15,w:100}]};
 const rules={styles:style,features:{autoCreate:false},special:[{weekday:5,week:1,friday:'monthly'}],bulletins:{'young-adult':{layouts:[layout]}}};
 validatePolicy(2027,rules);
+validatePolicy(2027,{closing:{url:'https://example.org/year.png'}});
+for(const url of ['http://example.org/a.jpg','javascript:alert(1)','https://example.org/a.html'])
+  assert.throws(()=>validatePolicy(2027,{closing:{url}}));
 validatePolicy(2027,{themeWeeks:{'2027-01-03':'S3','2027-01-10':'default'}});
 assert.throws(()=>validatePolicy(2027,{themeWeeks:{'2027-01-04':'S3'}}));
 for(const invalid of [{styles:{lyrics:{x:50}}},{styles:{lyrics:{color:'url(test)'}}},{features:{autoCreate:'false'}},

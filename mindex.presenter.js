@@ -4206,7 +4206,7 @@ function renderPresenterSlideFrame(slide, options = {}) {
     options = { ...options, serviceDesignActive: true };
   }
   const template = fullscreenDesignTemplate(slide, options);
-  const slideClass = presenterSlideRenderClass(slide);
+  const slideClass = slide?.type === "ready" && options.noChromakey ? "ready" : presenterSlideRenderClass(slide);
   const transitionLogo = slide?.songInstrumental && presenterSlideBackgroundVideoSource(slide, options.noChromakey) ? "" : renderPresenterTransitionLogo(slide, options);
   const blankKind = presenterUnionBlankKind(slide, options);
   const extraClasses = [template?.className, praiseSlideFooter(slide, options) ? "presenter-slide--department-lyrics" : "", slide?.unionStarlightFallback ? "presenter-slide--union-starlight" : "", blankKind ? `presenter-slide--union-${blankKind}-blank` : "", presenterSlideExtraClasses(slide), options.serviceId === "99df9e1b-1716-41fb-9ea0-f5ca4c99ee45" ? "presenter-slide--on-fire" : "", transitionLogo ? "has-transition-logo" : "", design ? "presenter-slide--service-design" : ""].filter(Boolean).join(" ");

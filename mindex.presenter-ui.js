@@ -1095,7 +1095,7 @@ const FULLSCREEN_DESIGN_TEMPLATES = {
 function fullscreenDesignTemplate(slide, options) {
   if (!options.noChromakey || options.emergencyMode || !slide || slide.formBackgroundImage
       || presenterSlideIsScoreLike(slide) || String(slide.id || "").startsWith("presenter:safety-")
-      || [PRESENTER_SLIDE_LAYOUTS.BLANK, PRESENTER_SLIDE_LAYOUTS.MEDIA].includes(presenterSlideLayout(slide))
+      || (slide.type !== "ready" && [PRESENTER_SLIDE_LAYOUTS.BLANK, PRESENTER_SLIDE_LAYOUTS.MEDIA].includes(presenterSlideLayout(slide)))
       || presenterServiceDesignForSlide(slide, options)) return null;
   const year = /^(\d{4})-\d{2}-\d{2}/.exec(options.serviceDate || "")?.[1];
   return FULLSCREEN_DESIGN_TEMPLATES[year] || null;

@@ -17,8 +17,7 @@ function worshipAnnouncementDefaultAssignee(service = {}) {
   const plan = typeof worshipPlanFor === "function" ? worshipPlanFor(type, service) : null;
   const person = plan?.slots?.find(slot => slot.section === "announcements" && slot.label === "광고")?.person;
   if (person?.trim()) return person.trim();
-  if (date >= "2027-01-01") return "인도자";
-  return date < "2026-12-06" ? "박지훈 서기" : "이슬 총무";
+  return date < "2026-12-06" ? "박지훈 서기" : "인도자";
 }
 
 function worshipOpeningText(item, memo, displayText, canonical) {
@@ -234,6 +233,7 @@ function normalizeServiceAsset(value) {
     url: String(value.url || value.path || value.href || "").trim(),
     ...(slides.length ? { slides } : {}),
   };
+  if (normalized.url && value.annualClosingUrl === normalized.url) normalized.annualClosingUrl = normalized.url;
   if (value.pptx?.url) normalized.pptx = { url: String(value.pptx.url).trim() };
   const original = value.original;
   if (original && ['key', 'pptx'].includes(original.format) && typeof original.url === 'string'

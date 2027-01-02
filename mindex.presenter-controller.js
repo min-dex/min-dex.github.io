@@ -2220,8 +2220,8 @@ function buildPresenterSlidesForServiceItem(item = {}, service, index, options =
   const memo = initialMemo;
   const linkedSongId = String(item.song_id || item.songId || "").trim();
   const templateOwnedScoreSong = isPublicFixedDoxologyServiceItem(item, memo, service);
-  if (isPublicClosingImageServiceItem(item, memo) && !hasServiceAsset(memo.asset)) {
-    memo.asset = { ...PUBLIC_WORSHIP_CLOSING_IMAGE_ASSET };
+  if (isPublicClosingImageServiceItem(item, memo)) {
+    memo.asset = { ...publicClosingAssetForService(service, hasServiceAsset(memo.asset) ? memo.asset : item.asset) };
   }
   const memoElementType = serviceMemoElementType(memo);
   const outputMode = serviceItemOutputMode(item, memo);

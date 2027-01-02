@@ -1712,7 +1712,7 @@
     if(!saved||saved.serviceId!==source.id||saved.date!==source.date)return source;
     if(source.date>="2026-11-22"){
       // Preserve the issued announcement entry when a historical default fills a blank live source.
-      if(source.department==="young-adult"&&source.date<"2026-12-06"&&source.announcementAssigneeIsDefault&&Object.hasOwn(saved.weekly,"announcer")){
+      if(source.department==="young-adult"&&source.date<"2027-01-01"&&source.announcementAssigneeIsDefault&&Object.hasOwn(saved.weekly,"announcer")){
         return {...source,announcer:saved.weekly.announcer};
       }
       return source;

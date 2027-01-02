@@ -1892,3 +1892,20 @@ span.presenter-announcement-paren,
 .presenter-slide[data-annual~="padding"][data-slide-layout][data-element-type] > :is(.presenter-slide-text,.presenter-title-content,.presenter-scripture-reading,.presenter-liturgical-body) { padding-inline: var(--annual-padding); }
 .presenter-slide[data-annual~="x"][data-slide-layout][data-element-type] > :is(.presenter-slide-text,.presenter-title-content,.presenter-scripture-reading,.presenter-liturgical-body) { translate: var(--annual-x,0px) var(--annual-y,0px); }
 .presenter-slide[data-annual~="y"][data-slide-layout][data-element-type] > :is(.presenter-slide-text,.presenter-title-content,.presenter-scripture-reading,.presenter-liturgical-body) { translate: var(--annual-x,0px) var(--annual-y,0px); }
+
+/* Fullscreen welcome copy shares annual controls without moving the logo. */
+.presenter-slide--ready[data-annual] .presenter-ready-screen-copy {
+  font-family: var(--annual-font, var(--font-presenter));
+  padding-inline: var(--annual-padding, 0px);
+  translate: var(--annual-x, 0px) var(--annual-y, 0px);
+  justify-items: var(--annual-align, center);
+  text-align: var(--annual-align, center);
+}
+.presenter-slide--ready[data-annual] .presenter-ready-screen-message {
+  color: var(--annual-color, #fff);
+  font-size: var(--annual-size, calc(100 * var(--presenter-stage-unit)));
+}
+.presenter-slide--ready[data-annual] .presenter-ready-screen-kicker {
+  color: var(--annual-color, #fff);
+  font-size: calc(var(--annual-size, calc(100 * var(--presenter-stage-unit))) / 2);
+}
