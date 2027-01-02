@@ -123,7 +123,7 @@ async function route(req,env,serverSchedule){
  if(req.headers.get('origin')!==origin)return fail(403,'ORIGIN_DENIED');
  if(req.method==='OPTIONS')return new Response(null,{status:204,headers:{'Access-Control-Allow-Headers':allow,'Access-Control-Allow-Methods':'GET, HEAD, POST, PATCH, DELETE','Access-Control-Max-Age':'300'}});
  if(path.startsWith(root+bucket)&&req.method==='POST')return upload(req,env,key(path.slice((root+bucket).length)));
- return access.fetch(req,{serverSchedule:!preview&&serverSchedule,API:api(env),APP_ORIGIN:origin,DIRECT:preview?undefined:env.APP,REALTIME:env.REALTIME});
+ return access.fetch(req,{policyKey:!preview&&env.OPERATIONS_INDEX==='1'&&env.POLICY_ADMIN_KEY,serverSchedule:!preview&&serverSchedule,API:api(env),APP_ORIGIN:origin,DIRECT:preview?undefined:env.APP,REALTIME:env.REALTIME});
 }
 export async function gatewayFetch(req,env,serverSchedule=false){
  let r;

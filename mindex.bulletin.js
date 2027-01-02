@@ -588,6 +588,7 @@
       source.announcements=[source.welcome,source.news,source.notices].filter(Boolean).join("\n");
     }
     Object.assign(source,monthlyView(calendar,date,settings,services,department));
+    if(bulletinDefaults?.layout)source.annualLayout=bulletinDefaults.layout;
     const server=bulletinDefaults?.month===source.eventsMonth?bulletinDefaults:null;
     const reused=reusableContent(date,source.eventsMonth,server?[]:history,department);
     if(server){
@@ -1745,6 +1746,27 @@
     if(row.department==="children"&&!["children","children-forest","swiss-children"].includes(normalized.settings.design)||row.department==="young-adult"&&["children","children-forest","youth-tov"].includes(normalized.settings.design)||row.department==="youth"&&!["youth-tov","simple","swiss-youth"].includes(normalized.settings.design))throw new Error("부서 공통 양식의 지면을 확인해 주세요.");
     return {...row,layout:{...row.layout,...normalized.settings,design:normalized.settings.design||"simple",frames:normalized.frames},common:Object.fromEntries(profileKeys.filter(k=>typeof row.common[k]==="string").map(k=>[k,row.common[k]]))};
   }
+  function applyAnnualLayout(target,layout){
+    if(target.revision||target.hasLocal)return;
+    const same=target.settings.design===layout.design;
+    const base=same?target.frames:defaultFrames(layout.design);
+    if(!same){
+      const logo=target.settings.appearance?.assets?.logo;
+      delete target.settings.appearance;
+      if(logo)target.settings.appearance={assets:{logo}};
+    }
+    const frames=base.map(frame=>({...frame,...layout.frames.find(p=>p.id===frame.id)}));
+    const normalized=normalizeSnapshot({settings:{...target.settings,design:layout.design},frames});
+    target.settings.design=normalized.settings.design;
+    target.frames=normalized.frames;
+    if(["children-forest","youth-tov"].includes(layout.design)){
+      target.settings.appearance=appearanceFor(target);
+      for(const patch of layout.frames)if(typeof patch.hidden==="boolean"){
+        const frame=target.frames.find(f=>f.id===patch.id);
+        if(frame){target.settings.appearance.visible[frame.id]=!patch.hidden;frame.hidden=false;}
+      }
+    }
+  }
   function applyTemplate(doc,row,{common=true}={}) {
     row=normalizeTemplate(row);
     if(doc.source?.department&&doc.source.department!==row.department)throw new Error("다른 부서의 공통 양식은 적용할 수 없습니다.");
@@ -2273,6 +2295,9 @@
           }catch(e){if(request!==serial||signal.aborted)return;templateError=e?.message||"공통 양식을 불러오지 못했습니다.";}
           target.templateChecked=true;
         }
+        if(source.annualLayout&&!target.revision&&!target.hasLocal&&!templateError){
+          applyAnnualLayout(target,source.annualLayout);
+        }
         if(Object.hasOwn(target.fields,"eventsText")){target.months[source.eventsMonth]=target.fields.eventsText;delete target.fields.eventsText;}
         target.profile=target.revision||source.department==="youth"?{}:loadProfile(source.date);
         // Preserve explicitly saved legacy common copy as ordinary content when migrating.
@@ -2726,5 +2751,5 @@
     }
     return {state: savedState, remember, load, select, renderStatus};
   }
-  window.MindexBulletin=Object.freeze({memoryPassage,automaticIssue,departmentName,supportsDepartment,createSavedList,mount,createSourceLoader,readLinkedSongs,readMonthlySchedule,writeMonthlySchedule,resolveSource,orderRowsForDisplay,reusableContent,fieldValue,defaultFrames,renderPages,readyAssets,TOKENS,wrap,profileForDate,monthlyView,storedValue,applyStored,normalizeSnapshot,applySourceSnapshot,templateValue,normalizeTemplate,applyTemplate,followTemplate,TEMPLATE_KEY,TEMPLATE_KEYS,templateKeyFor});
+  window.MindexBulletin=Object.freeze({layoutFrames:design=>defaultFrames(design).map(f=>f.id),applyAnnualLayout,memoryPassage,automaticIssue,departmentName,supportsDepartment,createSavedList,mount,createSourceLoader,readLinkedSongs,readMonthlySchedule,writeMonthlySchedule,resolveSource,orderRowsForDisplay,reusableContent,fieldValue,defaultFrames,renderPages,readyAssets,TOKENS,wrap,profileForDate,monthlyView,storedValue,applyStored,normalizeSnapshot,applySourceSnapshot,templateValue,normalizeTemplate,applyTemplate,followTemplate,TEMPLATE_KEY,TEMPLATE_KEYS,templateKeyFor});
 })();

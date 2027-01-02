@@ -1089,10 +1089,10 @@ node test-edge-gateway.mjs
 1. 기존 gateway의 경로, 변수, 바인딩과 30분 예배 트리거를 유지한다.
    로컬 격리 검사로 아래 명령을 실행하고 통합 SHA의 전체 검사도 통과한다.
 2. 원복 창과 reverse_retired가 준비된 APP D1에서 백업과 충돌 여부를 확인한 뒤
-   operations.sql을 한 번 적용한다. 테이블과 트리거를 확인한다. 기존 자료를
+   operations.sql을 적용한 다음 policy.sql을 적용한다. 테이블과 트리거를 확인한다. 기존 자료를
    수정하지 않는다. ops_policy만 사람이 관리하는 원본이다.
 3. scheduled-gateway.mjs를 먼저 반영한다. EDIT_GUARDS는 호환 모드로 두고
-   OPERATIONS_INDEX=1과 별도 Cron Trigger `*/5 * * * *`를 등록한다.
+   운영 설정 권한은 아래 관리 키 절차를 따른다. OPERATIONS_INDEX=1과 별도 Cron Trigger `*/5 * * * *`를 등록한다.
    5분 트리거는 집계 전용이다. 운영 설정을 읽는 API에는 별도의 쓰기 경로가 없다.
    기존 일정 생성은 위의 preview 검증을 거친다.
 4. 달력·주보 응답, 구버전 읽기, 홈과 배경 집계의 CPU·D1 비용 및 오류를 확인한다.
@@ -1107,6 +1107,7 @@ node test-edge-gateway.mjs
 
 ```sh
 node tests/test_operations.mjs
+python3 tests/smoke_operations_admin.py
 cd tools/mindex-edge
 node test-operations.mjs
 node test-edge-gateway.mjs
@@ -1151,3 +1152,67 @@ EDIT_CONFLICT는 재조회 후 사용자 입력을 대조한다. 부서 담당�
 ops_media_check는 R2 크기, MIME, SHA-256 검사 결과와 시각을 기록한다.
 review는 네트워크 오류도 포함하므로 재확인한다. 이전 버전·개인 초안·외부 링크·
 오프라인 참조와 문장 안의 경로는 누락될 수 있다. 삭제나 곡 병합은 수행하지 않는다.
+
+### 연간 운영 설정 관리자와 버전 복원
+
+동일 통합 후보에 포함한다. operations.sql 다음에 policy.sql을 적용하면 기존
+ops_policy를 최초 이력으로 보존하고 연도별 변경을 ops_history에 추가한다.
+전체 설정의 기준 리비전은 그 해의 최신 이력 번호다. 동일 기준에서 두 번
+저장하면 뒤의 요청은 409로 거절된다. 예배 자동 생성은 최초 조회 후
+정책 이력이 바뀌면 원자적 저장 단계에서 중지하고 다음 주기에 다시 계산한다.
+정책 이력은 연간 설정으로 한정한다. 개별 예배, 예배 유형의 worshipPlansV1,
+찬양 원본, 기존 공통 주보 템플릿에는 각각 기존 저장 경로를 유지한다.
+
+- 게이트웨이에 OPERATIONS_INDEX=1과 독립적인 Worker secret
+  POLICY_ADMIN_KEY를 설정한다. 운영자가 안전한 난수로 만든 32바이트 이상 키를
+  32~256자의 인코딩된 문자열로 등록한다. 앱 번들, 공개 설정, 로그, 채팅에는
+  키를 넣지 않는다. 리모컨 권한과 별개다. 미설정 시 관리자 API는 차단된다.
+  운영자가 바뀌면 키도 교체한다. 설정 본문은 앱에서 읽으므로 비밀을 넣지 않는다.
+- 홈의 운영 → 운영 설정에서 적용 연도와 키를 입력하고 조회한다. 설정 영역별
+  입력칸의 ‘편집본에 반영’은 로컬 편집만 한다. 변경 비교 후 변경 저장을 누른다.
+  저장 후 별도 조회가 일치해야 완료를 표시한다. 창을 닫으면 관리 키를 지운다.
+- 버전 선택 → 이력 비교 → 이 버전 복원은 해당 연도의 전체 설정을 새 버전으로
+  저장한다. 이후의 기록도 보존된다. ‘설정 전 기본값’은 빈 연간 설정이다.
+  편집 충돌 시 편집 내용을 따로 보존하고 재조회한 다음 변경점을 대조한다.
+- 서버 예약 작업은 다음 실행에서 읽는다. 앱은 예배 유형과 연결 자료를 다시
+  읽어야 한다. 송출 중 화면을 원격으로 변경하지 않는다. 현장에서는 송출 종료 후
+  앱을 다시 열고 미리보기와 출력 창을 대조한다.
+- 원복은 필요한 연도별 이력을 먼저 복원하고 관리자 키를 해제한다. 이전
+  게이트웨이로 복귀할 때도 ops_history와 연간 정책을 보존한다. 예배 생성을
+  서버에 위임한 상태에서 OPERATIONS_INDEX만 끄면 연간 제외 조건도 해제되므로
+  자동 생성을 먼저 preview로 전환하고 구 앱의 자동 생성 여부까지 확인한다.
+
+설정 키가 없으면 기존 동작을 따른다. features의 autoCreate, special, styles,
+layouts는 각각 해당 연도 신규 예배 자동 생성, 추가 예배 규칙, 송출 스타일,
+신규 주보 지면 사용 여부다. 기존 앱이 실행 중일 때 자동 생성을 제어하려면
+WORSHIP_AUTOMATION=server 전환과 구버전 차단을 먼저 완료한다.
+
+- special 배열의 한 항목은 date, from, until, weekday(일 0~토 6),
+  week(월중 1~7일이 1주), contains(교회 일정 문구) 조건을 모두 만족할 때
+  적용한다. all은 온세대 여부, friday는 monthly, culture, 3355, district-union,
+  regular, skip 중 하나다. 같은 조건이 겹치면 뒤의 명시 값이 우선한다.
+  skip 배열은 제외할 기존 유형 ID를 합산한다. 기존 생성 후보 범위에서만 작동한다.
+- styles는 lyrics, scripture, title, song-title, title-assignee, component,
+  liturgical-body, title-content의 텍스트 영역에 적용한다. font는 sans-serif,
+  system-ui, serif, Paperlogy를 지원한다. color는 6자리 HEX, align은 left,
+  center, right다. size(1~10), padding(0~20), x(-20~20)는 화면 너비의
+  백분율이고 y(-20~20)는 높이의 백분율이다. 줄 넘침 방지와 개별 요소의 전용
+  스타일은 유지한다. 영상·이미지·악보에는 적용하지 않는다.
+- bulletins의 부서별 layouts에 이름, 적용 기간, 기반 디자인과 frames를
+  지정한다. 기간은 시작일 순으로 겹치지 않게 등록한다. 같은 이름과 기간으로
+  여러 요소를 편집할 수 있다. x, y, w, h는 mm 단위다. 기존 요소를 재배치하고
+  크기, 정렬, 표시 여부를 바꾼다. 새로운 요소 종류는 별도 구현이 필요하다.
+  저장본과 로컬 초안에는 자동 적용하지 않는다.
+
+아래 예시는 관리 화면의 각 영역에 해당하는 부분만 편집한다.
+
+```json
+{
+  "features":{"special":true,"styles":true,"layouts":true,"autoCreate":true},
+  "special":[{"weekday":0,"week":3,"contains":"연합","all":true},
+             {"weekday":5,"week":3,"friday":"3355"}],
+  "styles":{"lyrics":{"font":"sans-serif","size":4,"y":-2,"color":"#ffffff"}},
+  "bulletins":{"young-adult":{"layouts":[{"name":"상반기","from":"2027-01-01",
+    "until":"2027-06-30","design":"simple","frames":[{"id":"news","x":10,"w":110}]}]}}
+}
+```

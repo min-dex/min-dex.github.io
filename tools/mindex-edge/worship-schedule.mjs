@@ -2,8 +2,8 @@ import {rules} from './.cache/worship-engine.mjs';
 
 // D1 stores the same sparse creation rows as the editor. Projection, media
 // playback and rendering stay with the editor. Each run owns all mutable state.
-export function createSchedule({types,calendar,services,readPrevious,now}) {
-  const state={serviceTypes:[],services:[],serviceItems:{},songs:[],calendarData:calendar,
+export function createSchedule({types,annualPlans={},calendar,services,readPrevious,now}) {
+  const state={annualPlans,serviceTypes:[],services:[],serviceItems:{},songs:[],calendarData:calendar,
     calendarLoaded:true,serviceAliasSupported:true,worshipSections:[],worshipElements:[],bibleTranslations:[],scriptureBooks:[]};
   const unavailable=()=>{throw Error('EDITOR_REQUIRED')};
   const domain=rules({

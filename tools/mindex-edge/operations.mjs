@@ -124,7 +124,9 @@ export function bulletinDefaults(service,rows,history,policy={},month=service.se
     const value=content.reuse?.months?.[month]??(!content.reuse&&legacyMonth===month?content.fields?.eventsText:undefined);
     if(typeof value==='string')events=value;
   }
-  return {issue:automaticIssue(date,department,services,history,rules),background,common,overrides,month,...(events!==undefined?{events}:{})};
+  const layout=policy[date.slice(0,4)]?.features?.layouts===false?null:
+    rules.layouts?.find(l=>l.from<=date&&date<=l.until);
+  return {...(layout?{layout}:{}),issue:automaticIssue(date,department,services,history,rules),background,common,overrides,month,...(events!==undefined?{events}:{})};
 
 }
 

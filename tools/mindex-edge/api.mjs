@@ -64,6 +64,7 @@ async function poll(db,enabled,name,queries,project){
 }
 export function api({OPERATIONS_INDEX,EDIT_GUARDS,APP,BIBLE,HISTORY,BULLETIN_CLOCK,PRAISE_POLL,ROLLBACK_CAPTURE,scheduleClock,worshipReplay=false}) {
   return {
+    policyEnabled:OPERATIONS_INDEX==='1',
     editGuards:EDIT_GUARDS==='required',
     async operationsPolicy(){
       if(OPERATIONS_INDEX!=='1')return {};
@@ -327,10 +328,11 @@ export function api({OPERATIONS_INDEX,EDIT_GUARDS,APP,BIBLE,HISTORY,BULLETIN_CLO
       // calendar/type reads, prior announcements and manual creations must
       // still describe the same database at the atomic revision insert.
       const guard=scheduleClock
-        ? " AND EXISTS(SELECT 1 FROM bulletin_clock CROSS JOIN reverse_direct_count CROSS JOIN reverse_window WHERE slot=1 AND epoch=? AND tick=? AND n=? AND sealed=0)"
+        ? " AND EXISTS(SELECT 1 FROM bulletin_clock CROSS JOIN reverse_direct_count CROSS JOIN reverse_window WHERE slot=1 AND epoch=? AND tick=? AND n=? AND sealed=0)" +
+          (scheduleClock.policyRevision!==undefined?" AND (SELECT coalesce(max(revision),0) FROM ops_history)=?":"")
         : "";
       if(scheduleClock)requireInput(kind==="worship" && expected===0 && ROLLBACK_CAPTURE==="1");
-      const guardArgs=scheduleClock?[scheduleClock.epoch,scheduleClock.tick,scheduleClock.n]:[];
+      const guardArgs=scheduleClock?[scheduleClock.epoch,scheduleClock.tick,scheduleClock.n,...(scheduleClock.policyRevision!==undefined?[scheduleClock.policyRevision]:[])]:[];
       const committed=await APP.batch([
         ...(scheduleClock?[prepareDraft[0]]:[]),
         APP.prepare('INSERT INTO revisions(kind,id,revision,request_id,sha256,payload) SELECT kind,id,expected+1,request_id,sha256,payload FROM recovery WHERE '+same+

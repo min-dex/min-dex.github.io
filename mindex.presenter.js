@@ -1626,6 +1626,7 @@ function presenterStatePayload(serviceId = state.presenter.serviceId) {
     serviceType: service?.type_id || "",
     serviceTitle: [serviceDisplayTypeName(service), service ? formatServiceDate(service) : ""].filter(Boolean).join(" · "),
     serviceDate: service?.date || "",
+    annualStyles: annualPresenterStyles(service?.date),
     transitionLogo: normalizePresenterTransitionLogo(serviceRawSourceRef(service).transitionLogo),
     presentationDesign: normalizePresenterServiceDesign(serviceRawSourceRef(service).presentationDesign),
     chromakey: serviceChromakey,
@@ -2611,6 +2612,7 @@ function normalizePresenterPayload(payload) {
     serviceType: payload?.serviceType || "",
     serviceTitle: payload?.serviceTitle || "",
     serviceDate: payload?.serviceDate || payload?.service_date || "",
+    annualStyles: payload?.annualStyles,
     chromakey: Boolean(payload?.chromakey),
     videoResume: payload?.videoResume || null,
     outputFrozen: Boolean(payload?.outputFrozen),
@@ -3140,6 +3142,7 @@ function presenterOutputFrameKey(payload = {}, slide = null, frameState = {}) {
     presenterMediaSourceIdentity(slide.videoSrc || ""),
     frameState.blankOutput ? normalizePresenterTransitionLogo(payload.transitionLogo) : "",
     normalizePresenterServiceDesign(payload.presentationDesign),
+    payload.annualStyles,
     presenterFrameContent(slide),
     frameState.videoOutput ? slide.playback : "",
   ]);
@@ -4171,6 +4174,28 @@ function presenterFullscreenSongTitleView(slide, options = {}) {
   };
 }
 
+function annualPresenterStyles(date) {
+  const plan = state.annualPlans?.[String(date || "").slice(0,4)];
+  return plan?.features?.styles === false ? {} : plan?.styles || {};
+}
+
+// Output payloads may come from another window. Never interpolate arbitrary CSS.
+function annualPresenterStyle(style) {
+  const rules = [];
+  const number = (field,low,high,unit) => {
+    if (Number.isFinite(style?.[field]) && style[field]>=low && style[field]<=high)
+      rules.push([field,style[field]+unit]);
+  };
+  number("size",1,10,"cqw");
+  number("x",-20,20,"cqw");
+  number("y",-20,20,"cqh");
+  number("padding",0,20,"cqw");
+  if (["sans-serif","serif","system-ui","Paperlogy"].includes(style?.font)) rules.push(["font",style.font]);
+  if (["left","center","right"].includes(style?.align)) rules.push(["align",style.align]);
+  if (typeof style?.color==="string" && /^#[a-f0-9]{6}$/i.test(style.color)) rules.push(["color",style.color]);
+  return rules;
+}
+
 function renderPresenterSlideFrame(slide, options = {}) {
   slide = presenterEmergencySlideView(slide, options.emergencyMode);
   slide = presenterUnionStarlightView(slide, options);
@@ -4189,9 +4214,14 @@ function renderPresenterSlideFrame(slide, options = {}) {
   const sectionKey = String(slide?.sectionKey || slide?.section_key || "").trim();
   const presenterRole = normalizeServicePresenterRole(slide?.presenterRole);
   const designStyle = design ? `--service-design-background:${design.background};--service-design-foreground:${design.foreground};--service-design-accent:${design.accent};` : "";
-  const backgroundStyle = design ? ` style="${escapeAttr(designStyle)}"` : slide?.scriptureContext === "reading" && !slide?.suppressBackgroundImage && !slide?.noBackgroundImage
+  let backgroundStyle = design ? ` style="${escapeAttr(designStyle)}"` : slide?.scriptureContext === "reading" && !slide?.suppressBackgroundImage && !slide?.noBackgroundImage
     ? ` style="--presenter-slide-bg-image: url('${escapeAttr(PRESENTER_SCRIPTURE_READING_BACKGROUND)}')"`
     : "";
+  const annual = annualPresenterStyle((options.annualStyles ?? annualPresenterStyles(options.serviceDate))[slideClass]);
+  if (annual.length) {
+    const vars=annual.map(([k,v])=>`--annual-${k}:${v}`).join(";");
+    backgroundStyle = (backgroundStyle ? backgroundStyle.slice(0,-1)+";" : ' style="') + vars + '" data-annual="' + annual.map(([k])=>k).join(" ") + '"';
+  }
   return `
     <section class="presenter-slide presenter-slide--${escapeAttr(slideClass)}${extraClasses ? ` ${escapeAttr(extraClasses)}` : ""}" data-element-type="${escapeAttr(presenterSlideElementType(slide))}" data-slide-layout="${escapeAttr(presenterSlideLayout(slide))}"${sectionKey ? ` data-section-key="${escapeAttr(sectionKey)}"` : ""}${presenterRole ? ` data-presenter-role="${escapeAttr(presenterRole)}"` : ""}${backgroundStyle}>
       ${design?.logo ? `<img class="presenter-service-design-mark" src="${escapeAttr(design.logo)}" alt="" aria-hidden="true" />` : ""}

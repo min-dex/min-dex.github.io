@@ -29,6 +29,13 @@ assert(plan({types:override}).targets.some(t=>t.sourceRef?.friday_variant==='335
 const sunday=plan();
 assert.equal(sunday.missing.length,10);
 assert(sunday.targets.some(x=>x.typeId==='monthly'&&x.date==='2027-01-08'));
+const annualPlans={2027:{special:[{weekday:0,week:1,contains:'연합',all:true,skip:['young-adult']},{date:'2027-01-08',friday:'3355'}]}};
+const custom=plan({annualPlans,calendar:[{...calendar[0],church_schedule:'연합'}]});
+assert(!custom.targets.some(x=>x.typeId==='young-adult'));
+assert.equal(custom.targets.find(x=>x.typeId==='sunday-main').sourceRef.sunday_main_variant,'all_generations');
+assert.equal(custom.targets.find(x=>x.typeId==='friday').alias,'삼삼오오예배');
+assert.deepEqual(plan({annualPlans:{2027:{...annualPlans[2027],features:{special:false}}}}).targets,plan().targets);
+assert.equal(plan({annualPlans:{2027:{features:{autoCreate:false}}}}).targets.length,0);
 const all=plan({calendar:[{...calendar[0],church_schedule:'온세대 찬양예배, 청년부 야외예배'}]});
 assert(!all.targets.some(x=>['children','youth','young-adult'].includes(x.typeId)));
 assert.equal(all.targets.find(x=>x.typeId==='sunday-main').sourceRef.sunday_main_variant,'all_generations');
@@ -38,7 +45,7 @@ assert(plan({now:Date.parse('2026-09-21')}).targets.some(x=>x.sourceRef?.friday_
 assert(plan({now:Date.parse('2026-12-22')}).targets.some(x=>x.alias==='성탄예배'));
 assert(!plan({now:Date.parse('2026-12-30')}).targets.some(x=>x.date==='2027-01-01'));
 const bundle=await build({entryPoints:['scheduled-gateway.mjs'],bundle:true,format:'esm',platform:'node',write:false});
-const settings={CUTOVER:'active',ROLLBACK_CAPTURE:'1',BULLETIN_CLOCK:'1',WORSHIP_AUTOMATION:'server'};
+const settings={OPERATIONS_INDEX:'1',CUTOVER:'active',ROLLBACK_CAPTURE:'1',BULLETIN_CLOCK:'1',WORSHIP_AUTOMATION:'server'};
 for (const runTrigger of [false,true]) {
 const mf=new Miniflare(convertV4MiniflareOptions({workers:[{name:'cron',modules:true,
   script:bundle.outputFiles[0].text,compatibilityDate:'2026-03-01',compatibilityFlags:['nodejs_compat'],
@@ -64,6 +71,11 @@ try {
  }
  await installBulletinClock(APP);
  await beginRollbackWindow(APP);
+ for(const file of ['operations.sql','policy.sql']){
+   const sql=await readFile(file,'utf8');
+   await APP.batch(sql.replace(/^--.*$/gm,'').split(/;\n(?=CREATE |INSERT |$)/).filter(x=>x.trim()).map(s=>APP.prepare(s)));
+ }
+ await APP.prepare('INSERT INTO ops_policy VALUES(?,?)').bind(2027,JSON.stringify({features:{styles:false}})).run();
  const count=table=>APP.prepare('SELECT count(*) n FROM '+table).first('n');
  if(runTrigger){
    const worker=await mf.getWorker('cron');
@@ -82,7 +94,7 @@ try {
  assert.equal(await count('recovery'),0);
  const snapshot=await APP.prepare('SELECT epoch,tick,n FROM bulletin_clock CROSS JOIN reverse_direct_count').first();
  const draft=await sunday.build(sunday.missing[0]);
- for(const stale of [{tick:snapshot.tick+1},{n:snapshot.n+1},{epoch:'other'}]){
+ for(const stale of [{policyRevision:0},{tick:snapshot.tick+1},{n:snapshot.n+1},{epoch:'other'}]){
    const req={protocolVersion:1,requestId:randomUUID(),...prepareWorshipRowsCreate(draft)};
    await assert.rejects(worship(api({...env,scheduleClock:{...snapshot,...stale}}),req,true,checkDocument),
      asyncError=>asyncError instanceof Response && asyncError.status===400);
@@ -109,7 +121,9 @@ try {
  const url='https://fixture.invalid/rest/v1/';
  const response=await mf.dispatchFetch(url+'mindex_worship_service_types?select=id,config',{headers});
  assert.equal(response.status,200);
- assert((await response.json()).every(x=>x.server_schedule===true));
+ const typeRows=await response.json();
+ assert(typeRows.every(x=>x.server_schedule===true));
+ assert.equal(typeRows[0].annual_plans[2027].features.styles,false);
  const blocked=await mf.dispatchFetch(url+'rpc/create_worship_service_v1',{headers,method:'POST',
    body:JSON.stringify({req:{serviceId:randomUUID(),metadataPatch:{source_ref:{auto_generated:true}}}})});
  assert.equal(blocked.status,409);

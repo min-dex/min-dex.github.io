@@ -2,6 +2,14 @@ import assert from 'node:assert/strict';
 import {calendarPlan,bulletinDefaults,getSearchCandidate} from '../tools/mindex-edge/operations.mjs';
 import {project,summarize} from '../tools/mindex-edge/maintenance.mjs';
 import {withEditVersion} from '../tools/mindex-edge/direct.mjs';
+import {validatePolicy} from '../tools/mindex-edge/policy-admin.mjs';
+const style={lyrics:{font:'sans-serif',size:4,x:-1,padding:1,color:'#11aabb'}};
+const layout={name:'test',from:'2027-01-01',until:'2027-01-31',design:'simple',frames:[{id:'news',x:15,w:100}]};
+const rules={styles:style,features:{autoCreate:false},special:[{weekday:5,week:1,friday:'monthly'}],bulletins:{'young-adult':{layouts:[layout]}}};
+validatePolicy(2027,rules);
+for(const invalid of [{styles:{lyrics:{x:50}}},{styles:{lyrics:{color:'url(test)'}}},{features:{autoCreate:'false'}},
+ {special:[{all:true}]},{special:[{date:'2027-02-29',all:true}]},{bulletins:{children:{layouts:[layout]}}},
+ {bulletins:{'young-adult':{layouts:[layout,layout]}}}])assert.throws(()=>validatePolicy(2027,invalid));
 const policy={2027:{exclude:['2027-01-06'],events:[{date:'2027-05-02',label:'기념 주일'}],
  bulletins:{'young-adult':{anchors:{'2027-01-03':4},backgrounds:{'2027-01-17':'sample.png'}}}}};
 const days=calendarPlan([2027],policy)[2027];

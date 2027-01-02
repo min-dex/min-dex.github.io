@@ -30,6 +30,8 @@ export async function runSchedule(env,now) {
   if(env.CUTOVER!=='active'||env.ROLLBACK_CAPTURE!=='1'||env.BULLETIN_CLOCK!=='1')throw Error('SCHEDULER_CLOSED');
   const stamp=await clock(env.APP);
   const db=api(env);
+  if(db.policyEnabled)stamp.policyRevision=await env.APP.prepare('SELECT coalesce(max(revision),0) AS v FROM ops_history').first('v');
+  const annualPlans=await db.operationsPolicy();
   const typeKeys=(await heads(db,'template')).filter(h=>h.label==='mindex_worship_service_types');
   const types=await overlay(env.APP,'mindex_worship_service_types',await bodies(db,'template',typeKeys));
   const calendar=await overlay(env.APP,'mindex_sunday_calendar',await bodies(db,'calendar',await heads(db,'calendar')));
@@ -39,7 +41,7 @@ export async function runSchedule(env,now) {
   const today=new Date(now+9*3600000).toISOString().slice(0,10);
   const older=h=>/^\d{4}-\d{2}-\d{2}$/.test(h.sort_key)&&h.sort_key<today;
   const services=await bodies(db,'worship',worshipKeys.filter(h=>!older(h)),true);
-  const snapshot={types,calendar,services,now,
+  const snapshot={types,calendar,services,now,annualPlans,
     readPrevious:async id=>(await db.read('worship',id,worshipKeys.find(h=>h.id===id).revision)).body};
   const schedule=createSchedule(snapshot);
   if(schedule.missing.some(target=>schedule.isDepartment(target))){

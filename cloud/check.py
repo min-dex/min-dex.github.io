@@ -295,6 +295,7 @@ SMOKES = (
     "smoke_sidebar_shell_alignment.py",
     "smoke_module_landings.py",
     "smoke_home_start.py",
+    "smoke_operations_admin.py",
     "smoke_home_navigation.py",
     "smoke_ui_polish_consistency.py",
     "smoke_music_seek.py",

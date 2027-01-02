@@ -1104,7 +1104,7 @@ function fullscreenDesignTemplate(slide, options) {
 function presenterFrameOptions(payload, frameState) {
   return {
     noChromakey: frameState.noChromakey, emergencyMode: frameState.emergencyMode,
-    serviceId: payload.serviceId, serviceDate: payload.serviceDate,
+    serviceId: payload.serviceId, serviceDate: payload.serviceDate, annualStyles: payload.annualStyles,
     transitionLogo: payload.transitionLogo, presentationDesign: payload.presentationDesign,
     backgroundImages: payload.backgroundImages, backgroundImage: payload.backgroundImage,
   };

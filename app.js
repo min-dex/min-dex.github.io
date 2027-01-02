@@ -4283,6 +4283,8 @@ function autoUpcomingPublicServiceTargets(baseDate = new Date()) {
     target
     && AUTO_UPCOMING_PUBLIC_SERVICE_TYPES.includes(target.typeId)
     && target.date
+    && annualServiceRule(target.date).enabled
+    && !annualServiceRule(target.date).skip.includes(target.typeId)
     && worshipPlanAllowsTarget(target)
     && !skippedSundayServiceTypes.has(target.typeId)
     && !(integratedSunday && INTEGRATED_SUNDAY_SKIP_SERVICE_TYPES.has(target.typeId)));
@@ -4388,7 +4390,7 @@ function fridayScheduleChoice(date) {
 }
 
 function autoFridayServiceTarget(date = "") {
-  const choice = fridayScheduleChoice(date);
+  const choice = annualServiceRule(date).friday || fridayScheduleChoice(date);
   if (choice === "skip") return null;
   if (choice === "regular") return { typeId: "friday", date };
   if (choice) return fridayVariantTarget(date, Object.values(FRIDAY_SERVICE_VARIANTS).find(v => v.key === choice));
@@ -4430,8 +4432,27 @@ function calendarTextForDate(date) {
     .join(" ");
 }
 
+function annualServiceRule(value) {
+  const date = toLocalDateStr(value);
+  const policy = state.annualPlans?.[date?.slice(0,4)];
+  const result = {skip:[], enabled:policy?.features?.autoCreate !== false};
+  if (!policy?.special || policy.features?.special === false || !date) return result;
+  const day = parseLocalDate(date);
+  const schedule = compactSearchValue(calendarTextForDate(date));
+  for (const rule of policy.special) {
+    if ((rule.date && rule.date !== date) || date < rule.from || date > rule.until ||
+        (rule.weekday != null && day.getDay() !== rule.weekday) ||
+        (rule.week && Math.ceil(day.getDate()/7) !== rule.week) ||
+        (rule.contains && !schedule.includes(compactSearchValue(rule.contains)))) continue;
+    if (rule.all != null) result.all = rule.all;
+    if (rule.friday) result.friday = rule.friday;
+    if (rule.skip) result.skip.push(...rule.skip);
+  }
+  return result;
+}
+
 function isAllGenerationsWorshipDate(date) {
-  return isAllGenerationsWorshipContext(calendarTextForDate(date));
+  return annualServiceRule(date).all ?? isAllGenerationsWorshipContext(calendarTextForDate(date));
 }
 
 const CALENDAR_SERVICE_SKIP_CONTEXTS = [
@@ -4549,6 +4570,7 @@ function worshipAppServiceTypeId(typeId) {
 async function loadWorshipData() {
   const [types, services] = await window.MINDEX_SERVICE_ENTRY.readInitialLists();
 
+  state.annualPlans = types[0]?.annual_plans || {};
   const resolvedTypes = types.length ? types : defaultWorshipServiceTypes();
   state.serviceTypes = resolvedTypes.map(normalizeWorshipServiceType);
   serviceEditHistory.clear();
@@ -9040,6 +9062,7 @@ function handleDetailClick(event) {
     return;
   }
 
+  if (event.target.closest("[data-ops-settings]")) { openOperationsAdmin(); return; }
   if (event.target.closest("[data-home-overview-retry]")) {
     void loadHomeOverviewStats({ force:true });
     return;
@@ -16733,6 +16756,223 @@ async function loadHomeOverviewStats({ force = false } = {}) {
   return stats.promise;
 }
 
+function openOperationsAdmin() {
+  if (!state.client?.rpc || document.querySelector(".ops-settings")) return;
+  const client=state.client, dialog=document.createElement("dialog");
+  dialog.className="ops-settings";
+  dialog.setAttribute("aria-labelledby","ops-heading");
+  const features={autoCreate:"예배 자동 생성",special:"추가 예배 규칙",styles:"송출 스타일",layouts:"주보 지면"};
+  const areas={special:"예배 규칙",styles:"송출 디자인",bulletins:"주보 양식",calendar:"교회력"};
+  dialog.innerHTML=`
+    <header><h2 id="ops-heading">운영 설정</h2><button class="btn secondary" data-close>닫기</button></header>
+    <div class="ops-access">
+      <label>적용 연도<input type="number" min="2000" max="2199" value="${new Date(Date.now()+32400000).getUTCFullYear()}" data-year></label>
+      <label>운영 관리 키<input type="password" autocomplete="off" data-key></label>
+      <button class="btn primary" data-load>조회</button>
+    </div>
+    <p role="status">관리 키는 이 창을 닫으면 지워져요.</p>
+    <fieldset hidden>
+      <legend>기능 사용</legend>
+      <div class="ops-flags">${Object.entries(features).map(([key,title])=>`<label><input type="checkbox" data-flag="${key}"> ${title}</label>`).join("")}</div>
+      <div class="ops-tools"><select aria-label="설정 영역" data-area>${Object.entries(areas).map(([k,v])=>`<option value="${k}">${v}</option>`).join("")}</select>
+      <button class="btn secondary" data-example>예시 보기</button><button class="btn secondary" data-compare>변경 비교</button></div>
+      <div data-builder></div><p data-tip></p><pre hidden data-sample></pre>
+      <textarea aria-label="설정 JSON" spellcheck="false"></textarea>
+      <div class="ops-tools"><button class="btn primary" data-save>변경 저장</button>
+        <select aria-label="버전 이력" data-history></select>
+        <button class="btn secondary" data-view>이력 비교</button>
+        <button class="btn secondary" disabled data-restore>이 버전 복원</button>
+      </div>
+      <pre hidden data-diff></pre>
+    </fieldset>`;
+  const el=s=>dialog.querySelector(s), year=el("[data-year]"), key=el("[data-key]"), area=el("[data-area]");
+  const box=el("textarea"), history=el("[data-history]"), sample=el("[data-sample]"), diff=el("[data-diff]");
+  const status=msg=>el("[role=status]").textContent=msg;
+  const pretty=v=>JSON.stringify(v,null,2);
+  let active=null, draft={}, current=area.value, busy=false, dirty=false, compared=null;
+  const invalidate=()=>{compared=null;el("[data-restore]").disabled=true;diff.hidden=true};
+  const edited=()=>{dirty=true;invalidate()};
+  function sync() {
+    const value=JSON.parse(box.value);
+    if(current==="calendar"){
+      if(!value||Array.isArray(value)||typeof value!=="object"||Object.keys(value).some(k=>!["advent","events","exclude"].includes(k)))throw Error("교회력 항목을 확인해 주세요.");
+      for(const k of ["advent","events","exclude"])delete draft[k];
+      Object.assign(draft,value);
+    }else draft[current]=value;
+  }
+  function buildControls(){
+    const container=el("[data-builder]");
+    container.replaceChildren();
+    const fields={};
+    function add(name,label,choices,initial=""){
+      const wrap=document.createElement("label"),field=document.createElement(Array.isArray(choices)?"select":"input");
+      wrap.textContent=label;field.dataset.input=name;
+      if(Array.isArray(choices))for(const item of choices)field.add(Array.isArray(item)?new Option(item[1],item[0]):new Option(item,item));
+      else field.type=choices;
+      if(initial!=="")field.value=initial;
+      if(choices==="date"){field.min=active.year+"-01-01";field.max=active.year+"-12-31"}
+      if(choices==="number")field.step="any";
+      wrap.append(field);container.append(wrap);fields[name]=field;
+      return field;
+    }
+    if(current==="special"){
+      add("date","예배일","date");
+      add("effect","적용 방식",[["all","온세대"],["regular","일반 3부"],["monthly","월삭"],["3355","삼삼오오"],["culture","문화예배"],["district-union","구역연합"],["skip","금요 제외"],["young-adult","청년부 제외"],["children","어린이부 제외"],["youth","청소년부 제외"]]);
+    }else if(current==="styles"){
+      add("kind","화면",[["lyrics","가사"],["scripture","말씀"],["title","제목"],["song-title","곡 제목"],["title-assignee","담당자"],["component","본문"]]);
+      add("font","글꼴",[["","유지"],"sans-serif","serif","system-ui","Paperlogy"]);
+      add("color","색상 (#RRGGBB)","text");
+      for(const [k,label] of Object.entries({size:"크기 %",padding:"여백 %",x:"가로 이동 %",y:"세로 이동 %"}))add(k,label,"number");
+    }else if(current==="bulletins"){
+      const department=add("dept","부서",[["young-adult","청년부"],["children","어린이부"],["youth","청소년부"]]);
+      add("name","양식 이름","text");
+      add("from","시작일","date",active.year+"-01-01");
+      add("until","종료일","date",active.year+"-12-31");
+      const design=add("design","디자인",[]),frame=add("frame","요소",[]);
+      design.onchange=()=>frame.replaceChildren(...window.MindexBulletin.layoutFrames(design.value).map(id=>new Option(id,id)));
+      department.onchange=()=>{
+        const choices={"young-adult":["simple","editorial"],children:["children-forest","children"],youth:["youth-tov","simple"]};
+        design.replaceChildren(...[...choices[department.value],"swiss-"+department.value].map(id=>new Option(id,id)));design.onchange();
+      };
+      department.onchange();
+      for(const [k,label] of Object.entries({x:"가로 mm",y:"세로 mm",w:"너비 mm",h:"높이 mm"}))add(k,label,"number");
+    }else{
+      add("date","날짜","date");add("label","일정 이름","text");
+    }
+    const apply=document.createElement("button");
+    apply.className="btn secondary";apply.textContent="편집본에 반영";apply.dataset.apply="";
+    container.append(apply);
+    apply.onclick=()=>run(()=>{
+      checkYear();
+      const value=JSON.parse(box.value);
+      const input=Object.fromEntries(Object.entries(fields).map(([k,f])=>[k,f.value.trim()]));
+      const {date,effect,kind,dept,from,until,name,design,frame}=input;
+      for(const f of Object.values(fields))if(f.type==="date"&&(!f.value||!f.checkValidity()))throw Error("해당 연도의 날짜를 선택해 주세요.");
+      const numeric=keys=>Object.fromEntries(keys.filter(k=>input[k]!=="").map(k=>[k,Number(input[k])]));
+      if(current==="special"){
+        const sunday=["all","regular","young-adult","children","youth"].includes(effect);
+        if(parseLocalDate(date).getDay()!==(sunday?0:5))throw Error(sunday?"주일을 선택해 주세요.":"금요일을 선택해 주세요.");
+        value.push({date,...(["all","regular"].includes(effect)?{all:effect==="all"}:sunday?{skip:[effect]}:{friday:effect})});
+      }else if(current==="styles"){
+        value[kind]={...value[kind],...numeric(["size","x","y","padding"])};
+        for(const k of ["font","color"])if(input[k])value[kind][k]=input[k];
+      }else if(current==="bulletins"){
+        if(!name||from>until)throw Error("양식 이름과 적용 기간을 확인해 주세요.");
+        const layouts=((value[dept]??={}).layouts??=[]);
+        let layout=layouts.find(l=>l.name===name&&l.from===from&&l.until===until);
+        if(!layout){layout={name,from,until,design,frames:[]};layouts.push(layout);layouts.sort((a,b)=>a.from.localeCompare(b.from))}
+        if(layout.design!==design)throw Error("기존 양식의 디자인을 선택해 주세요.");
+        let patch=layout.frames.find(f=>f.id===frame);
+        if(!patch){patch={id:frame};layout.frames.push(patch)}
+        Object.assign(patch,numeric(["x","y","w","h"]));
+      }else{
+        if(!input.label)throw Error("일정 이름을 입력해 주세요.");
+        (value.events??=[]).push({date,label:input.label});
+      }
+      box.value=pretty(value);edited();status("편집본에 반영했어요. 변경 비교 후 저장해 주세요.");
+    });
+  }
+  function display(){
+    buildControls();
+    const y=active.year;
+    const examples={
+      special:[{weekday:0,week:3,contains:"연합",all:true,skip:["children"]},{weekday:5,week:3,friday:"3355"}],
+      styles:{lyrics:{font:"sans-serif",size:4,color:"#ffffff",x:0,y:-2,padding:3,align:"center"}},
+      bulletins:{"young-adult":{profile:{brand:"청년부"},layouts:[{name:"상반기",from:y+"-01-01",until:y+"-06-30",design:"simple",frames:[{id:"news",x:12,y:35,w:110,h:85,size:11}]}]}},
+      calendar:{events:[{date:y+"-05-01",label:"기념일"}],exclude:[]}
+    };
+    const tips={special:"요일은 일요일 0부터 토요일 6까지예요. 조건이 겹치면 뒤의 유형을 쓰고 제외 목록은 합쳐요.",
+      styles:"가사 lyrics · 성경 scripture · 제목 title. 크기와 가로 이동은 화면 너비 %, 세로 이동은 높이 %예요.",
+      bulletins:"부서별 기간과 디자인, 요소 위치를 mm로 입력해요. 저장된 주보와 초안은 유지돼요.",
+      calendar:"events에 일정을 추가하고 exclude에 자동 절기를 숨길 날짜를 입력해요."};
+    el("[data-tip]").textContent=tips[current];
+    sample.textContent=pretty(examples[current]);
+    sample.hidden=true;
+    box.value=pretty(current==="calendar"?Object.fromEntries(["advent","events","exclude"].filter(k=>k in draft).map(k=>[k,draft[k]])):draft[current]??(current==="special"?[]:{}));
+    invalidate();
+  }
+  function compare(before,after,label){
+    const changes=[];
+    function walk(a,b,path){
+      if(JSON.stringify(a)===JSON.stringify(b))return;
+      if(a&&b&&typeof a==="object"&&typeof b==="object"){
+        for(const k of new Set([...Object.keys(a),...Object.keys(b)]))walk(a[k],b[k],path?path+"."+k:k);
+      }else changes.push(path+"\n− "+(pretty(a)??"없음")+"\n+ "+(pretty(b)??"없음"));
+    }
+    walk(before,after,"");
+    diff.textContent=label+"\n"+(changes.join("\n\n")||"변경 없음");diff.hidden=false;
+  }
+  async function request(action,extra={}){
+    const {data,error}=await client.rpc("save_operations_policy_v1",{action,year:Number(year.value),key:key.value,...extra});
+    if(error)throw Error(error.message||"설정 요청에 실패했어요.");
+    if(state.client!==client||!dialog.open||data.year!==Number(year.value))throw Error("연결을 확인해 주세요.");
+    return data;
+  }
+  function adopt(data,saved){
+    active=data;draft=structuredClone(data.rules);dirty=false;
+    el("fieldset").hidden=false;
+    dialog.querySelectorAll("[data-flag]").forEach(input=>input.checked=draft.features?.[input.dataset.flag]!==false);
+    history.replaceChildren(...data.history.map(row=>new Option("v"+row.revision+" · "+new Date(row.saved*1000).toLocaleString("ko-KR",{timeZone:"Asia/Seoul"}),row.revision)));
+    if(data.history.length)history.add(new Option("설정 전 기본값",0));
+    if(history.options.length>1)history.selectedIndex=1;
+    display();
+    status(data.year+"년 · v"+data.revision+(saved?" 저장 완료. 서버에서 다시 확인했어요. 송출 종료 후 앱을 다시 열어 반영해 주세요.":" 설정을 불러왔어요."));
+  }
+  async function run(fn){
+    if(busy)return;
+    busy=true;el("fieldset").disabled=true;year.disabled=key.disabled=el("[data-load]").disabled=true;
+    try{await fn()}catch(e){status(e instanceof SyntaxError?"JSON 형식을 확인해 주세요.":e.message)}
+    finally{busy=false;el("fieldset").disabled=false;year.disabled=key.disabled=el("[data-load]").disabled=false}
+  }
+  box.oninput=edited;
+  dialog.querySelectorAll("[data-flag]").forEach(input=>input.onchange=()=>{
+    (draft.features??={})[input.dataset.flag]=input.checked;edited();
+  });
+  area.onchange=()=>{try{sync();current=area.value;display()}catch{area.value=current;status("현재 영역의 JSON 형식을 확인해 주세요.")}};
+  year.oninput=invalidate;history.onchange=invalidate;
+  el("[data-example]").onclick=()=>sample.hidden=!sample.hidden;
+  el("[data-load]").onclick=()=>run(async()=>{
+    if(dirty&&!confirm("저장하지 않은 변경을 버리고 다시 조회할까요?"))return;
+    adopt(await request("read"),false);
+  });
+  function checkYear(){
+    if(!active||active.year!==Number(year.value))throw Error("변경한 연도를 먼저 조회해 주세요.");
+  }
+  el("[data-compare]").onclick=()=>run(()=>{checkYear();sync();compare(active.rules,draft,"현재 설정 → 편집한 설정")});
+  el("[data-view]").onclick=()=>run(async()=>{
+    checkYear();invalidate();
+    if(!history.value)throw Error("저장된 이력이 없어요.");
+    const version=Number(history.value);
+    const old=version?(await request("read",{revision:version})).rules:{};
+    compare(active.rules,old,"현재 설정 → v"+version);
+    compared=version;el("[data-restore]").disabled=version===active.revision;
+  });
+  function save(restore){
+    return run(async()=>{
+      checkYear();
+      if(restore&&compared===null)return;
+      if(!restore){
+        sync();
+        for(const b of Object.values(draft.bulletins||{}))for(const layout of b.layouts||[]){
+          const ids=window.MindexBulletin.layoutFrames(layout.design);
+          for(const f of layout.frames)if(!ids.includes(f.id))throw Error("지면 요소를 확인해 주세요. "+ids.join(", "));
+        }
+        compare(active.rules,draft,"현재 설정 → 편집한 설정");
+      }
+      if(!confirm(active.year+"년 "+(restore?"전체 설정을 비교한 버전으로 복원할까요? 미저장 변경은 사라져요.":"설정을 저장할까요?")))return;
+      const result=await request(restore&&compared?"restore":"save",{expected:active.revision,...(restore&&compared?{revision:compared}:{rules:restore?{}:draft})});
+      const verified=await request("read");
+      if(result.revision!==verified.revision||pretty(result.rules)!==pretty(verified.rules))throw Error("저장 이후 새 변경이 있어요. 다시 조회해 주세요.");
+      adopt(verified,true);
+    });
+  }
+  el("[data-save]").onclick=()=>save(false);el("[data-restore]").onclick=()=>save(true);
+  function close(){if(!busy&&(!dirty||confirm("저장하지 않은 변경을 버릴까요?")))dialog.close()}
+  dialog.oncancel=e=>{e.preventDefault();close()};el("[data-close]").onclick=close;
+  dialog.onclose=()=>{key.value="";dialog.remove()};
+  document.body.append(dialog);dialog.showModal();key.focus();
+}
+
 function renderHomeStart() {
   const now = new Date();
   const stats = homeOverviewStats?.client === state.client ? homeOverviewStats : null;
@@ -16762,7 +17002,7 @@ function renderHomeStart() {
         </section>`).join("")}
         <section class="home-module home-module--operations" aria-labelledby="home-operations-heading">
           <h2 id="home-operations-heading"><button type="button" data-home-module="operations"><span><i data-lucide="notebook-tabs"></i>운영</span><i data-lucide="arrow-right"></i></button></h2>
-          <div class="home-operations-content"><nav aria-label="운영 메뉴">${OPERATIONS_MODULES.map(([id,label]) => `<button class="btn secondary" type="button" data-home-module="${id}">${escapeHtml(label)}</button>`).join("")}</nav>
+          <div class="home-operations-content"><nav aria-label="운영 메뉴">${OPERATIONS_MODULES.map(([id,label]) => `<button class="btn secondary" type="button" data-home-module="${id}">${escapeHtml(label)}</button>`).join("")}${["d1","local-d1"].includes(window.MINDEX_BACKEND)?'<button class="btn secondary" type="button" data-ops-settings>운영 설정</button>':""}</nav>
           </div>
         </section>
       </div>
