@@ -588,7 +588,7 @@ function openOperationsAdmin() {
       special:[{weekday:0,week:3,contains:"연합",all:true,skip:["children"]},{weekday:5,week:3,friday:"3355"}],
       styles:{lyrics:{font:"sans-serif",size:4,color:"#ffffff",x:0,y:-2,padding:3,align:"center"}},
       bulletins:{"young-adult":{profile:{brand:"청년부"},layouts:[{name:"상반기",from:y+"-01-01",until:y+"-06-30",design:"simple",frames:[{id:"news",x:12,y:35,w:110,h:85,size:11}]}]}},
-      manuals:{versions:[{category:"주요 버전",title:"1.5.0 Epiphany",items:["7일간의 예배 일정을 확인합니다."]}]},
+      manuals:{versions:[{category:"주요 버전",title:"1.5.0 Epiphany",items:["예배 자동 생성과 연도별 운영 설정을 서버에서 관리하고, 예배 편집과 송출 안정성을 개선했습니다."]}]},
       waitingVideos:{spring:"https://example.org/spring.mp4"},
       closing:{url:"https://example.org/"+y+".png"},
       calendar:{events:[{date:y+"-05-01",label:"기념일"}],exclude:[]}
