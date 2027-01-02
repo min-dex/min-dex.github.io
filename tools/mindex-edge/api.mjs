@@ -62,7 +62,39 @@ async function poll(db,enabled,name,queries,project){
   polls.set(name,{epoch:row.epoch,tick:row.tick,value});
   return value;
 }
-export function api({APP,BIBLE,HISTORY,BULLETIN_CLOCK,PRAISE_POLL,ROLLBACK_CAPTURE,worshipReplay=false}) {
+function worshipSummary(service){
+  const ref=service.source_ref;
+  if(ref==null)return {...service,has_service_document:null,has_service_document_history:null};
+  const {mindexServiceDocument,mindexServiceDocumentHistory,...source_ref}=ref;
+  return {...service,source_ref,has_service_document:Object.hasOwn(ref,'mindexServiceDocument'),
+    has_service_document_history:Object.hasOwn(ref,'mindexServiceDocumentHistory')};
+}
+// Only the current head can publish a summary. A replay or a losing CAS must
+// never replace the winner, even if it proposed the same revision number.
+function indexService(db,id,revision,service,sha=null){
+  requireInput(service?.id===id);
+  return db.prepare("INSERT INTO worship_list(id,revision,summary) SELECT h.id,h.revision,? FROM heads h "+
+    (sha===null?'':'JOIN revisions r USING(kind,id,revision) ')+
+    "WHERE h.kind='worship' AND h.id=? AND h.revision=? "+
+    (sha===null?'':'AND r.sha256=? ')+
+    "ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,summary=excluded.summary WHERE worship_list.revision<>excluded.revision")
+    .bind(JSON.stringify(worshipSummary(service)),id,revision,...(sha===null?[]:[sha]));
+}
+// Maintenance only. Bounded batches, no HTTP entry point.
+export async function backfillWorshipList(db){
+  const source=api({APP:db});
+  let after=null,count=0;
+  for(;;){
+    const keys=await source.list('worship',after,16);
+    if(!keys.length)return count;
+    const services=await source.readMany('worship',keys,true);
+    await db.batch(keys.map(({id,revision},i)=>indexService(db,id,revision,services[i])));
+    count+=keys.length;
+    after=keys.at(-1);
+  }
+}
+export function api({APP,BIBLE,HISTORY,BULLETIN_CLOCK,PRAISE_POLL,WORSHIP_LIST,ROLLBACK_CAPTURE,worshipReplay=false}) {
+  const indexing=WORSHIP_LIST==='1'||WORSHIP_LIST==='build';
   function ownerLink(owner,scope,entry,device,id){
     requireInput(id===digest(JSON.stringify([device,entry]))&&/^[a-f0-9]{64}$/.test(device));
     return APP.prepare("INSERT INTO reverse_owners(id,device,owner_hash,scope,entry_key) SELECT ?,?,?,?,? WHERE (SELECT sealed FROM reverse_window WHERE id=1)=0 ON CONFLICT(id) DO UPDATE SET device=excluded.device WHERE device=excluded.device AND owner_hash=excluded.owner_hash AND scope=excluded.scope AND entry_key=excluded.entry_key RETURNING id")
@@ -146,9 +178,28 @@ export function api({APP,BIBLE,HISTORY,BULLETIN_CLOCK,PRAISE_POLL,ROLLBACK_CAPTU
         batch.push(body===null
           ?APP.prepare('DELETE FROM heads WHERE kind=? AND id=?').bind(...args)
           :APP.prepare('INSERT INTO heads VALUES(?,?,?,?,?,unixepoch()) ON CONFLICT(kind,id) DO UPDATE SET revision=excluded.revision,label=excluded.label,sort_key=excluded.sort_key,updated_at=excluded.updated_at').bind(...args,n+1,label,sortKey));
+        if(indexing&&kind==='worship')batch.push(body===null?
+          APP.prepare('DELETE FROM worship_list WHERE id=?').bind(doc):
+          indexService(APP,doc,n+1,body.service));
       }
       await APP.batch(batch);
       return true;
+    },
+    async worshipIds(limit){
+      return (await APP.prepare("SELECT id FROM heads WHERE kind='worship' ORDER BY id LIMIT ?").bind(limit).all()).results;
+    },
+    async worshipList(id,ids){
+      if(WORSHIP_LIST!=='1')return null;
+      const {results}=await APP.prepare("SELECT h.id,h.revision,w.summary FROM heads h LEFT JOIN worship_list w USING(id,revision) "+
+        "WHERE h.kind='worship'"+(id?' AND h.id=?':ids?' AND h.id IN (SELECT value FROM json_each(?))':'')+
+        " ORDER BY h.sort_key,h.id").bind(...(id?[id]:ids?[JSON.stringify(ids)]:[])).all();
+      const missing=results.filter(r=>r.summary==null);
+      for(let i=0;i<missing.length;i+=16){
+        const page=missing.slice(i,i+16);
+        const services=await this.readMany('worship',page,true);
+        page.forEach((row,j)=>row.service=worshipSummary(services[j]));
+      }
+      return results.map(row=>row.service??JSON.parse(row.summary));
     },
     async worshipHead(id){
       // Keep legacy source revision zero distinct from D1's first snapshot.
@@ -350,6 +401,7 @@ export function api({APP,BIBLE,HISTORY,BULLETIN_CLOCK,PRAISE_POLL,ROLLBACK_CAPTU
           ' AND revision=(SELECT max(newer.revision) FROM revisions newer WHERE newer.kind=revisions.kind AND newer.id=revisions.id)'+
           ' ON CONFLICT(kind,id) DO UPDATE SET revision=excluded.revision,label=excluded.label,sort_key=excluded.sort_key,updated_at=excluded.updated_at WHERE heads.revision<excluded.revision')
           .bind(label,sortKey,...proof),
+        ...(indexing&&kind==='worship'?[indexService(APP,id,revision,body.service,sha)]:[]),
         APP.prepare('SELECT revision,sha256 FROM revisions WHERE kind=? AND id=? AND request_id=?').bind(...doc,requestId),
         APP.prepare('DELETE FROM recovery WHERE '+same+' AND EXISTS(SELECT 1 FROM revisions WHERE '+receipt+
           ' AND revision=(SELECT max(newer.revision) FROM revisions newer WHERE newer.kind=revisions.kind AND newer.id=revisions.id)'+')').bind(...args,...proof),

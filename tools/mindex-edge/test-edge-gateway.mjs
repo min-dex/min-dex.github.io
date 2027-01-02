@@ -12,6 +12,7 @@ const mf=new Miniflare(options('active'));
 try{
  const db=await mf.getD1Database('APP','isolated');
  await db.batch((await readFile('app.sql','utf8')).split(';').filter(x=>x.trim()).map(x=>db.prepare(x)));
+ await (await import('./test-worship-list.mjs')).checkList(db);
  await beginRollbackWindow(db);
  const url=desktop.endpoint+'/storage/v1/object/mindex-worship-media/services/example/example.mp4';
  const origin='https://min-dex.github.io';

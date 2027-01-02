@@ -685,6 +685,11 @@ async function table(api,name,method,params,p,direct,fixture=false){
  if(method==='HEAD'&&name==='mindex_songs')return heads(api,'praise');
  if(method==='GET'&&['mindex_reference_links','mindex_scriptures','mindex_sunday_calendar','mindex_worship_templates','mindex_worship_template_items','mindex_worship_services_list','mindex_worship_services','mindex_worship_service_types','mindex_bible_translations','mindex_scripture_books'].includes(name)){
   check([...params.keys()].every(k=>['select','order','offset','limit','id','is_active','date'].includes(k)||k==='service_date'&&name.startsWith('mindex_worship_services')),'UNSUPPORTED_FILTER');
+  const fields=params.get('select')?.split(',');
+  const summary=name==='mindex_worship_services'&&fields?.every(f=>
+   /^(id|service_type_id|service_date|service_date_end|title|worship_leader|praise_leader|status|service_alias|save_revision|created_at|notes)$/.test(f));
+  if(summary&&fields.length===1&&fields[0]==='id'&&params.get('limit')==='1'&&
+     [...params.keys()].every(k=>['select','limit'].includes(k))&&api.worshipIds)return api.worshipIds(1);
   let rows;
   if(name==='mindex_worship_services'&&eq('id')&&params.get('select')==='id,save_revision'&&
      [...params.keys()].every(k=>['select','id','limit','offset','order'].includes(k))&&typeof api.worshipHead==='function'){
@@ -708,17 +713,22 @@ async function table(api,name,method,params,p,direct,fixture=false){
    if(fixture&&!rows.length)rows=[{id:'fixture',display_name:'로컬 테스트 예배',short_name:'테스트',sort_order:1,config:{}}];
   }
   else {
-   const keys=eq('id')&&typeof api.worshipHead==='function'
-    ?[await api.worshipHead(eq('id'))].filter(Boolean).map(r=>({id:r.id,revision:Math.max(1,r.save_revision)}))
-    :await heads(api,'worship');
-   rows=await bodies(api,'worship',keys,true);
-   if(name==='mindex_worship_services_list')rows=rows.map(service=>{
-    const ref=service.source_ref;
-    if(ref==null)return {...service,has_service_document:null,has_service_document_history:null};
-    const {mindexServiceDocument,mindexServiceDocumentHistory,...source_ref}=ref;
-    return {...service,source_ref,has_service_document:Object.hasOwn(ref,'mindexServiceDocument'),
-     has_service_document_history:Object.hasOwn(ref,'mindexServiceDocumentHistory')};
-   });
+   const indexed=(name==='mindex_worship_services_list'||summary)&&api.worshipList
+    ?await api.worshipList(eq('id'),params.get('id')?.match(/^in[.][(]([^)]+)[)]$/)?.[1].split(',')):null;
+   if(indexed!==null)rows=indexed;
+   else {
+    const keys=eq('id')&&typeof api.worshipHead==='function'
+     ?[await api.worshipHead(eq('id'))].filter(Boolean).map(r=>({id:r.id,revision:Math.max(1,r.save_revision)}))
+     :await heads(api,'worship');
+    rows=await bodies(api,'worship',keys,true);
+    if(name==='mindex_worship_services_list')rows=rows.map(service=>{
+     const ref=service.source_ref;
+     if(ref==null)return {...service,has_service_document:null,has_service_document_history:null};
+     const {mindexServiceDocument,mindexServiceDocumentHistory,...source_ref}=ref;
+     return {...service,source_ref,has_service_document:Object.hasOwn(ref,'mindexServiceDocument'),
+      has_service_document_history:Object.hasOwn(ref,'mindexServiceDocumentHistory')};
+    });
+   }
   }
   if(direct)rows=await direct.overlay(name,rows);
   if(eq('is_active'))rows=rows.filter(r=>String(r.is_active)===eq('is_active'));
@@ -845,7 +855,14 @@ export default {async fetch(req,{API:binding,direct,verifiedDevice,checkDocument
   if(req.method==='HEAD')return new Response(null,{headers:{'content-range':'*/'+rows.length}});
   const fields=searchParams.get('select');
   const joined=pathname==='/rest/v1/mindex_bulletins'&&fields===historyFields;
-  const data=!fields||fields==='*'||joined?rows:rows.map(r=>Object.fromEntries(fields.split(',').map(k=>project(r,k))));
+  const columns=fields?.split(',');
+  const simple=fields&&/^\w+(,\w+)*$/.test(fields)&&!columns.includes('__proto__');
+  const data=!fields||fields==='*'||joined?rows:rows.map(r=>{
+   if(!simple)return Object.fromEntries(columns.map(k=>project(r,k)));
+   const out={};
+   for(const k of columns)out[k]=r[k];
+   return out;
+  });
   if(req.headers.get('accept')?.includes('vnd.pgrst.object')){
    if(data.length!==1)fail('JSON object requested','PGRST116',406);
    return Response.json(data[0]);

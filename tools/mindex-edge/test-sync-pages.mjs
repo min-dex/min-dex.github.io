@@ -16,8 +16,9 @@ try{
  const APP=await mf.getD1Database('APP','private');
  await APP.batch((await readFile('app.sql','utf8')).split(';').filter(x=>x.trim()).map(x=>APP.prepare(x)));
  await beginRollbackWindow(APP);
+ await APP.prepare((await readFile('worship-list.sql','utf8')).trim()).run();
  const origin='https://min-dex.github.io',site='https://mindex-sync.invalid';
- const env={APP,HISTORY:{},CUTOVER:'active',ROLLBACK_CAPTURE:'1',SYNC_ORIGIN:site,
+ const env={APP,WORSHIP_LIST:'1',HISTORY:{},CUTOVER:'active',ROLLBACK_CAPTURE:'1',SYNC_ORIGIN:site,
   REALTIME:{fetch:req=>mf.dispatchFetch(req.url,{headers:Object.fromEntries(req.headers)})}};
  const serviceId=randomUUID();
  const call=async(server,name,args)=>{
@@ -58,6 +59,9 @@ try{
   const peer=next(to),ack=next(from);
   from.send(JSON.stringify({event:'worship-committed',id:n,payload}));
   assert.deepEqual((await peer).payload,payload);assert.equal((await ack).ack,n);
+  const summary=await APP.prepare('SELECT revision,summary FROM worship_list WHERE id=?').bind(serviceId).first();
+  assert.equal(summary.revision,n+1);
+  assert.equal(JSON.parse(summary.summary).title,title);
   const saved=await call(reader,'get_worship_service',{sid:serviceId});
   assert.equal(saved.service.title,title);assert.equal(String(saved.revision),String(n+1));
  }
