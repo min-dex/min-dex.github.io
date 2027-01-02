@@ -56,7 +56,11 @@ async function build() {
   fs.mkdirSync(out,{recursive:true});
   // No account changes, new bindings or public routes. Production enables
   // triggers only through the release owner's reviewed gateway settings.
-  const config=JSON.parse(fs.readFileSync(path.join(__dirname,'gateway.jsonc'),'utf8'));
+  const base=JSON.parse(fs.readFileSync(path.join(__dirname,'gateway.jsonc'),'utf8'));
+  const prefix='--primary-colo=';
+  const hints=process.argv.slice(2).filter(arg=>arg.startsWith('--primary-colo'));
+  if(hints.length>1 || (hints.length && !hints[0].startsWith(prefix)))throw Error('Specify one primary location');
+  const config=require('./gateway-placement.cjs').withPrimaryPlacement(base,hints[0]?.slice(prefix.length));
   config.main='../scheduled-gateway.mjs';
   config.vars.WORSHIP_AUTOMATION='off';
   config.triggers={crons:['*/30 * * * *']};
