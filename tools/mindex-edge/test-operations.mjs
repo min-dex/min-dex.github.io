@@ -63,9 +63,11 @@ try {
  assert.equal((await send(endpoint,'POST',{action:'read',year:2027,key:'invalid'})).status,403);
  const initial=await call('read');
  assert.equal(initial.history.length,1);
- const rules={...structuredClone(initial.rules),features:{styles:true},styles:{lyrics:{color:'#eeffaa',size:4}},special:[{weekday:0,week:1,all:true}]};
+ const rules={...structuredClone(initial.rules),manuals:{mindex:[{category:"준비",title:"안내",items:["fixture"]}]},features:{styles:true},styles:{lyrics:{color:'#eeffaa',size:4}},special:[{weekday:0,week:1,all:true}]};
  rules.bulletins['young-adult'].layouts=[{name:'first',design:'simple',from:'2027-01-01',until:'2027-06-30',frames:[{id:'news',x:22}]}];
  const saved=await call('save',{expected:initial.revision,rules});
+ assert.deepEqual(await read('rpc/get_manuals_v1','POST',{year:2027}),{manuals:rules.manuals});
+ assert.deepEqual(await read('rpc/get_manuals_v1','POST',{year:2026}),{manuals:{}});
  assert.equal(saved.history.length,2);
  assert.equal((await send(endpoint,'POST',{key:policyKey,action:'save',year:2027,expected:initial.revision,rules:{}})).status,409);
  assert.equal((await send(endpoint,'POST',{key:policyKey,action:'save',year:2027,expected:saved.revision,rules:{styles:{lyrics:{color:'bad'}}}})).status,400);
@@ -73,6 +75,7 @@ try {
  assert.equal(projected.changed.aggregate.bulletinDefaults.layout.name,'first');
  const restored=await call('restore',{expected:saved.revision,revision:initial.revision});
  assert.deepEqual(restored.rules,initial.rules);
+ assert.deepEqual(await read('rpc/get_manuals_v1','POST',{year:2027}),{manuals:{}});
  assert.deepEqual((await call('read',{revision:saved.revision})).rules,rules);
  assert.equal(restored.history.length,3);
  const plan=await read('rpc/get_calendar_plan_v1','POST',{years:[2027]});

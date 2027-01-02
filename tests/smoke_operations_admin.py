@@ -50,10 +50,14 @@ try:
    dlg.locator('[data-input=frame]').select_option('news')
    dlg.locator('[data-input=x]').fill('15')
    dlg.locator('[data-apply]').click()
+   dlg.locator('[data-area]').select_option('manuals')
+   dlg.locator('[data-book]').select_option('mindex')
+   dlg.locator('[data-copy]').fill('서버 매뉴얼 본문')
    dlg.locator('[data-compare]').click()
    assert 'autoCreate' in dlg.locator('[data-diff]').inner_text()
    dlg.locator('[data-save]').click()
    page.wait_for_function("versions.length===2")
+   assert page.evaluate("versions[1].manuals.mindex[0].items[0]==='서버 매뉴얼 본문'")
    assert page.evaluate("versions[1].styles.scripture.headerWeight===600&&versions[1].styles.scripture.bodyWeight===700&&versions[1].closing.url==='https://example.org/2027.png'&&versions[1].special[0].all&&versions[1].bulletins['young-adult'].layouts[0].frames[0].x===15&&versions[1].styles.lyrics.color==='#116622'&&versions[1].styles.lyrics.size===3&&!versions[1].features.autoCreate")
    dlg.locator('[data-view]').click()
    dlg.locator('[data-restore]').click()
@@ -87,5 +91,16 @@ try:
      return frame.x===10&&frame.w===90&&doc.frames.find(f=>f.id==='news').x===10;
    }""")
    print(engine,'PASS admin save/compare/restore, responsive layout, slide style, feature switch, bulletin frames',flush=True)
+   page.evaluate("""async()=>{
+     window.MINDEX_BACKEND='local-d1';
+     const M=window.MindexManualContent,client={rpc:async name=>{
+       if(name!=='get_manuals_v1')throw Error(name);
+       return {data:{manuals:versions[1].manuals}};
+     }};
+     const check=c=>{if(M.read(c).find(m=>m.id==='mindex').sections[0].items[0]!=='서버 매뉴얼 본문')throw Error('manual')};
+     await M.refresh(client);check(client);
+     const offline={rpc:async()=>{throw Error('offline')}};
+     await M.refresh(offline);check(offline);
+   }""")
    browser.close()
 finally:server.shutdown()
