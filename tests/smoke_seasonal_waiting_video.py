@@ -31,6 +31,25 @@ try:
               const svc={id:'season-fixture',type_id:'sunday-main',date:'2026-12-25'};
               const item={id:'custom',label:'대기 영상',memo:JSON.stringify({presenterRole:'waiting_loop',asset:{kind:'video',url:'https://example.test/custom.mp4',name:'custom'},playback:{muted:false,loop:false}})};
               const original=JSON.stringify(item);
+              const videos={default:'https://example.test/base.mp4',spring:'https://example.test/spring.mp4',S5:'https://example.test/easter.mp4','2027-03-28':'https://example.test/date.mp4'};
+              state.annualPlans={2027:{waitingVideos:videos}};
+              const at=date=>({...svc,date});
+              for(const [date,name] of [['2027-03-28','date'],['2027-03-31','easter'],['2027-04-04','spring'],['2027-07-15','base']]){
+                const slide=presenterReadySlide(at(date));
+                check(slide.videoSrc.endsWith('/'+name+'.mp4'),date+' '+slide.videoSrc);
+                const host=document.createElement('div');
+                host.innerHTML=renderPresenterVideoSlide(slide);
+                const video=host.querySelector('video');
+                document.body.append(video);
+                video.dispatchEvent(new Event('error'));
+                check(video.src.includes('chromakey-ready-loop')&&!video.dataset.waitingFallback,'fallback');
+                video.remove();
+              }
+              Object.defineProperty(navigator,'onLine',{configurable:true,value:false});
+              check(presenterReadySlide(at('2027-03-28')).videoSrc.includes('chromakey-ready-loop'),'offline');
+              delete navigator.onLine;
+              const direct=presenterPreparationSlide(at('2027-03-28'),item,0);
+              check(!direct.waitingFallback&&direct.videoSrc.endsWith('/custom.mp4'),'override');
               check(presenterPreparationSlide(svc,item,0).videoSrc==='https://example.test/custom.mp4','explicit asset replaced');
               check(JSON.stringify(item)===original,'explicit settings mutated');
               check(!presenterReadySlide({...svc,type_id:'children'}).videoSrc,'clean ready changed');

@@ -84,7 +84,7 @@ try {
    const sql=await readFile(file,'utf8');
    await APP.batch(sql.replace(/^--.*$/gm,'').split(/;\n(?=CREATE |INSERT |$)/).filter(x=>x.trim()).map(s=>APP.prepare(s)));
  }
- await APP.prepare('INSERT INTO ops_policy VALUES(?,?)').bind(2027,JSON.stringify({features:{styles:false},closing:{url:"https://example.org/2027.jpg"}})).run();
+ await APP.prepare('INSERT INTO ops_policy VALUES(?,?)').bind(2027,JSON.stringify({features:{styles:false},waitingVideos:{spring:"https://example.org/s.mp4"},closing:{url:"https://example.org/2027.jpg"}})).run();
  const count=table=>APP.prepare('SELECT count(*) n FROM '+table).first('n');
  const indexed=indexMode!=='off';
  if(indexed){
@@ -149,6 +149,7 @@ try {
  const typeRows=await response.json();
  assert(typeRows.every(x=>x.server_schedule===true));
  assert.equal(typeRows[0].annual_plans[2027].features.styles,false);
+ assert.equal(typeRows[0].annual_plans[2027].waitingVideos.spring,"https://example.org/s.mp4");
  assert.equal(typeRows[0].annual_plans[2027].closing.url,"https://example.org/2027.jpg");
  const blocked=await mf.dispatchFetch(url+'rpc/create_worship_service_v1',{headers,method:'POST',
    body:JSON.stringify({req:{serviceId:randomUUID(),metadataPatch:{source_ref:{auto_generated:true}}}})});

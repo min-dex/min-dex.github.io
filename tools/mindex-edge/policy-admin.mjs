@@ -11,7 +11,7 @@ function keys(value,names,path){
 }
 const profiles='brand church notices staff motto verse website address meeting welcome'.split(' ');
 export function validatePolicy(year,r){
-  keys(r,['advent','events','exclude','bulletins','special','styles','features','themeWeeks','closing','manuals'],'연간 설정');
+  keys(r,['advent','events','exclude','bulletins','special','styles','features','themeWeeks','closing','waitingVideos','manuals'],'연간 설정');
   const day=s=>text(s,10)&&/^\d{4}-\d\d-\d\d$/.test(s)&&s.startsWith(year+'-')&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().startsWith(s);
   check(JSON.stringify(r).length<=48000,'설정 크기');
   if('manuals' in r){
@@ -43,6 +43,15 @@ export function validatePolicy(year,r){
   }
   if('exclude' in r)check(Array.isArray(r.exclude)&&r.exclude.every(day),'절기 제외일');
   calendarPlan([year],{[year]:r});adventPlan([year],{[year]:r});
+  if('waitingVideos' in r){
+    check(obj(r.waitingVideos),'대기 영상');
+    for(const [key,url] of Object.entries(r.waitingVideos)){
+      check(day(key)||/^(default|spring|summer|autumn|winter|S[1-6HT])$/.test(key),'대기 영상 날짜 또는 계절');
+      check(text(url,2048)&&/^https:\/\/[^\s]+$/i.test(url),'대기 영상 HTTPS 주소');
+      const parsed=new URL(url);
+      check(!parsed.username&&!parsed.password&&!parsed.hash&&/\.mp4$/i.test(parsed.pathname),'대기 영상 MP4 형식');
+    }
+  }
   if('closing' in r){
     keys(r.closing,['url'],'폐회 이미지');
     if('url' in r.closing){

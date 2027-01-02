@@ -31,6 +31,26 @@ const PRESENTER_DEFAULT_CHROMAKEY_READY_LOOP_VIDEO = "assets/presenter/chromakey
 
 // Seasonal defaults never rewrite an explicitly attached service asset.
 function presenterDefaultWaitingVideoSource(service) {
+  const date=String(service?.date || "").trim();
+  const videos=state.annualPlans?.[date.slice(0,4)]?.waitingVideos;
+  if (videos && /^\d{4}-\d{2}-\d{2}$/.test(date) && toLocalDateStr(parseLocalDate(date))===date && navigator.onLine!==false) {
+    const season=["winter","spring","summer","autumn","winter"][Math.floor(Number(date.slice(5,7))/3)];
+    const url=videos[date] || videos[presenterSeasonBackgroundCode(service)] || videos[season] || videos.default;
+    if (/^https:\/\//i.test(url)) return url;
+  }
+  return presenterBundledWaitingSource(service);
+}
+
+// Retry once with a bundled file if a configured MP4 cannot be decoded or fetched.
+document.addEventListener("error",event=>{
+  const video=event.target;
+  if (video?.tagName!=="VIDEO" || !video.dataset.waitingFallback) return;
+  const fallback=video.dataset.waitingFallback;
+  delete video.dataset.waitingFallback;
+  video.src=fallback;
+},true);
+
+function presenterBundledWaitingSource(service) {
   const value = String(service?.date || "").trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value < "2026-11-29") return PRESENTER_DEFAULT_CHROMAKEY_READY_LOOP_VIDEO;
   const date = parseLocalDate(value);
@@ -350,6 +370,7 @@ function presenterPreparationSlide(service, item, index) {
       elementType: PRESENTER_ELEMENT_TYPES.VIDEO,
       layout: PRESENTER_SLIDE_LAYOUTS.MEDIA,
       type: presenterRole === "intro" ? "video" : "ready",
+      waitingFallback: configuredAsset.url ? "" : presenterBundledWaitingSource(service),
       videoSrc: source,
       playback: presenterPlaybackConfig(memo.playback, playbackType),
     };
@@ -4367,6 +4388,7 @@ function renderPresenterVideoSlide(slide, options = {}) {
   const attrs = [
     "class=\"presenter-video\"",
     `src="${escapeAttr(videoSource)}"`,
+    slide.waitingFallback && /^https:\/\//i.test(source) ? `data-waiting-fallback="${escapeAttr(slide.waitingFallback)}"` : "",
     presenterRole ? `data-presenter-role="${escapeAttr(presenterRole)}"` : "",
     (!previewStage && playback.autoplay) ? "autoplay" : "",
     (previewStage || playback.muted) ? "muted" : "",

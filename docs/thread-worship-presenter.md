@@ -343,3 +343,9 @@ a local PCM measurement, not an operating deployment or an auditory evaluation.
 Publication requires the shared full gate and operational readback.
 
 데스크톱 예배 컨트롤러의 버전은 우측 패널 맨 아래 고정한다. BGM과 송출 도구를 스크롤해도 버전 영역과 겹치지 않으며 좁은 세로 배치에서는 도구 아래에 둔다.
+
+### 연도별 크로마키 대기 영상
+
+운영 설정의 `waitingVideos`는 예배일 기준 연도별 HTTPS MP4 주소를 저장한다. 예배 직접 첨부 → 특정일(YYYY-MM-DD) → 배경과 같은 절기 주간(S1–S6, SH, ST) → 계절(spring 3–5월, summer 6–8월, autumn 9–11월, winter 12–2월) → default 순서다. 주소는 송출 기기에서 직접 접근할 수 있어야 한다. 장기 공개용 주소를 사용하고 인증 정보는 넣지 않는다. 변경 후 다른 기기는 운영 설정을 다시 불러오고 예배를 다시 열어 확인한다.
+
+서버 지정이 없거나 오프라인일 때는 기존 앱 내장 영상(대림 시작부터 1월 5일까지 성탄, 그 외 기본)을 쓴다. 지정 영상의 재생 오류 시 내장 파일로 한 번 전환한다. 직접 첨부한 미디어와 재생 설정, 풀스크린 환영 화면은 유지한다.
