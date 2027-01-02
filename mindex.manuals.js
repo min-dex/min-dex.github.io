@@ -729,7 +729,7 @@ window.MINDEX_MANUALS = Object.freeze([
       {
         "category": "주요 버전",
         "title": "1.0.0 Dawn",
-        "released": "2026-11",
+        "released": "2026-11-06",
         "items": [
           "설치형 앱에 유튜브 송출과 화면 프리즈 기능을 추가했습니다."
         ]
