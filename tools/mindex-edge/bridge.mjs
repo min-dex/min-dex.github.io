@@ -608,6 +608,24 @@ async function archive(api,name,method,params,p,direct){
  for(let n=0;n<ids.length;n+=100)rows.push(...await api.candidates(ids.slice(n,n+100)));
  return paginate(rows.filter(r=>r.candidate_level==='element'&&(!id||r.id===id)),params);
 }
+// The usual app order only contains ISO dates and lower-case type IDs.
+// Avoid initializing ICU on this path. Underscore sorts before hyphen in
+// the default collation. For any other alphabet keep the full locale sort.
+function sortWorshipOverview(rows){
+ const types=new Map();
+ for(const {service_date:day,service_type_id:type} of rows){
+  if(typeof day!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(day)||
+     typeof type!=='string'||!/^[a-z0-9_-]+$/.test(type))return false;
+  if(!types.has(type))types.set(type,type.replaceAll('_','!'));
+ }
+ rows.sort((a,b)=>{
+  const x=a.service_date,y=b.service_date;
+  if(x!==y)return x<y?-1:1;
+  const left=types.get(a.service_type_id),right=types.get(b.service_type_id);
+  return left===right?0:left<right?-1:1;
+ });
+ return true;
+}
 async function table(api,name,method,params,p,direct,fixture=false){
  if(method==='GET'&&name==='mindex_worship_presenter_slides'){
   check([...params.keys()].every(k=>['select','order','offset','limit','service_id'].includes(k)),'UNSUPPORTED_FILTER');
@@ -745,9 +763,12 @@ async function table(api,name,method,params,p,direct,fixture=false){
    const ids=eq('id')?[eq('id')]:params.get('id').match(/^in\.\(([^)]+)\)$/)?.[1].split(',');
    check(ids);rows=rows.filter(r=>ids.includes(r.id));
   }
-  for(const entry of (params.get('order')||'id.asc').split(',').reverse()){
-   const [key,direction]=entry.split('.');
-   rows.sort((a,b)=>(typeof a[key]==='number'&&typeof b[key]==='number'?a[key]-b[key]:String(a[key]).localeCompare(String(b[key])))*(direction==='desc'?-1:1));
+  const overview=name==='mindex_worship_services_list'&&params.get('order')==='service_date.asc,service_type_id.asc';
+  if(!overview||!sortWorshipOverview(rows)){
+   for(const entry of (params.get('order')||'id.asc').split(',').reverse()){
+    const [key,direction]=entry.split('.');
+    rows.sort((a,b)=>(typeof a[key]==='number'&&typeof b[key]==='number'?a[key]-b[key]:String(a[key]).localeCompare(String(b[key])))*(direction==='desc'?-1:1));
+   }
   }
   const offset=Number(params.get('offset'));
   return rows.slice(offset,offset+Number(params.get('limit')||1000));

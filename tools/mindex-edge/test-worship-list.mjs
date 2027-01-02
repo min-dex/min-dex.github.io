@@ -8,7 +8,7 @@ export async function checkList(APP){
  const old=api({APP}),current=api({APP,WORSHIP_LIST:'1'});
  const id=i=>'service-'+String(i).padStart(3,'0');
  const change=(i,expected=0)=>({kind:'worship',id:id(i),expected,body:{
-  service:{id:id(i),service_date:'2027-01-'+String(i%28+1).padStart(2,'0'),service_type_id:'type'+i%5,
+  service:{id:id(i),service_date:'2027-01-'+String(i%28+1).padStart(2,'0'),service_type_id:['type_1','type-1','type1','type10','type'][i%5],
    title:'title '+i,save_revision:i?expected+1:0,source_ref:i===0?null:{label:'kept',
     mindexServiceDocument:{sourceText:'test '.repeat(3000)},mindexServiceDocumentHistory:null}},
   slides:Array.from({length:100},(_,j)=>({id:j,text:'fixture '+i+' '+j}))}});
@@ -32,6 +32,9 @@ export async function checkList(APP){
  const list='_list?select=id,service_type_id,service_date,service_date_end,title,worship_leader,praise_leader,notes,created_at,status,source_ref,service_alias,has_service_document,has_service_document_history&order=service_date.asc,service_type_id.asc&limit=1000';
  const baseline=await read(list,false);
  assert.equal(baseline.length,236);
+ const reference=rows=>[...rows].sort((a,b)=>a.service_date.localeCompare(b.service_date)||a.service_type_id.localeCompare(b.service_type_id));
+ assert.deepEqual(baseline,reference(baseline));
+
  assert.equal(baseline.find(s=>s.id===id(0)).has_service_document,null);
  assert.equal(baseline.find(s=>s.id===id(1)).has_service_document_history,true);
  assert.deepEqual(baseline.find(s=>s.id===id(1)).source_ref,{label:'kept'});
@@ -67,11 +70,13 @@ export async function checkList(APP){
  }
  const edit=change(1,1);
  edit.body.service.title='saved';
+ edit.body.service.service_type_id='온세대';
  const save={...edit,device:'qa',label:'edit',requestId:'edit1'};
  assert.equal((await current.save(save)).revision,2);
  assert((await current.save(save)).replayed);
  assert.equal((await current.save({...save,requestId:'lose',body:change(1).body})).error,'REVISION_CONFLICT');
  assert.equal((await read('_list?id=eq.service-001'))[0].title,'saved');
+ const mixed=await read(list);assert.deepEqual(mixed,reference(mixed));
  await api({APP,WORSHIP_LIST:'build'}).atomic('fixture','staged','3'.repeat(64),[change(3,1)],{});
  assert.equal(await APP.prepare("SELECT revision FROM worship_list WHERE id='service-003'").first('revision'),2);
  await old.atomic('fixture','older','1'.repeat(64),[change(1,2)],{});
