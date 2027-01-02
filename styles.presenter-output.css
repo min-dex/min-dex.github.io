@@ -1849,6 +1849,18 @@ span.presenter-announcement-paren,
 .presenter-output-root.no-chromakey .presenter-slide--on-fire.presenter-slide--blank { --presenter-blank-cross-color: #fff; }
 .presenter-output-root.no-chromakey .presenter-slide--on-fire .presenter-transition-logo { filter: brightness(0) invert(1); }
 
+/* The reference and translation are peers on the full-screen reading header. */
+.presenter-slide--fullscreen-2027 :is(.presenter-scripture-reading-ref, .presenter-scripture-reading-version) {
+  font-family: var(--font-presenter);
+  font-weight: var(--annual-headerWeight, var(--presenter-weight-meta));
+}
+.no-chromakey .presenter-slide[data-annual~="headerWeight"]:not(.presenter-slide--service-design) :is(.presenter-scripture-reading-ref, .presenter-scripture-reading-version) {
+  font-weight: var(--annual-headerWeight);
+}
+.no-chromakey .presenter-slide[data-annual~="bodyWeight"]:not(.presenter-slide--service-design) .presenter-scripture-reading-text {
+  font-weight: var(--annual-bodyWeight);
+}
+
 /* Shared lyric typography, independent of the original service design. */
 .presenter-slide--department-lyrics .presenter-lyric-service-name { text-shadow: 0 1px 5px #0009; }
 .presenter-slide--fullscreen-2027, .presenter-slide--department-lyrics, .presenter-slide--on-fire { --font-presenter: "Paperlogy", "Mindex Presenter", "Freesentation", sans-serif; --presenter-font-family: var(--font-presenter); --presenter-scripture-font: var(--presenter-font-family); font-family: var(--presenter-font-family); }

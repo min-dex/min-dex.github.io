@@ -7,6 +7,8 @@ const style={ready:{size:5,font:'Paperlogy'},lyrics:{font:'sans-serif',size:4,x:
 const layout={name:'test',from:'2027-01-01',until:'2027-01-31',design:'simple',frames:[{id:'news',x:15,w:100}]};
 const rules={styles:style,features:{autoCreate:false},special:[{weekday:5,week:1,friday:'monthly'}],bulletins:{'young-adult':{layouts:[layout]}}};
 validatePolicy(2027,rules);
+validatePolicy(2027,{styles:{scripture:{headerWeight:600,bodyWeight:700}}});
+assert.throws(()=>validatePolicy(2027,{styles:{scripture:{headerWeight:650}}}));
 validatePolicy(2027,{closing:{url:'https://example.org/year.png'}});
 for(const url of ['http://example.org/a.jpg','javascript:alert(1)','https://example.org/a.html'])
   assert.throws(()=>validatePolicy(2027,{closing:{url}}));

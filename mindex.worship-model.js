@@ -826,6 +826,8 @@ function worshipServiceOutputContext(service = {}) {
   // Honor per-service overrides above, including archived recordings.
   const date = service?.date || service?.service_date || '';
   const type = worshipAppServiceTypeId(service?.type_id || service?.service_type_id);
+  const plan = typeof worshipPlanFor === "function" ? worshipPlanFor(type, service) : null;
+  if (plan?.output) return plan.output;
   if (date >= '2027-01-01' && (type === 'friday' || type === 'monthly' || source.friday_variant)) return 'chromakey';
   return '';
 }

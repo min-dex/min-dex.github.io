@@ -54,8 +54,10 @@ export function validatePolicy(year,r){
   }
   if('styles' in r){
     keys(r.styles,['ready','lyrics','scripture','title','song-title','title-assignee','component','liturgical-body','title-content'],'송출 유형');
-    for(const v of Object.values(r.styles)){
-      keys(v,['font','size','color','x','y','padding','align'],'송출 속성');
+    for(const [kind,v] of Object.entries(r.styles)){
+      const weights=kind==='scripture'?['headerWeight','bodyWeight']:[];
+      keys(v,['font','size','color','x','y','padding','align',...weights],'송출 속성');
+      for(const k of weights)if(k in v)check([400,500,600,700,800].includes(v[k]),'말씀 글자 굵기');
       if('font' in v)check(['sans-serif','serif','system-ui','Paperlogy'].includes(v.font),'글꼴');
       if('align' in v)check(['left','center','right'].includes(v.align),'정렬');
       if('color' in v)check(typeof v.color==='string'&&/^#[a-f0-9]{6}$/i.test(v.color),'색상');

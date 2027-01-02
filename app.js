@@ -4363,7 +4363,7 @@ function fridayServiceVariantForDate(dateValue = "") {
   const date = String(dateValue || "").trim().slice(0, 10);
   if (!date || date < FRIDAY_SERVICE_VARIANT_START_DATE) return null;
   if (date === "2027-01-01") return null;
-  if (date === "2027-01-08") return FRIDAY_SERVICE_VARIANTS[1];
+  if (date >= "2027-01-01") return null;
   const week = fridayWeekOfMonth(date);
   if (week === 4 && !DISTRICT_UNION_FRIDAYS.has(date)) return null;
   if ((week === 2 || week === 3) && date.slice(0, 7) !== "2026-08") return null;
@@ -4548,7 +4548,8 @@ function autoWorshipServicePayload(target = {}) {
     },
     notes: "",
   };
-  if (state.serviceAliasSupported) payload.service_alias = String(target.alias || "").trim();
+  const firstWeek = Number(target.date.slice(-2)) <= 7;
+  if (state.serviceAliasSupported) payload.service_alias = String(target.alias || (firstWeek && plan?.firstWeekAlias) || "").trim();
   return payload;
 }
 
@@ -4767,7 +4768,9 @@ function normalizeWorshipServiceType(type = {}) {
 }
 
 function normalizeWorshipService(service = {}) {
-  const typeId = worshipAppServiceTypeId(service.service_type_id);
+  // Older clients reserve the monthly slot before the corrected Friday schedule loads.
+  const typeId = service.service_type_id === "monthly" && service.source_ref?.friday_variant === "district-union"
+    ? "friday" : worshipAppServiceTypeId(service.service_type_id);
   const worshipLeader = cleanServiceAssignee(service.worship_leader);
   const praiseLeader = cleanServiceAssignee(service.praise_leader);
   const serviceDate = service.service_date;
@@ -4797,7 +4800,7 @@ function normalizeWorshipService(service = {}) {
 function normalizeWorshipServiceTitle(title = "", service = {}) {
   const text = String(title || "").trim();
   const typeId = service?.type_id || service?.service_type_id;
-  const typeName = serviceTypeDisplayName(typeId);
+  const typeName = plannedServiceName(service);
   if (serviceTypeUsesCanonicalTitle(typeId)) return typeName;
   if (!text) return "";
   return normalizeServiceDisplayName(text);
@@ -16862,6 +16865,10 @@ function openOperationsAdmin() {
       add("kind","화면",[["lyrics","가사"],["ready","풀스크린 · 환영 대기 화면"],["scripture","말씀"],["title","제목"],["song-title","곡 제목"],["title-assignee","담당자"],["component","본문"]]);
       add("font","글꼴",[["","유지"],"sans-serif","serif","system-ui","Paperlogy"]);
       add("color","색상 (#RRGGBB)","text");
+      const weights=[["","유지"],"400","500","600","700","800"];
+      const readingFields=[add("headerWeight","장절·번역본 굵기",weights),add("bodyWeight","성경 본문 굵기",weights)];
+      fields.kind.onchange=()=>readingFields.forEach(f=>f.parentElement.hidden=fields.kind.value!=="scripture");
+      fields.kind.onchange();
       for(const [k,label] of Object.entries({size:"크기 %",padding:"여백 %",x:"가로 이동 %",y:"세로 이동 %"}))add(k,label,"number");
     }else if(current==="bulletins"){
       const department=add("dept","부서",[["young-adult","청년부"],["children","어린이부"],["youth","청소년부"]]);
@@ -16899,6 +16906,7 @@ function openOperationsAdmin() {
         else delete value.url;
       }else if(current==="styles"){
         value[kind]={...value[kind],...numeric(["size","x","y","padding"])};
+        if(kind==="scripture")Object.assign(value[kind],numeric(["headerWeight","bodyWeight"]));
         for(const k of ["font","color"])if(input[k])value[kind][k]=input[k];
       }else if(current==="bulletins"){
         if(!name||from>until)throw Error("양식 이름과 적용 기간을 확인해 주세요.");
@@ -23829,6 +23837,11 @@ function serviceTypeDisplayName(typeId, names) {
   return normalizeServiceDisplayName(SERVICE_TYPE_DISPLAY_NAMES[appTypeId] || SERVICE_TYPE_LEGACY_NAMES[rawName] || rawName || appTypeId || "");
 }
 
+function plannedServiceName(service, names) {
+  const type = service.type_id || service.service_type_id;
+  return worshipPlanFor(type, service)?.displayName || serviceTypeDisplayName(type, names);
+}
+
 function serviceCustomTitle(service) {
   return String(service?.title || "").trim();
 }
@@ -24001,7 +24014,7 @@ function serviceDisplayTypeName(service) {
   if (!service) return "";
   // Every service uses one naming contract: explicit alias, then official type name.
   // Titles, dates and template variants must never invent a different display name.
-  return serviceAlias(service) || serviceTypeDisplayName(service.type_id || service.service_type_id);
+  return serviceAlias(service) || plannedServiceName(service);
 }
 
 function serviceTypeById(typeId) {
@@ -24054,7 +24067,7 @@ function parseWorshipPlans(value) {
     && (x.mode == null || ["score","lyrics"].includes(x.mode))
     && (x.asset == null || (text(x.asset) && /^assets\/[\w./-]+$/.test(x.asset) && !x.asset.includes("..")))
     && (x.songs == null || (Array.isArray(x.songs) && x.songs.length > 0 && x.songs.length <= 8 && x.songs.every(song)));
-  const valid = x => keys(x, ["from","until","variant","order","slots","ministers","team","auto","skip","rotation","hours","creationSermon"])
+  const valid = x => keys(x, ["from","until","variant","order","slots","ministers","team","auto","skip","rotation","hours","creationSermon","displayName","firstWeekAlias","output"])
     && date(x.from) && (x.until == null || (date(x.until) && x.until >= x.from))
     && ["regular","all","3355"].includes(x.variant || "regular")
     && (x.order == null || (Array.isArray(x.order) && x.order.length && x.order.every(text) && new Set(x.order).size === x.order.length))
@@ -24064,6 +24077,9 @@ function parseWorshipPlans(value) {
     && (x.rotation == null || (keys(x.rotation, ["anchor","people"]) && date(x.rotation.anchor)
       && Array.isArray(x.rotation.people) && x.rotation.people.length && x.rotation.people.every(text)))
     && (x.hours == null || (keys(x.hours, ["start","end"]) && [x.hours.start,x.hours.end].every(v => typeof v === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(v)) && x.hours.start < x.hours.end))
+    && (x.displayName == null || text(x.displayName))
+    && (x.firstWeekAlias == null || text(x.firstWeekAlias))
+    && (x.output == null || ["chromakey","clean"].includes(x.output))
     && (x.creationSermon == null || text(x.creationSermon))
     && (x.team == null || text(x.team)) && (x.auto == null || typeof x.auto === "boolean")
     && (x.skip == null || (Array.isArray(x.skip) && x.skip.every(date)));
@@ -26142,6 +26158,7 @@ function renderServerWorshipPlans(types) {
         ...(plan.creationSermon ? ["새 예배 설교 · " + plan.creationSermon] : []),
         ...(plan.rotation ? ["교대 · " + plan.rotation.people.join(" → ")] : []),
         ...(plan.slots || []).map(slot => [slot.label, slot.person, slot.mode === "score" ? "악보" : slot.mode === "lyrics" ? "가사" : "", slot.text, slot.asset, slot.songs?.map(song => [song.title,song.form].filter(Boolean).join(" ")).join(" + ")].filter(Boolean).join(" · ")),
+        ...[plan.displayName,plan.firstWeekAlias && "첫 주 · "+plan.firstWeekAlias,plan.output].filter(Boolean),
         ...(plan.auto === false ? ["자동 생성 꺼짐"] : []),
         ...(plan.skip || []).map(day => day + " 자동 생성 제외"),
       ];

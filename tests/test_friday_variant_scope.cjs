@@ -3,11 +3,11 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname, '../app.js'), 'utf8');
-const context = {parseLocalDate: value => new Date(`${value}T12:00:00`)};
+const context = {state:{},toLocalDateStr:v=>v,serviceTypeById:()=>null,parseLocalDate: value => new Date(`${value}T12:00:00`)};
 vm.createContext(context);
 vm.runInContext(source.slice(source.indexOf('const FRIDAY_SERVICE_VARIANT_START_DATE'),
   source.indexOf('const ALL_GENERATION_MAIN_PRAISE_SERVICE_ALIAS')), context);
-for (const name of ['fridayWeekOfMonth', 'fridayServiceVariantForDate', 'autoFridayServiceTarget']) {
+for (const name of ['annualServiceRule','fridayScheduleChoice','fridayVariantTarget','fridayWeekOfMonth', 'fridayServiceVariantForDate', 'autoFridayServiceTarget']) {
   const start = source.indexOf(`function ${name}(`);
   assert.ok(start >= 0);
   vm.runInContext(source.slice(start, source.indexOf('\n}\n', start) + 2), context);
@@ -27,12 +27,14 @@ for (const date of ['2026-07-17','2026-09-11','2026-09-18','2026-10-09',
 }
 assert.equal(context.fridayServiceVariantForDate('2026-09-13'), null);
 assert.equal(context.fridayServiceVariantForDate('2026-07-03'), null);
-for (const date of ['2026-08-07', '2026-09-04', '2026-10-02', '2027-01-08']) {
+for (const date of ['2026-08-07', '2026-09-04', '2026-10-02']) {
   const target = context.autoFridayServiceTarget(date);
   assert.equal(target.typeId, 'monthly');
   assert.equal(target.alias, '온세대 월삭예배', date);
 }
 assert.equal(context.autoFridayServiceTarget('2027-01-01'), null);
+assert.equal(context.autoFridayServiceTarget('2027-01-08').typeId,'friday');
+assert.equal(context.autoFridayServiceTarget('2027-02-05').typeId,'friday');
 assert.equal(context.fridayServiceVariantForDate('2026-12-25'), null);
 assert.deepEqual(structuredClone(context.autoFridayServiceTarget('2026-12-25')),
   {typeId:'special',date:'2026-12-25',alias:'성탄예배',sourceRef:{start_time:'10:30'}});

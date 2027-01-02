@@ -4190,6 +4190,7 @@ function annualPresenterStyle(style) {
   number("x",-20,20,"cqw");
   number("y",-20,20,"cqh");
   number("padding",0,20,"cqw");
+  for(const field of ["headerWeight","bodyWeight"])if([400,500,600,700,800].includes(style?.[field]))rules.push([field,style[field]]);
   if (["sans-serif","serif","system-ui","Paperlogy"].includes(style?.font)) rules.push(["font",style.font]);
   if (["left","center","right"].includes(style?.align)) rules.push(["align",style.align]);
   if (typeof style?.color==="string" && /^#[a-f0-9]{6}$/i.test(style.color)) rules.push(["color",style.color]);

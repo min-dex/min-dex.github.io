@@ -41,15 +41,30 @@ assert.equal(presenterServiceUsesChromakey({...regularFriday,date:'2026-12-18',a
 assert.equal(presenterServiceUsesChromakey({...regularFriday,source_ref:{presenter_output_context:'clean'}}),false);
 assert.equal(autoFridayServiceTarget('2027-01-01'),null);
 assert.ok(!autoUpcomingPublicServiceTargets(new Date(2026,11,28,12)).some(t=>t.date==='2027-01-01'));
-assert.equal(autoFridayServiceTarget('2027-01-08').typeId,'monthly');
+assert.equal(autoFridayServiceTarget('2027-01-08').typeId,'friday');
 const savedTypes=state.serviceTypes;
 const fridayRule={from:'2028-01-01',weeks:['monthly','regular','regular','regular','regular'],dates:{'2028-01-07':'skip','2028-01-14':'3355'}};
 state.serviceTypes=[normalizeWorshipServiceType({id:'fri',config:{fridayScheduleV1:fridayRule}})];
 assert.equal(autoFridayServiceTarget('2028-01-07'),null);
 assert.equal(autoFridayServiceTarget('2028-01-14').sourceRef.friday_variant,'3355');
 assert.equal(autoFridayServiceTarget('2028-02-04').typeId,'monthly');
-assert.equal(autoFridayServiceTarget('2027-01-08').typeId,'monthly');
+assert.equal(autoFridayServiceTarget('2027-01-08').typeId,'friday');
 assert.throws(()=>{fridayRule.dates['2028-01-08']='skip';autoFridayServiceTarget('2028-01-07')},/INVALID_FRIDAY_SCHEDULE/);
+state.serviceTypes=[
+ ['wed',{displayName:'수요기도회',firstWeekAlias:'온세대 월삭예배'}],
+ ['young_adult',{from:'2027-01-10',displayName:'주일예배 [4부] · 청년부',output:'chromakey'}],
+ ['sunday-afternoon',{auto:false}],
+].map(([id,fields])=>normalizeWorshipServiceType({id,config:{worshipPlansV1:[{from:'2027-01-01',...fields}]}}));
+const previousAliasSupport=state.serviceAliasSupported;
+state.serviceAliasSupported=true;
+assert.equal(autoWorshipServicePayload({typeId:'wednesday',date:'2027-02-03'}).service_alias,'온세대 월삭예배');
+assert.equal(autoWorshipServicePayload({typeId:'wednesday',date:'2027-02-10'}).service_alias,'');
+assert.equal(serviceDisplayTypeName({type_id:'wednesday',date:'2027-02-10'}),'수요기도회');
+assert.equal(worshipPlanAllowsTarget({typeId:'sunday-afternoon',date:'2027-01-10'}),false);
+assert.equal(worshipServiceOutputContext({type_id:'young-adult',date:'2027-01-03'}),'');
+assert.equal(worshipServiceOutputContext({type_id:'young-adult',date:'2027-01-10'}),'chromakey');
+assert.equal(normalizeWorshipService({service_type_id:'monthly',service_date:'2027-01-08',source_ref:{friday_variant:'district-union'}}).type_id,'friday');
+state.serviceAliasSupported=previousAliasSupport;
 state.serviceTypes=savedTypes;
 assert.equal(serviceStartSortMinutes({type_id:'wednesday',date:'2027-12-29'}),1170);
 const christmasTargets=autoUpcomingPublicServiceTargets(new Date(2026,11,21,12)).filter(t=>t.date==='2026-12-25');
