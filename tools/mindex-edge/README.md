@@ -934,8 +934,8 @@ URL 접근 차단을 이 도구만으로 수행할 수 없다.
 legacy-fence.sql로 차단한다. 기기 토큰은 개인 초안의 접근 범위를 결정한다.
 
 * 참고자료 링크 생성·일괄 수정·삭제, 과거 예배 인도자, 예배 유형 기본값이 대상이다.
-  인도자는 updated_at, 기본값은 config로 충돌을 검사한다. 링크는 기존 앱처럼
-  같은 링크의 순차 편집에 마지막 저장값을 사용한다. 삭제된 링크의 일괄 갱신은 거부한다.
+  인도자는 updated_at, 기본값은 config로 충돌을 검사한다. 링크는 새 앱의 이전 값 토큰으로
+  항목별 변경과 목록 구성을 검사한다. 구버전 호환 기간은 아래 전환 절차를 따른다. 삭제된 링크의 일괄 갱신은 거부한다.
 * 전환 전 export-dirty.sql과 applyEditorPage 또는 syncBatch로 변경분을 반영한다.
   원본 차단과 마지막 수신 확인을 마친 뒤에만 beginRollbackWindow를 시작한다.
   기존 실험 DB에 새 기록 테이블이 없으면 새 격리 복제본에서 시작한다.
@@ -1067,7 +1067,9 @@ Range를 검증한 후 예배 저장 경로에서 연결한다.
 - 초기화 순서는 테이블 생성, 모든 저장 경로에서 `WORSHIP_LIST=build`로
   동시 기록, 관리용 연결에서 `backfillWorshipList(APP)` 실행, 현재 heads와
   id·revision 일치 및 목록 결과 대조, 그 뒤 `WORSHIP_LIST=1`로 읽기 전환이다.
-  동기화 Pages와 기본 Worker에 동일하게 설정한다. 초기화 함수는 HTTP로 노출하지 않는다.
+  동기화 Pages와 기본 Worker, 예약 생성용 scheduled-gateway에도 동일하게 설정한다.
+  예약 생성 활성화 전 test-worship-schedule.mjs로 인덱스 비활성·구축·조회 단계에서
+  동시 생성과 오래된 설정으로 거부된 요청이 목록에 미치는 영향을 확인한다. 초기화 함수는 HTTP로 노출하지 않는다.
   비활성화하려면 플래그를 제거한다. 기존 저장 및 원복 경로는 테이블 없이 동작한다.
 - 저장 시 변경된 예배마다 목록 한 행을 동일 트랜잭션에서 갱신한다. 삭제도 함께
   처리한다. 구버전 저장 등으로 요약이 누락되거나 버전이 다르면 그 건만 원본에서
@@ -1177,3 +1179,180 @@ D1 모드에서 예배 추가 창을 열 때 최근 30초 내 성공한 REST 응
 재시도하고 64건의 본문·목록·원복 기록 버전을 대조했다. 수정본 최장 6925ms 중
 약 5820ms는 POST 전 대기였고 POST Worker 경과 시간은 405ms였다.
 첫 실행 표본이 적고 회선 편차가 커서 CPU 초과 해소나 체감 속도 향상은 확정하지 않는다.
+
+### 예배 예약 실행
+
+이 경로는 다음 통합 배포 후보이며 Pages만 배포해서는 실행되지 않는다.
+기본 gateway.jsonc는 기존 preflight 검사용으로 유지한다. 앱/게이트웨이 동일
+후보에서 다음을 검사한다. 빌드 도구는 tools/builddeps의 고정 Terser 5.44.0,
+격리 검사는 Node 24, Miniflare 5.20261208.1과 esbuild 0.28.2를 사용한다.
+이 디렉터리에서 실행한다. 생성 파일과 운영 설정은 커밋하지 않는다.
+
+```sh
+node build-worship-engine.cjs
+node test-worship-schedule.mjs
+node test.mjs
+node test-edge-gateway.mjs
+./cf-mindex deploy --dry-run --config .cache/gateway-scheduled.jsonc --outdir .cache/bundle
+```
+
+- 빌드는 앱의 날짜·특수 예배 판정, 생성 행, 담당자와 문서 구성 함수에서
+  참조하는 선언만 묶는다. 브라우저 초기화와 접속 코드는 실행하지 않는다.
+  곡 DB 조회와 화면 렌더링은 앱 담당이다. 서버는 편집기와 같은 초기 저장
+  범위를 따른다. 일반 예배는 달력 담당자와 이전 부서 광고 등 초기 자료를
+  저장하고 어린이부에는 준비된 전체 기본 행과 봉헌 영상을 포함한다.
+- 공개 HTTP 생성 경로를 추가하지 않는다. 예약 실행의 진입점은
+  scheduled-gateway.mjs다. 배포 조정자는 실제 활성 게이트웨이 설정의 기존
+  경로·바인딩·변수를 보존한다. 생성된 검사 config는 비공개·off 상태다.
+  활성 설정에 진입점과 30분 주기 Cron Trigger를 함께 반영한다. 배포 전
+  CUTOVER=active, ROLLBACK_CAPTURE=1, BULLETIN_CLOCK=1, 열린 원복 기록과
+  직접 편집 카운터를 확인한다. 앱에는 server_schedule 인식 코드가 필요하다.
+- WORSHIP_AUTOMATION=preview로 먼저 비교한다. 이때 자동 저장은 앱이
+  담당한다. 예약 로그의 날짜·유형·건수, 실제 CPU·쿼리 한도, 특수 예배와
+  이전 광고 복사, 빈 교회력 보류를 확인한다. 진행 중인 구버전 생성이 끝난 뒤
+  server로 전환한다. server에서는 구 앱의 새 자동 생성 요청을 거절하고
+  수동 작성과 기존 요청 재확인은 유지한다. 활성 전환 후 첫 생성과 다음 주기의
+  중복 부재, 앱 재조회와 worship_replay를 확인한다. off로 원복하면 다시
+  앱이 담당한다. 생성한 예배는 삭제하지 않는다.
+- 한 회차의 ID는 날짜·예배 종류·특별예배 별칭으로 고정한다. 원복 기록에만
+  남은 동일 ID도 재사용하지 않는다. 자동 생성 도중 달력·예배·직접 설정이
+  바뀌면 bulletin_clock 및 reverse_direct_count 조건이 revision 삽입을
+  차단한다. 현재 실행을 멈추고 다음 실행에서 다시 계산한다. 개별 입력 오류는
+  독립된 다른 서비스의 제출을 막지 않는다. 재시도는 현재 시각과 최신 원본을
+  사용한다. 일요일 교회력 행이 없으면 해당 날짜의 자동 생성을 보류한다.
+
+## 공통 운영 기능 통합 배포 후보
+
+위 예배 자동 생성 후보와 함께 다음 통합 배포에서 적용한다. 개별 배포나
+운영 데이터 재작성은 하지 않는다. 하드코딩 입례송 후보는 제외한다.
+
+1. 기존 gateway의 경로, 변수, 바인딩과 30분 예배 트리거를 유지한다.
+   로컬 격리 검사로 아래 명령을 실행하고 통합 SHA의 전체 검사도 통과한다.
+2. 원복 창과 reverse_retired가 준비된 APP D1에서 백업과 충돌 여부를 확인한 뒤
+   operations.sql을 적용한 다음 policy.sql을 적용한다. 테이블과 트리거를 확인한다. 기존 자료를
+   수정하지 않는다. ops_policy만 사람이 관리하는 원본이다.
+3. scheduled-gateway.mjs를 먼저 반영한다. EDIT_GUARDS는 호환 모드로 두고
+   운영 설정 권한은 아래 관리 키 절차를 따른다. OPERATIONS_INDEX=1과 별도 Cron Trigger `*/5 * * * *`를 등록한다.
+   5분 트리거는 집계 전용이다. 운영 설정을 읽는 API에는 별도의 쓰기 경로가 없다.
+   기존 일정 생성은 위의 preview 검증을 거친다.
+4. 달력·주보 응답, 구버전 읽기, 홈과 배경 집계의 CPU·D1 비용 및 오류를 확인한다.
+   Web과 설치 앱을 갱신한 뒤 같은 칸 동시 수정 차단, 서로 다른 칸 저장,
+   말씀 메모, 링크 순서와 삭제, 직접 입력한 주보 호수 및 송출 상태를 확인한다.
+   구버전 저장 종료 시 EDIT_GUARDS=required로 이전 값 없는 갱신과 삭제를 막는다.
+   적용 후 브라우저 두 세션과 실제 설치 앱에서 다시 확인한다.
+5. 원복 시 먼저 EDIT_GUARDS를 해제한다. 집계에 문제가 있으면 5분 트리거를 제거하고
+   OPERATIONS_INDEX를 끈다. 이때 연간 정책도 기본값으로 돌아간다. 웹과 설치 앱
+   호환성을 확인한 뒤 gateway를 되돌린다. ops_policy와 원본, 원복 기록은 보존한다.
+   기존 DB 트리거는 플래그와 독립적이므로 원복 때 쓰기 비용과 동작도 확인한다.
+
+```sh
+node tests/test_operations.mjs
+python3 tests/smoke_operations_admin.py
+cd tools/mindex-edge
+node test-operations.mjs
+node test-edge-gateway.mjs
+node test-worship-schedule.mjs
+```
+
+### 연간 운영 정책
+
+ops_policy의 year는 민간력 연도, rules는 JSON 객체다. 검토된 변경만
+운영자가 기존 rules와 대조해 저장한다. 추가 일정은 읽기 전용으로 표시하고
+부서 기도자나 날짜 원본을 생성하지 않는다. exclude는 해당 날짜의 자동 절기만
+제외한다. advent는 해당 연도의 대림절 첫 주일이다. 다음은 가상 예시다.
+
+```json
+{"events":[{"date":"2027-05-02","label":"기념 주일"}],"exclude":[],
+ "advent":"2027-11-28","bulletins":{"young-adult":{
+ "anchors":{"2027-01-03":1},"profile":{"brand":"예시 부서"},
+ "backgrounds":{"2027-05-02":"example.png"}}}}
+```
+
+부서는 young-adult, children, youth를 사용한다. profile에는 brand, church,
+notices, staff, motto, verse, website, address, meeting, welcome을 지정할 수 있다.
+연도별 기본값 위에 기존 공통 입력과 명시적 빈 값을 보존한다. 부서별 연간 일정에서
+집회 없는 날을 빼고 날짜를 중복 제거한다. 저장된 호수와 월별 공통 일정을 존중한다.
+이전 데이터 표시와 오프라인 캐시를 위해 기존 앱의 기본값 경로도 유지한다.
+
+### 편집과 집계
+
+교회력은 셀별로, 말씀과 링크는 항목별로 _edit를 읽어 _expected로 보낸다.
+링크 전체 순서 저장은 목록 구성과 모든 항목을 확인하고 한 번에 기록한다.
+EDIT_CONFLICT는 재조회 후 사용자 입력을 대조한다. 부서 담당자와 예배는
+기존 atomic save를 사용한다. 이 검사는 편집 충돌 방지용이며 인증 수단이 아니다.
+
+매 주기 최대 32개의 변경 문서와 R2 객체 하나를 점검한다. 집계가 완성되기 전에는
+기존 조회를 사용한다. 현재 버전이 바뀌면 ops_summary를 무효화한다.
+공개 응답은 그룹 기준 곡 수, 성경 역본, 최근 편집 식별자와 시각으로 제한한다.
+찬양 brief의 title_index=1은 제목과 초성 검색 후보를 추가한다. 가사 검색과
+입력 중 순위 결정, 오프라인 조회와 송출은 앱에 남긴다.
+
+운영자 전용 ops_summary.report_json은 정규화된 제목 중복 후보, 곡 ID별 사용
+예배 수, 현재 예배·찬양·주보·템플릿·미디어 문서에서 찾지 못한 경로를 제공한다.
+ops_media_check는 R2 크기, MIME, SHA-256 검사 결과와 시각을 기록한다.
+review는 네트워크 오류도 포함하므로 재확인한다. 이전 버전·개인 초안·외부 링크·
+오프라인 참조와 문장 안의 경로는 누락될 수 있다. 삭제나 곡 병합은 수행하지 않는다.
+
+### 연간 운영 설정 관리자와 버전 복원
+
+동일 통합 후보에 포함한다. operations.sql 다음에 policy.sql을 적용하면 기존
+ops_policy를 최초 이력으로 보존하고 연도별 변경을 ops_history에 추가한다.
+전체 설정의 기준 리비전은 그 해의 최신 이력 번호다. 동일 기준에서 두 번
+저장하면 뒤의 요청은 409로 거절된다. 예배 자동 생성은 최초 조회 후
+정책 이력이 바뀌면 원자적 저장 단계에서 중지하고 다음 주기에 다시 계산한다.
+정책 이력은 연간 설정으로 한정한다. 개별 예배, 예배 유형의 worshipPlansV1,
+찬양 원본, 기존 공통 주보 템플릿에는 각각 기존 저장 경로를 유지한다.
+
+- 게이트웨이에 OPERATIONS_INDEX=1과 독립적인 Worker secret
+  POLICY_ADMIN_KEY를 설정한다. 운영자가 안전한 난수로 만든 32바이트 이상 키를
+  32~256자의 인코딩된 문자열로 등록한다. 앱 번들, 공개 설정, 로그, 채팅에는
+  키를 넣지 않는다. 리모컨 권한과 별개다. 미설정 시 관리자 API는 차단된다.
+  운영자가 바뀌면 키도 교체한다. 설정 본문은 앱에서 읽으므로 비밀을 넣지 않는다.
+- 홈의 운영 → 운영 설정에서 적용 연도와 키를 입력하고 조회한다. 설정 영역별
+  입력칸의 ‘편집본에 반영’은 로컬 편집만 한다. 변경 비교 후 변경 저장을 누른다.
+  저장 후 별도 조회가 일치해야 완료를 표시한다. 창을 닫으면 관리 키를 지운다.
+- 버전 선택 → 이력 비교 → 이 버전 복원은 해당 연도의 전체 설정을 새 버전으로
+  저장한다. 이후의 기록도 보존된다. ‘설정 전 기본값’은 빈 연간 설정이다.
+  편집 충돌 시 편집 내용을 따로 보존하고 재조회한 다음 변경점을 대조한다.
+- 서버 예약 작업은 다음 실행에서 읽는다. 앱은 예배 유형과 연결 자료를 다시
+  읽어야 한다. 송출 중 화면을 원격으로 변경하지 않는다. 현장에서는 송출 종료 후
+  앱을 다시 열고 미리보기와 출력 창을 대조한다.
+- 원복은 필요한 연도별 이력을 먼저 복원하고 관리자 키를 해제한다. 이전
+  게이트웨이로 복귀할 때도 ops_history와 연간 정책을 보존한다. 예배 생성을
+  서버에 위임한 상태에서 OPERATIONS_INDEX만 끄면 연간 제외 조건도 해제되므로
+  자동 생성을 먼저 preview로 전환하고 구 앱의 자동 생성 여부까지 확인한다.
+
+설정 키가 없으면 기존 동작을 따른다. features의 autoCreate, special, styles,
+layouts는 각각 해당 연도 신규 예배 자동 생성, 추가 예배 규칙, 송출 스타일,
+신규 주보 지면 사용 여부다. 기존 앱이 실행 중일 때 자동 생성을 제어하려면
+WORSHIP_AUTOMATION=server 전환과 구버전 차단을 먼저 완료한다.
+
+- special 배열의 한 항목은 date, from, until, weekday(일 0~토 6),
+  week(월중 1~7일이 1주), contains(교회 일정 문구) 조건을 모두 만족할 때
+  적용한다. all은 온세대 여부, friday는 monthly, culture, 3355, district-union,
+  regular, skip 중 하나다. 같은 조건이 겹치면 뒤의 명시 값이 우선한다.
+  skip 배열은 제외할 기존 유형 ID를 합산한다. 기존 생성 후보 범위에서만 작동한다.
+- styles는 lyrics, scripture, title, song-title, title-assignee, component,
+  liturgical-body, title-content의 텍스트 영역에 적용한다. font는 sans-serif,
+  system-ui, serif, Paperlogy를 지원한다. color는 6자리 HEX, align은 left,
+  center, right다. size(1~10), padding(0~20), x(-20~20)는 화면 너비의
+  백분율이고 y(-20~20)는 높이의 백분율이다. 줄 넘침 방지와 개별 요소의 전용
+  스타일은 유지한다. 영상·이미지·악보에는 적용하지 않는다.
+- bulletins의 부서별 layouts에 이름, 적용 기간, 기반 디자인과 frames를
+  지정한다. 기간은 시작일 순으로 겹치지 않게 등록한다. 같은 이름과 기간으로
+  여러 요소를 편집할 수 있다. x, y, w, h는 mm 단위다. 기존 요소를 재배치하고
+  크기, 정렬, 표시 여부를 바꾼다. 새로운 요소 종류는 별도 구현이 필요하다.
+  저장본과 로컬 초안에는 자동 적용하지 않는다.
+
+아래 예시는 관리 화면의 각 영역에 해당하는 부분만 편집한다.
+
+```json
+{
+  "features":{"special":true,"styles":true,"layouts":true,"autoCreate":true},
+  "special":[{"weekday":0,"week":3,"contains":"연합","all":true},
+             {"weekday":5,"week":3,"friday":"3355"}],
+  "styles":{"lyrics":{"font":"sans-serif","size":4,"y":-2,"color":"#ffffff"}},
+  "bulletins":{"young-adult":{"layouts":[{"name":"상반기","from":"2027-01-01",
+    "until":"2027-06-30","design":"simple","frames":[{"id":"news","x":10,"w":110}]}]}}
+}
+```

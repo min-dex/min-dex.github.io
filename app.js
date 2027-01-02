@@ -3885,6 +3885,9 @@ function writePersistentBibleChapterCache(translationId, bookCode, chapter, rows
 }
 
 async function fetchCachedSupabasePaged(table, select = "*", buildQuery = (query) => query, options = {}) {
+  // Service plans decide whether automatic creation is allowed. A cached
+  // catalogue must never create services after a server-side cancellation.
+  if (table === "mindex_worship_service_types") return fetchSupabasePaged(table, select, buildQuery);
   const cacheKey = options.cacheKey || select;
   const cached = readStaticSupabaseCache(table, cacheKey);
   if (cached) return cached;
@@ -4226,6 +4229,17 @@ function nurseryWorshipAutoGenerationEnabled() {
   return ministryWorshipAutoGenerationEnabled("nursery");
 }
 
+function worshipPlanForTarget(target) {
+  return worshipPlanFor(target.typeId, { ...target, type_id: target.typeId, _worshipSourceRef: target.sourceRef });
+}
+
+function worshipPlanAllowsTarget(target) {
+  const raw = serviceTypeById(target.typeId)?._worshipConfig?.worshipPlansV1;
+  if (raw !== undefined && !parseWorshipPlans(raw).length) return false;
+  const plan = worshipPlanForTarget(target);
+  return plan?.auto !== false && !plan?.skip?.includes(target.date);
+}
+
 function autoUpcomingPublicServiceTargets(baseDate = new Date()) {
   const now = serviceBaseDateTime(baseDate);
   const today = upcomingServiceBaseDate(baseDate);
@@ -4239,7 +4253,7 @@ function autoUpcomingPublicServiceTargets(baseDate = new Date()) {
     const offset = weekday === 0 && today.getDay() !== 0 ? 7 : weekday;
     date.setDate(weekStart.getDate() + offset);
     if (date < today) date.setDate(date.getDate() + 7);
-    const range = SERVICE_TIME_WINDOWS[serviceTypeId];
+    const range = worshipPlanFor(serviceTypeId, toLocalDateStr(date))?.hours || SERVICE_TIME_WINDOWS[serviceTypeId];
     const isToday = toLocalDateStr(date) === toLocalDateStr(now);
     const nowTime = `${now.getHours()}:${String(now.getMinutes()).padStart(2, "0")}`;
     const serviceHasEnded = isToday
@@ -4250,9 +4264,15 @@ function autoUpcomingPublicServiceTargets(baseDate = new Date()) {
   };
 
   const wednesday = nextDateForWeekday(3, "wednesday");
-  const wednesdayStart = wednesdayStartTime(wednesday);
+  const wednesdayStart = worshipPlanFor("wednesday", wednesday)?.hours?.start || wednesdayStartTime(wednesday);
   const friday = nextDateForWeekday(5, "friday");
-  const fridayTarget = autoFridayServiceTarget(friday);
+  let fridayTarget;
+  try {
+    fridayTarget = autoFridayServiceTarget(friday);
+  } catch (error) {
+    if (error.message !== "INVALID_FRIDAY_SCHEDULE") throw error;
+    console.warn("금요 예배 자동 생성을 보류했습니다.", error.message);
+  }
   const sunday = nextDateForWeekday(0, "sunday-main");
   const integratedSunday = isAllGenerationsWorshipDate(sunday);
   const skippedSundayServiceTypes = calendarSkippedServiceTypesForDate(sunday);
@@ -4279,6 +4299,9 @@ function autoUpcomingPublicServiceTargets(baseDate = new Date()) {
     target
     && AUTO_UPCOMING_PUBLIC_SERVICE_TYPES.includes(target.typeId)
     && target.date
+    && annualServiceRule(target.date).enabled
+    && !annualServiceRule(target.date).skip.includes(target.typeId)
+    && worshipPlanAllowsTarget(target)
     && !skippedSundayServiceTypes.has(target.typeId)
     && !(integratedSunday && INTEGRATED_SUNDAY_SKIP_SERVICE_TYPES.has(target.typeId)));
 }
@@ -4363,13 +4386,40 @@ function fridayServiceVariantForDate(dateValue = "") {
   return FRIDAY_SERVICE_VARIANTS[week] || null;
 }
 
+// A date override wins over the week-of-month rule. An invalid active
+// calendar must not silently create a regular gathering on a cancelled date.
+function fridayScheduleChoice(date) {
+  const config = serviceTypeById("friday")?._worshipConfig?.fridayScheduleV1;
+  if (config === undefined) return undefined;
+  const validDay = day => typeof day === "string" && /^\d{4}-\d\d-\d\d$/.test(day)
+    && Number.isFinite(Date.parse(day)) && new Date(day).toISOString().slice(0, 10) === day;
+  const allowed = new Set(["regular", "skip", ...Object.values(FRIDAY_SERVICE_VARIANTS).map(v => v.key)]);
+  if (!validDay(config?.from) || (config.until != null && (!validDay(config.until) || config.until < config.from))
+    || !Array.isArray(config.weeks) || config.weeks.length !== 5 || !config.weeks.every(v => allowed.has(v))
+    || !config.dates || typeof config.dates !== "object" || Array.isArray(config.dates)
+    || !Object.entries(config.dates).every(([day, choice]) => validDay(day) && fridayWeekOfMonth(day)
+      && day >= config.from && (!config.until || day <= config.until) && allowed.has(choice))) {
+    throw Error("INVALID_FRIDAY_SCHEDULE");
+  }
+  if (date < config.from || (config.until && date > config.until)) return undefined;
+  return config.dates[date] || config.weeks[fridayWeekOfMonth(date) - 1];
+}
+
 function autoFridayServiceTarget(date = "") {
+  const choice = annualServiceRule(date).friday || fridayScheduleChoice(date);
+  if (choice === "skip") return null;
+  if (choice === "regular") return { typeId: "friday", date };
+  if (choice) return fridayVariantTarget(date, Object.values(FRIDAY_SERVICE_VARIANTS).find(v => v.key === choice));
   if (date === "2027-01-01") return null;
   if (date === "2026-12-25") {
     return { typeId: "special", date, alias: "성탄예배", sourceRef: { start_time: "10:30" } };
   }
   const variant = fridayServiceVariantForDate(date);
   if (!variant) return { typeId: "friday", date };
+  return fridayVariantTarget(date, variant);
+}
+
+function fridayVariantTarget(date, variant) {
   return {
     typeId: variant.typeId,
     date,
@@ -4398,8 +4448,27 @@ function calendarTextForDate(date) {
     .join(" ");
 }
 
+function annualServiceRule(value) {
+  const date = toLocalDateStr(value);
+  const policy = state.annualPlans?.[date?.slice(0,4)];
+  const result = {skip:[], enabled:policy?.features?.autoCreate !== false};
+  if (!policy?.special || policy.features?.special === false || !date) return result;
+  const day = parseLocalDate(date);
+  const schedule = compactSearchValue(calendarTextForDate(date));
+  for (const rule of policy.special) {
+    if ((rule.date && rule.date !== date) || date < rule.from || date > rule.until ||
+        (rule.weekday != null && day.getDay() !== rule.weekday) ||
+        (rule.week && Math.ceil(day.getDate()/7) !== rule.week) ||
+        (rule.contains && !schedule.includes(compactSearchValue(rule.contains)))) continue;
+    if (rule.all != null) result.all = rule.all;
+    if (rule.friday) result.friday = rule.friday;
+    if (rule.skip) result.skip.push(...rule.skip);
+  }
+  return result;
+}
+
 function isAllGenerationsWorshipDate(date) {
-  return isAllGenerationsWorshipContext(calendarTextForDate(date));
+  return annualServiceRule(date).all ?? isAllGenerationsWorshipContext(calendarTextForDate(date));
 }
 
 const CALENDAR_SERVICE_SKIP_CONTEXTS = [
@@ -4472,6 +4541,7 @@ function worshipServiceExistsForTarget(target = {}) {
 
 function autoWorshipServicePayload(target = {}) {
   const typeId = worshipAppServiceTypeId(target.typeId);
+  const plan = worshipPlanForTarget(target);
   const persistedAt = new Date().toISOString();
   const sourceRef = target.sourceRef && typeof target.sourceRef === "object" ? target.sourceRef : {};
   const payload = {
@@ -4487,6 +4557,7 @@ function autoWorshipServicePayload(target = {}) {
     source_kind: "mindex",
     source_ref: {
       created_from: "mindex_auto_schedule",
+      ...(plan ? { worship_plan_from: plan.from } : {}),
       app_service_type_id: typeId,
       auto_generated: true,
       ...sourceRef,
@@ -4515,6 +4586,7 @@ function worshipAppServiceTypeId(typeId) {
 async function loadWorshipData() {
   const [types, services] = await window.MINDEX_SERVICE_ENTRY.readInitialLists();
 
+  state.annualPlans = types[0]?.annual_plans || {};
   const resolvedTypes = types.length ? types : defaultWorshipServiceTypes();
   state.serviceTypes = resolvedTypes.map(normalizeWorshipServiceType);
   serviceEditHistory.clear();
@@ -4571,7 +4643,7 @@ async function loadWorshipData() {
   // state and clearing load flags. Do not rebuild all home cards immediately
   // before that same final render; other modules keep their intermediate view.
   if (!prioritizedPresenterSongLoad && state.module !== "home") render();
-  void hydrateSupplementalWorshipDataAfterInitialRender().catch((error) => {
+  void hydrateSupplementalWorshipDataAfterInitialRender(types.length > 0 && !types.some(type => type.server_schedule === true)).catch((error) => {
     console.warn("Could not hydrate supplemental worship data.", error);
   });
   if (
@@ -4601,7 +4673,7 @@ async function loadWorshipData() {
   }
 }
 
-async function hydrateSupplementalWorshipDataAfterInitialRender() {
+async function hydrateSupplementalWorshipDataAfterInitialRender(hasServerTypes = false) {
   const [templates, templateItems] = await Promise.all([
     fetchCachedSupabasePaged("mindex_worship_templates", "*", (query) =>
       query.order("template_level", { ascending: true }).order("name", { ascending: true })).catch((error) => {
@@ -4618,7 +4690,7 @@ async function hydrateSupplementalWorshipDataAfterInitialRender() {
   state.worshipTemplates = templates;
   state.worshipTemplateItems = templateItems;
 
-  if (!WORSHIP_EMERGENCY_TODAY_ONLY) {
+  if (hasServerTypes && !WORSHIP_EMERGENCY_TODAY_ONLY) {
     const autoServices = await ensureUpcomingPublicWorshipServices();
     if (autoServices.length) state.services = sortServicesByDate([...state.services, ...autoServices]);
   }
@@ -5280,6 +5352,7 @@ async function loadReferenceLinksOnce({ silent = false } = {}) {
 function normalizeReferenceLink(row = {}) {
   return {
     id: row.id || createLocalId(),
+    ...(row._edit ? {_edit:row._edit} : {}),
     title: row.title || "",
     url: row.url || "",
     group_name: row.group_name || row.group || row.category || "",
@@ -5327,16 +5400,28 @@ async function loadCalendarData({ silent = false, refresh = false } = {}) {
   }
 }
 
+async function readCalendarPlan(client, rows) {
+  if (!["d1","local-d1"].includes(window.MINDEX_BACKEND) || !client.rpc) return null;
+  const years = [...new Set(rows.map(row => Number(row.date?.slice(0,4))).filter(Boolean))];
+  const plan = await client.rpc("get_calendar_plan_v1", {years});
+  if (plan.error) throw plan.error;
+  return plan.data;
+}
+
 async function loadCalendarDataOnce({ silent = false } = {}) {
   if (!state.client) return;
   state.calendarLoading = true;
   state.calendarError = "";
   try {
-    const { data, error } = await fetchAllRows(() => state.client
+    const client = state.client;
+    const { data, error } = await fetchAllRows(() => client
       .from("mindex_sunday_calendar")
       .select("*")
       .order("date").order("id"));
     if (error) throw error;
+    const plan = await readCalendarPlan(client, data || []);
+    if (state.client !== client) return;
+    state.calendarPlan = plan;
     state.calendarData = data || [];
     state.searchCache.global.clear();
     state.calendarLoaded = true;
@@ -5663,8 +5748,14 @@ async function saveCalendarCellOnce(id, field, value, options = {}) {
     if (DEPARTMENT_ASSIGNEE_FIELDS.has(field)) {
       await departmentCalendarSave(row, field, value, previousValue);
     } else {
-      const { error } = await publishClient.from("mindex_sunday_calendar").update({ [field]: value }).eq("id", id);
+      const expected = row._edit?.[field];
+      const query = publishClient.from("mindex_sunday_calendar").update({ [field]: value, ...(expected ? {_expected:expected} : {}) }).eq("id", id);
+      const { data, error } = await (expected ? query.select("*").single() : query);
       if (error) throw error;
+      if (expected) {
+        if (!data?._edit?.[field]) throw Error("일정 저장 결과를 확인하지 못했습니다.");
+        row._edit[field] = data._edit[field];
+      }
     }
     row[field] = value;
     if (saves.get(key) === token) {
@@ -5678,7 +5769,7 @@ async function saveCalendarCellOnce(id, field, value, options = {}) {
     if (saves.get(key) === token) {
       saves.delete(key);
       if (cell) {
-        if (cell.textContent.replace(/\n/g, " ").trim() === value) cell.textContent = previousValue;
+        if (error?.code !== "EDIT_CONFLICT" && cell.textContent.replace(/\n/g, " ").trim() === value) cell.textContent = previousValue;
         cell.dataset.initialValue = previousValue;
       }
       setCalendarCellSaveState(cell, "error");
@@ -6831,6 +6922,7 @@ async function saveReferenceLinks() {
   try {
     const payload = links.map((link, index) => ({
       id: link.id,
+      ...(link._edit ? {_expected:link._edit} : {}),
       title: link.title.trim(),
       url: normalizeReferenceUrl(link.url),
       sort_order: Number(link.sort_order) || (index + 1) * 10,
@@ -6849,6 +6941,8 @@ async function saveReferenceLinks() {
     if (error) throw error;
 
     if (state.client !== publishClient || state.config.url !== publishProject) return;
+    const revisions = new Map((data || []).map(row => [row.id,row._edit]));
+    for (const link of state.referenceLinks) if (revisions.get(link.id)) link._edit = revisions.get(link.id);
     if (dirtyModuleFingerprint("references") !== before) {
       state.cleanFingerprints.references = JSON.stringify(dirtyComparableValue((data || []).map(normalizeReferenceLink).sort(sortReferenceLinks)));
       state.dirty.references = true;
@@ -7029,7 +7123,8 @@ async function deleteReferenceLink(id) {
   state.saving = true;
   updateSaveState();
   try {
-    const { error } = await state.client.from("mindex_reference_links").delete().eq("id", id);
+    const removal = state.client.from("mindex_reference_links").delete().eq("id", id);
+    const { error } = await (link._edit ? removal.eq("_expected",link._edit) : removal);
     if (error) throw error;
     state.referenceLinks = state.referenceLinks.filter((item) => item.id !== id);
     state.dirty.references = false;
@@ -7076,6 +7171,7 @@ async function saveScripture() {
       .from("mindex_scriptures")
       .update({
         title,
+        ...(scripture._edit ? {_expected:scripture._edit} : {}),
         book_code: scripture.book_code || null,
         book: scripture.book || "",
         reference: scripture.reference || "",
@@ -7093,6 +7189,7 @@ async function saveScripture() {
     if (state.client !== publishClient || state.config.url !== publishProject) return;
     if(typeof rememberRecentEdit === "function") rememberRecentEdit({module:"scripture",selectedScriptureId:data.id},data.title);
     window.MINDEX_CONTENT_LIVE?.publish("scripture", "all");
+    if (data._edit) scripture._edit = data._edit;
     if (getSelectedScripture() !== scripture) return;
     if (JSON.stringify(dirtyComparableValue(scripture)) !== before) {
       state.cleanFingerprints.scripture = JSON.stringify(dirtyComparableValue(normalizeServerScripture(data)));
@@ -7564,8 +7661,7 @@ async function saveDirtyServiceTypes() {
     .filter(Boolean);
   for (const type of types) {
     const configRest = type._worshipConfig && typeof type._worshipConfig === "object" ? { ...type._worshipConfig } : {};
-    delete configRest.orderTemplate;
-    delete configRest.order_template;
+    // Legacy order fields are source evidence. Only replace the edited fixed items.
     delete configRest.fixedItems;
     delete configRest.fixed_items;
     const payload = {
@@ -8984,6 +9080,7 @@ function handleDetailClick(event) {
     return;
   }
 
+  if (event.target.closest("[data-ops-settings]")) { openOperationsAdmin(); return; }
   if (event.target.closest("[data-home-overview-retry]")) {
     void loadHomeOverviewStats({ force:true });
     return;
@@ -13861,11 +13958,12 @@ function serviceDateString(serviceOrDate = null) {
 
 function sundayFirstRotationLeaderForDate(dateValue = "") {
   const targetTime = dateOnlyUtcTime(dateValue);
-  const anchorTime = dateOnlyUtcTime(SUNDAY_FIRST_ROTATION_ANCHOR_DATE);
+  const rotation = worshipPlanFor("sunday-first", dateValue)?.rotation;
+  const anchorTime = dateOnlyUtcTime(rotation?.anchor || SUNDAY_FIRST_ROTATION_ANCHOR_DATE);
   if (!Number.isFinite(targetTime) || !Number.isFinite(anchorTime)) return "";
   const weekIndex = Math.floor((targetTime - anchorTime) / (7 * 24 * 60 * 60 * 1000));
-  const parity = ((weekIndex % 2) + 2) % 2;
-  return parity === 0 ? SUNDAY_FIRST_ROTATION_ANCHOR_LEADER : SUNDAY_FIRST_ROTATION_NEXT_LEADER;
+  const people = rotation?.people || [SUNDAY_FIRST_ROTATION_ANCHOR_LEADER, SUNDAY_FIRST_ROTATION_NEXT_LEADER];
+  return people[((weekIndex % people.length) + people.length) % people.length];
 }
 
 function sundayFirstMinisterDefaultsForService(serviceOrDate = null) {
@@ -13883,8 +13981,9 @@ function sundayFirstMinisterDefaultsForService(serviceOrDate = null) {
 
 function serviceMinisterDefaults(typeId = "", serviceOrDate = null) {
   const appTypeId = worshipAppServiceTypeId(typeId);
-  if (appTypeId === "sunday-first") return sundayFirstMinisterDefaultsForService(serviceOrDate);
-  return SERVICE_MINISTER_DEFAULTS[appTypeId] || {};
+  const base = appTypeId === "sunday-first" ? sundayFirstMinisterDefaultsForService(serviceOrDate) : SERVICE_MINISTER_DEFAULTS[appTypeId] || {};
+  const ministers = worshipPlanFor(appTypeId, serviceOrDate)?.ministers;
+  return ministers ? { ...base, ...ministers } : base;
 }
 
 function defaultServiceSermonLeader(typeId = "", serviceOrDate = null) {
@@ -14004,7 +14103,7 @@ async function calendarAssigneeRowsForNewService(service) {
         : label === "봉헌기도" && worshipAppServiceTypeId(service.type_id) === "youth"
           ? calendarAssigneeValueForService(service, ["youth_offering_prayer"]) : "";
     if (isChildren && element.source_ref?.slotKey === "sermon.title" && !element.person) {
-      return [{ ...element, person: "박소영 전도사님" }];
+      return [{ ...element, person: worshipPlanFor("children", service)?.creationSermon || "박소영 전도사님" }];
     }
     if (!person && !copiedAnnouncementElementIds.has(element.id)) return isChildren ? [element] : [];
     return [{ ...element, person: cleanServiceAssignee(person),
@@ -14132,6 +14231,7 @@ function buildWorshipServiceScaffold(serviceId, typeId, options = {}) {
     const ready = isReadyServiceTemplateLabel(label);
     const sectionKey = worshipTemplateSectionKey(label, index, step);
     const elementSteps = worshipTemplateElementSteps(step, label);
+    const groups = new Map();
     const readyRole = ready ? servicePreparationDefaultRoleForService(step.presenterRole || step.presenter_role || "", service, typeId) : "";
     sections.push({
       id: sectionId,
@@ -14204,7 +14304,23 @@ function buildWorshipServiceScaffold(serviceId, typeId, options = {}) {
           ...(ready ? { presenterRole: elementReadyRole } : {}),
         },
       });
+      const songs = elementStep.connectedDefaults;
+      if (songs) {
+        if (!groups.has(songs)) groups.set(songs, []);
+        const row = elements.at(-1);
+        if (elementStep.formHint) row.config.formHint = elementStep.formHint;
+        groups.get(songs).push(row);
+      }
     });
+    for (const [songs, rows] of groups) {
+      const groupId = createUuid();
+      const itemIds = rows.map(row => row.id);
+      const title = songs.map(song => song.title).join(" + ");
+      rows.forEach((row,index) => {
+        if (index) row.source_ref.slotKey = "custom." + row.id;
+        row.config.connectedPraise = { groupId, itemIds, primaryItemId: itemIds[0], role: index ? "secondary" : "primary", title };
+      });
+    }
   });
   return { sections, elements };
 }
@@ -14441,7 +14557,7 @@ function getCalendarDisplayRows() {
   });
   const years = [...new Set(rows.map((row) => Number(String(row.date).slice(0, 4))).filter((year) => year > 0))];
   const generated = years
-    .flatMap(majorChurchFeastsForYear)
+    .flatMap(year => state.calendarPlan?.[year] ?? majorChurchFeastsForYear(year))
     .filter((feast) => isCalendarDisplayDate(feast.date))
     .filter((feast) => !calendarRowsContainFeast(rows, feast));
   return [...rows, ...generated].sort((a, b) => {
@@ -14577,6 +14693,8 @@ function churchYearForCalendarDate(value) {
 }
 
 function adventStartDate(churchYear) {
+  const configured = state.calendarPlan?.advent?.[churchYear - 1];
+  if (configured) return parseLocalDate(configured);
   const start = new Date(churchYear - 1, 10, 27);
   start.setDate(start.getDate() + ((7 - start.getDay()) % 7));
   start.setHours(0, 0, 0, 0);
@@ -14798,6 +14916,16 @@ async function loadHomeRecentEdits({force=false} = {}) {
   const abort=new AbortController(), timer=setTimeout(()=>abort.abort(),15000);
   cache.promise=(async()=>{
     try {
+      if (window.MINDEX_BACKEND === "d1" && client.rpc) {
+        const {data,error}=await client.rpc("get_recent_edits_v1",{}).abortSignal(abort.signal);
+        if (client !== state.client) return;
+        if (!error && Array.isArray(data)) {
+          cache.entries=data.map(row=>recentEditEntry({snapshot:{module:row.service_id?"bulletin":"presenter",selectedServiceId:row.service_id||row.id},savedAt:row.updated_at})).filter(Boolean);
+          cache.error=false;
+          cache.readAt=Date.now();
+          return;
+        }
+      }
       const results=await Promise.allSettled([
         client.from("mindex_worship_services").select("id,updated_at").order("updated_at",{ascending:false}).limit(12).abortSignal(abort.signal),
         client.from("mindex_bulletins").select("service_id,updated_at").order("updated_at",{ascending:false}).limit(12).abortSignal(abort.signal)
@@ -15258,19 +15386,19 @@ async function loadServiceBulletinSource(serviceId, settings = {}, delta = null)
     allGenerationsDates: scheduledServices.filter(isAllGenerationsWorshipService).map(s => s.date),
     services: scheduledServices.filter(s => worshipAppServiceTypeId(s.type_id) === worshipAppServiceTypeId(normalized.type_id))
       .map(s => ({date: s.date, noGathering: serviceIsNoGathering(s), label: s.alias || (serviceIsNoGathering(s) ? (/연합|헌신예배/.test(s._worshipSourceRef?.no_gathering_reason||"")?"연합예배":"집회 없음") : s.title) || "집회 없음"}))});
-  source.automaticIssue = window.MindexBulletin.automaticIssue(normalized.date, worshipAppServiceTypeId(normalized.type_id),
+  source.automaticIssue = aggregate.bulletinDefaults?.issue ?? window.MindexBulletin.automaticIssue(normalized.date, worshipAppServiceTypeId(normalized.type_id),
     state.services.filter(s=>worshipAppServiceTypeId(s.type_id)===worshipAppServiceTypeId(normalized.type_id))
       .map(s=>({date:s.date,noGathering:serviceIsNoGathering(s)})), history);
   source.issue = source.automaticIssue;
   source.linkedWorship = linkedWorship;
   source.monthlySchedule = monthlySchedule;
-  source.autoBackground = bulletinBackgroundForService(normalized, (calendar || []).find(row => row.date === normalized.date));
+  source.autoBackground = bulletinBackgroundForService(normalized, (calendar || []).find(row => row.date === normalized.date), aggregate.bulletinDefaults);
   return source;
 }
 
-function bulletinBackgroundForService(service, calendarRow) {
+function bulletinBackgroundForService(service, calendarRow, defaults) {
   // Printed July/August issues retained A3 after the Presenter moved to A4.
-  const printFile=service.type_id==="young-adult"&&service.date>="2026-07-05"&&service.date<"2026-09-06"?"26-A3.png":null;
+  const printFile=defaults?defaults.background:service.type_id==="young-adult"&&service.date>="2026-07-05"&&service.date<"2026-09-06"?"26-A3.png":null;
   const url = printFile?worshipBackgroundSourcesForFileName(printFile)[0]:presenterBackgroundSourcesForService(service, {includeChromakeyCleanSlides:true, calendarRow})[0];
   if (!url) return null;
   const registered = Object.entries(state.worshipBackgroundRegistry || {}).find(([,entry]) => entry.dataUrl === url);
@@ -16647,6 +16775,223 @@ async function loadHomeOverviewStats({ force = false } = {}) {
   return stats.promise;
 }
 
+function openOperationsAdmin() {
+  if (!state.client?.rpc || document.querySelector(".ops-settings")) return;
+  const client=state.client, dialog=document.createElement("dialog");
+  dialog.className="ops-settings";
+  dialog.setAttribute("aria-labelledby","ops-heading");
+  const features={autoCreate:"예배 자동 생성",special:"추가 예배 규칙",styles:"송출 스타일",layouts:"주보 지면"};
+  const areas={special:"예배 규칙",styles:"송출 디자인",bulletins:"주보 양식",calendar:"교회력"};
+  dialog.innerHTML=`
+    <header><h2 id="ops-heading">운영 설정</h2><button class="btn secondary" data-close>닫기</button></header>
+    <div class="ops-access">
+      <label>적용 연도<input type="number" min="2000" max="2199" value="${new Date(Date.now()+32400000).getUTCFullYear()}" data-year></label>
+      <label>운영 관리 키<input type="password" autocomplete="off" data-key></label>
+      <button class="btn primary" data-load>조회</button>
+    </div>
+    <p role="status">관리 키는 이 창을 닫으면 지워져요.</p>
+    <fieldset hidden>
+      <legend>기능 사용</legend>
+      <div class="ops-flags">${Object.entries(features).map(([key,title])=>`<label><input type="checkbox" data-flag="${key}"> ${title}</label>`).join("")}</div>
+      <div class="ops-tools"><select aria-label="설정 영역" data-area>${Object.entries(areas).map(([k,v])=>`<option value="${k}">${v}</option>`).join("")}</select>
+      <button class="btn secondary" data-example>예시 보기</button><button class="btn secondary" data-compare>변경 비교</button></div>
+      <div data-builder></div><p data-tip></p><pre hidden data-sample></pre>
+      <textarea aria-label="설정 JSON" spellcheck="false"></textarea>
+      <div class="ops-tools"><button class="btn primary" data-save>변경 저장</button>
+        <select aria-label="버전 이력" data-history></select>
+        <button class="btn secondary" data-view>이력 비교</button>
+        <button class="btn secondary" disabled data-restore>이 버전 복원</button>
+      </div>
+      <pre hidden data-diff></pre>
+    </fieldset>`;
+  const el=s=>dialog.querySelector(s), year=el("[data-year]"), key=el("[data-key]"), area=el("[data-area]");
+  const box=el("textarea"), history=el("[data-history]"), sample=el("[data-sample]"), diff=el("[data-diff]");
+  const status=msg=>el("[role=status]").textContent=msg;
+  const pretty=v=>JSON.stringify(v,null,2);
+  let active=null, draft={}, current=area.value, busy=false, dirty=false, compared=null;
+  const invalidate=()=>{compared=null;el("[data-restore]").disabled=true;diff.hidden=true};
+  const edited=()=>{dirty=true;invalidate()};
+  function sync() {
+    const value=JSON.parse(box.value);
+    if(current==="calendar"){
+      if(!value||Array.isArray(value)||typeof value!=="object"||Object.keys(value).some(k=>!["advent","events","exclude"].includes(k)))throw Error("교회력 항목을 확인해 주세요.");
+      for(const k of ["advent","events","exclude"])delete draft[k];
+      Object.assign(draft,value);
+    }else draft[current]=value;
+  }
+  function buildControls(){
+    const container=el("[data-builder]");
+    container.replaceChildren();
+    const fields={};
+    function add(name,label,choices,initial=""){
+      const wrap=document.createElement("label"),field=document.createElement(Array.isArray(choices)?"select":"input");
+      wrap.textContent=label;field.dataset.input=name;
+      if(Array.isArray(choices))for(const item of choices)field.add(Array.isArray(item)?new Option(item[1],item[0]):new Option(item,item));
+      else field.type=choices;
+      if(initial!=="")field.value=initial;
+      if(choices==="date"){field.min=active.year+"-01-01";field.max=active.year+"-12-31"}
+      if(choices==="number")field.step="any";
+      wrap.append(field);container.append(wrap);fields[name]=field;
+      return field;
+    }
+    if(current==="special"){
+      add("date","예배일","date");
+      add("effect","적용 방식",[["all","온세대"],["regular","일반 3부"],["monthly","월삭"],["3355","삼삼오오"],["culture","문화예배"],["district-union","구역연합"],["skip","금요 제외"],["young-adult","청년부 제외"],["children","어린이부 제외"],["youth","청소년부 제외"]]);
+    }else if(current==="styles"){
+      add("kind","화면",[["lyrics","가사"],["scripture","말씀"],["title","제목"],["song-title","곡 제목"],["title-assignee","담당자"],["component","본문"]]);
+      add("font","글꼴",[["","유지"],"sans-serif","serif","system-ui","Paperlogy"]);
+      add("color","색상 (#RRGGBB)","text");
+      for(const [k,label] of Object.entries({size:"크기 %",padding:"여백 %",x:"가로 이동 %",y:"세로 이동 %"}))add(k,label,"number");
+    }else if(current==="bulletins"){
+      const department=add("dept","부서",[["young-adult","청년부"],["children","어린이부"],["youth","청소년부"]]);
+      add("name","양식 이름","text");
+      add("from","시작일","date",active.year+"-01-01");
+      add("until","종료일","date",active.year+"-12-31");
+      const design=add("design","디자인",[]),frame=add("frame","요소",[]);
+      design.onchange=()=>frame.replaceChildren(...window.MindexBulletin.layoutFrames(design.value).map(id=>new Option(id,id)));
+      department.onchange=()=>{
+        const choices={"young-adult":["simple","editorial"],children:["children-forest","children"],youth:["youth-tov","simple"]};
+        design.replaceChildren(...[...choices[department.value],"swiss-"+department.value].map(id=>new Option(id,id)));design.onchange();
+      };
+      department.onchange();
+      for(const [k,label] of Object.entries({x:"가로 mm",y:"세로 mm",w:"너비 mm",h:"높이 mm"}))add(k,label,"number");
+    }else{
+      add("date","날짜","date");add("label","일정 이름","text");
+    }
+    const apply=document.createElement("button");
+    apply.className="btn secondary";apply.textContent="편집본에 반영";apply.dataset.apply="";
+    container.append(apply);
+    apply.onclick=()=>run(()=>{
+      checkYear();
+      const value=JSON.parse(box.value);
+      const input=Object.fromEntries(Object.entries(fields).map(([k,f])=>[k,f.value.trim()]));
+      const {date,effect,kind,dept,from,until,name,design,frame}=input;
+      for(const f of Object.values(fields))if(f.type==="date"&&(!f.value||!f.checkValidity()))throw Error("해당 연도의 날짜를 선택해 주세요.");
+      const numeric=keys=>Object.fromEntries(keys.filter(k=>input[k]!=="").map(k=>[k,Number(input[k])]));
+      if(current==="special"){
+        const sunday=["all","regular","young-adult","children","youth"].includes(effect);
+        if(parseLocalDate(date).getDay()!==(sunday?0:5))throw Error(sunday?"주일을 선택해 주세요.":"금요일을 선택해 주세요.");
+        value.push({date,...(["all","regular"].includes(effect)?{all:effect==="all"}:sunday?{skip:[effect]}:{friday:effect})});
+      }else if(current==="styles"){
+        value[kind]={...value[kind],...numeric(["size","x","y","padding"])};
+        for(const k of ["font","color"])if(input[k])value[kind][k]=input[k];
+      }else if(current==="bulletins"){
+        if(!name||from>until)throw Error("양식 이름과 적용 기간을 확인해 주세요.");
+        const layouts=((value[dept]??={}).layouts??=[]);
+        let layout=layouts.find(l=>l.name===name&&l.from===from&&l.until===until);
+        if(!layout){layout={name,from,until,design,frames:[]};layouts.push(layout);layouts.sort((a,b)=>a.from.localeCompare(b.from))}
+        if(layout.design!==design)throw Error("기존 양식의 디자인을 선택해 주세요.");
+        let patch=layout.frames.find(f=>f.id===frame);
+        if(!patch){patch={id:frame};layout.frames.push(patch)}
+        Object.assign(patch,numeric(["x","y","w","h"]));
+      }else{
+        if(!input.label)throw Error("일정 이름을 입력해 주세요.");
+        (value.events??=[]).push({date,label:input.label});
+      }
+      box.value=pretty(value);edited();status("편집본에 반영했어요. 변경 비교 후 저장해 주세요.");
+    });
+  }
+  function display(){
+    buildControls();
+    const y=active.year;
+    const examples={
+      special:[{weekday:0,week:3,contains:"연합",all:true,skip:["children"]},{weekday:5,week:3,friday:"3355"}],
+      styles:{lyrics:{font:"sans-serif",size:4,color:"#ffffff",x:0,y:-2,padding:3,align:"center"}},
+      bulletins:{"young-adult":{profile:{brand:"청년부"},layouts:[{name:"상반기",from:y+"-01-01",until:y+"-06-30",design:"simple",frames:[{id:"news",x:12,y:35,w:110,h:85,size:11}]}]}},
+      calendar:{events:[{date:y+"-05-01",label:"기념일"}],exclude:[]}
+    };
+    const tips={special:"요일은 일요일 0부터 토요일 6까지예요. 조건이 겹치면 뒤의 유형을 쓰고 제외 목록은 합쳐요.",
+      styles:"가사 lyrics · 성경 scripture · 제목 title. 크기와 가로 이동은 화면 너비 %, 세로 이동은 높이 %예요.",
+      bulletins:"부서별 기간과 디자인, 요소 위치를 mm로 입력해요. 저장된 주보와 초안은 유지돼요.",
+      calendar:"events에 일정을 추가하고 exclude에 자동 절기를 숨길 날짜를 입력해요."};
+    el("[data-tip]").textContent=tips[current];
+    sample.textContent=pretty(examples[current]);
+    sample.hidden=true;
+    box.value=pretty(current==="calendar"?Object.fromEntries(["advent","events","exclude"].filter(k=>k in draft).map(k=>[k,draft[k]])):draft[current]??(current==="special"?[]:{}));
+    invalidate();
+  }
+  function compare(before,after,label){
+    const changes=[];
+    function walk(a,b,path){
+      if(JSON.stringify(a)===JSON.stringify(b))return;
+      if(a&&b&&typeof a==="object"&&typeof b==="object"){
+        for(const k of new Set([...Object.keys(a),...Object.keys(b)]))walk(a[k],b[k],path?path+"."+k:k);
+      }else changes.push(path+"\n− "+(pretty(a)??"없음")+"\n+ "+(pretty(b)??"없음"));
+    }
+    walk(before,after,"");
+    diff.textContent=label+"\n"+(changes.join("\n\n")||"변경 없음");diff.hidden=false;
+  }
+  async function request(action,extra={}){
+    const {data,error}=await client.rpc("save_operations_policy_v1",{action,year:Number(year.value),key:key.value,...extra});
+    if(error)throw Error(error.message||"설정 요청에 실패했어요.");
+    if(state.client!==client||!dialog.open||data.year!==Number(year.value))throw Error("연결을 확인해 주세요.");
+    return data;
+  }
+  function adopt(data,saved){
+    active=data;draft=structuredClone(data.rules);dirty=false;
+    el("fieldset").hidden=false;
+    dialog.querySelectorAll("[data-flag]").forEach(input=>input.checked=draft.features?.[input.dataset.flag]!==false);
+    history.replaceChildren(...data.history.map(row=>new Option("v"+row.revision+" · "+new Date(row.saved*1000).toLocaleString("ko-KR",{timeZone:"Asia/Seoul"}),row.revision)));
+    if(data.history.length)history.add(new Option("설정 전 기본값",0));
+    if(history.options.length>1)history.selectedIndex=1;
+    display();
+    status(data.year+"년 · v"+data.revision+(saved?" 저장 완료. 서버에서 다시 확인했어요. 송출 종료 후 앱을 다시 열어 반영해 주세요.":" 설정을 불러왔어요."));
+  }
+  async function run(fn){
+    if(busy)return;
+    busy=true;el("fieldset").disabled=true;year.disabled=key.disabled=el("[data-load]").disabled=true;
+    try{await fn()}catch(e){status(e instanceof SyntaxError?"JSON 형식을 확인해 주세요.":e.message)}
+    finally{busy=false;el("fieldset").disabled=false;year.disabled=key.disabled=el("[data-load]").disabled=false}
+  }
+  box.oninput=edited;
+  dialog.querySelectorAll("[data-flag]").forEach(input=>input.onchange=()=>{
+    (draft.features??={})[input.dataset.flag]=input.checked;edited();
+  });
+  area.onchange=()=>{try{sync();current=area.value;display()}catch{area.value=current;status("현재 영역의 JSON 형식을 확인해 주세요.")}};
+  year.oninput=invalidate;history.onchange=invalidate;
+  el("[data-example]").onclick=()=>sample.hidden=!sample.hidden;
+  el("[data-load]").onclick=()=>run(async()=>{
+    if(dirty&&!confirm("저장하지 않은 변경을 버리고 다시 조회할까요?"))return;
+    adopt(await request("read"),false);
+  });
+  function checkYear(){
+    if(!active||active.year!==Number(year.value))throw Error("변경한 연도를 먼저 조회해 주세요.");
+  }
+  el("[data-compare]").onclick=()=>run(()=>{checkYear();sync();compare(active.rules,draft,"현재 설정 → 편집한 설정")});
+  el("[data-view]").onclick=()=>run(async()=>{
+    checkYear();invalidate();
+    if(!history.value)throw Error("저장된 이력이 없어요.");
+    const version=Number(history.value);
+    const old=version?(await request("read",{revision:version})).rules:{};
+    compare(active.rules,old,"현재 설정 → v"+version);
+    compared=version;el("[data-restore]").disabled=version===active.revision;
+  });
+  function save(restore){
+    return run(async()=>{
+      checkYear();
+      if(restore&&compared===null)return;
+      if(!restore){
+        sync();
+        for(const b of Object.values(draft.bulletins||{}))for(const layout of b.layouts||[]){
+          const ids=window.MindexBulletin.layoutFrames(layout.design);
+          for(const f of layout.frames)if(!ids.includes(f.id))throw Error("지면 요소를 확인해 주세요. "+ids.join(", "));
+        }
+        compare(active.rules,draft,"현재 설정 → 편집한 설정");
+      }
+      if(!confirm(active.year+"년 "+(restore?"전체 설정을 비교한 버전으로 복원할까요? 미저장 변경은 사라져요.":"설정을 저장할까요?")))return;
+      const result=await request(restore&&compared?"restore":"save",{expected:active.revision,...(restore&&compared?{revision:compared}:{rules:restore?{}:draft})});
+      const verified=await request("read");
+      if(result.revision!==verified.revision||pretty(result.rules)!==pretty(verified.rules))throw Error("저장 이후 새 변경이 있어요. 다시 조회해 주세요.");
+      adopt(verified,true);
+    });
+  }
+  el("[data-save]").onclick=()=>save(false);el("[data-restore]").onclick=()=>save(true);
+  function close(){if(!busy&&(!dirty||confirm("저장하지 않은 변경을 버릴까요?")))dialog.close()}
+  dialog.oncancel=e=>{e.preventDefault();close()};el("[data-close]").onclick=close;
+  dialog.onclose=()=>{key.value="";dialog.remove()};
+  document.body.append(dialog);dialog.showModal();key.focus();
+}
+
 function renderHomeStart() {
   const now = new Date();
   const stats = homeOverviewStats?.client === state.client ? homeOverviewStats : null;
@@ -16676,7 +17021,7 @@ function renderHomeStart() {
         </section>`).join("")}
         <section class="home-module home-module--operations" aria-labelledby="home-operations-heading">
           <h2 id="home-operations-heading"><button type="button" data-home-module="operations"><span><i data-lucide="notebook-tabs"></i>운영</span><i data-lucide="arrow-right"></i></button></h2>
-          <div class="home-operations-content"><nav aria-label="운영 메뉴">${OPERATIONS_MODULES.map(([id,label]) => `<button class="btn secondary" type="button" data-home-module="${id}">${escapeHtml(label)}</button>`).join("")}</nav>
+          <div class="home-operations-content"><nav aria-label="운영 메뉴">${OPERATIONS_MODULES.map(([id,label]) => `<button class="btn secondary" type="button" data-home-module="${id}">${escapeHtml(label)}</button>`).join("")}${["d1","local-d1"].includes(window.MINDEX_BACKEND)?'<button class="btn secondary" type="button" data-ops-settings>운영 설정</button>':""}</nav>
           </div>
         </section>
       </div>
@@ -19304,6 +19649,7 @@ function normalizeServerScripture(row) {
   const book = findBibleBookByCode(row.book_code) || findBibleBookByName(row.book);
   return {
     id: row.id,
+    ...(row._edit ? {_edit:row._edit} : {}),
     title: row.title || "Untitled Scripture",
     book_code: row.book_code || book?.code || "",
     book: row.book || book?.koreanName || "",
@@ -20443,7 +20789,9 @@ function getSongSearchFields(song, options = {}) {
   if (cached?.[cacheBucket]) return cached[cacheBucket];
   const metadata = normalizeSongMetadata(song?.metadata);
   const fields = [
-    searchField("title", song.title, 120, "제목"),
+    song._titleIndex?.normalized === normalizeSearchValue(song.title)
+      ? {kind:"title", text:String(song.title || "").trim(), weight:120, label:"제목", candidate:song._titleIndex}
+      : searchField("title", song.title, 120, "제목"),
     searchField("hymn", song.hymn_no, 125, "찬송가 번호"),
     searchField("hymn", formatHymnMarker(song.hymn_no), 125, "찬송가 번호"),
     ...(/^\d+$/.test(String(song.hymn_no || "")) ? [
@@ -23059,7 +23407,8 @@ function shouldDropAllGenerationsRegularThirdProjectionExtra(service = null, ite
   ]);
   if (regularOnlySections.has(sectionKey)) return true;
   if (labelKey === "공동체고백") return true;
-  if (sectionKey === "praise" && labelKey === "입례찬양") return true;
+  if (sectionKey === "praise" && (labelKey === "입례찬양"
+    || (/^입례찬양\d+$/.test(labelKey) && isServiceConnectedPraiseSecondaryItem(item)))) return true;
   if (sectionKey === "offering" && labelKey === "봉헌찬송") {
     if (!allGenerationsHasOfferingReplacement(service)) return false;
     // Drop only an empty inherited slot, never an explicitly selected hymn.
@@ -23639,6 +23988,130 @@ function renderNoGatheringServiceDetail(service) {
   refs.detailPane.innerHTML = `<div class="empty-detail"><div class="empty-detail-inner"><h2>${escapeHtml(serviceNavigationName(service))}</h2><p>${escapeHtml(formatServiceDate(service))} · 집회 없음</p>${targetId ? `<button class="btn secondary" data-open-presenter-service="${escapeAttr(targetId)}">대체 예배 열기</button>` : ""}</div></div>`;
 }
 
+// The type catalogue is loaded before home, scheduling and editor projection.
+// Dates are local service dates. Never substitute today's rules for an undated archive.
+const worshipPlanCache = new WeakMap();
+
+function parseWorshipPlans(value) {
+  if (!Array.isArray(value)) return [];
+  if (worshipPlanCache.has(value)) return worshipPlanCache.get(value);
+  const record = x => x && typeof x === "object" && !Array.isArray(x);
+  const text = x => typeof x === "string" && x.trim() && x.length <= 200 && !/[\x00-\x1f<>]/.test(x);
+  const date = x => typeof x === "string" && /^\d{4}-\d\d-\d\d$/.test(x)
+    && Number.isFinite(Date.parse(x)) && new Date(x).toISOString().slice(0, 10) === x;
+  const keys = (obj, allowed) => record(obj) && Object.keys(obj).every(k => allowed.includes(k));
+  const song = s => keys(s, ["title","form","hymnNo","strength"]) && text(s.title)
+    && (s.hymnNo == null || (typeof s.hymnNo === "string" && /^\d{1,4}$/.test(s.hymnNo)))
+    && (s.form == null || (text(s.form) && normalizeServiceFormHint(s.form)))
+    && (s.strength == null || ["default","suggested"].includes(s.strength));
+  const slot = x => keys(x, ["section","label","songs","person","text","mode","asset"])
+    && text(x.section) && text(x.label) && (x.person == null || text(x.person))
+    && (x.text == null || (typeof x.text === "string" && x.text.length <= 2000 && !/[<>]/.test(x.text)))
+    && (x.mode == null || ["score","lyrics"].includes(x.mode))
+    && (x.asset == null || (text(x.asset) && /^assets\/[\w./-]+$/.test(x.asset) && !x.asset.includes("..")))
+    && (x.songs == null || (Array.isArray(x.songs) && x.songs.length > 0 && x.songs.length <= 8 && x.songs.every(song)));
+  const valid = x => keys(x, ["from","until","variant","order","slots","ministers","team","auto","skip","rotation","hours","creationSermon"])
+    && date(x.from) && (x.until == null || (date(x.until) && x.until >= x.from))
+    && ["regular","all","3355"].includes(x.variant || "regular")
+    && (x.order == null || (Array.isArray(x.order) && x.order.length && x.order.every(text) && new Set(x.order).size === x.order.length))
+    && (x.slots == null || (Array.isArray(x.slots) && x.slots.every(slot)
+      && new Set(x.slots.map(s => JSON.stringify([s.section,s.label]))).size === x.slots.length))
+    && (x.ministers == null || (keys(x.ministers, ["sermon","offeringPrayer","benediction"]) && Object.values(x.ministers).every(text)))
+    && (x.rotation == null || (keys(x.rotation, ["anchor","people"]) && date(x.rotation.anchor)
+      && Array.isArray(x.rotation.people) && x.rotation.people.length && x.rotation.people.every(text)))
+    && (x.hours == null || (keys(x.hours, ["start","end"]) && [x.hours.start,x.hours.end].every(v => typeof v === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(v)) && x.hours.start < x.hours.end))
+    && (x.creationSermon == null || text(x.creationSermon))
+    && (x.team == null || text(x.team)) && (x.auto == null || typeof x.auto === "boolean")
+    && (x.skip == null || (Array.isArray(x.skip) && x.skip.every(date)));
+  const plans = value.length <= 100 && value.every(valid)
+    ? [...value].sort((a,b) => a.from.localeCompare(b.from)) : [];
+  // Reject overlaps instead of applying an arbitrary version.
+  const ends = new Map();
+  for (const row of plans) {
+    const variant = row.variant || "regular";
+    if (ends.get(variant) >= row.from) { plans.length = 0; break; }
+    ends.set(variant, row.until || "9999-12-31");
+  }
+  worshipPlanCache.set(value, plans);
+  return plans;
+}
+
+function worshipPlanFor(typeId, service) {
+  const date = serviceDateString(service);
+  if (!date) return null;
+  const type = serviceTypeById(typeId);
+  const plans = parseWorshipPlans(type?._worshipConfig?.worshipPlansV1);
+  if (!plans.length) return null;
+  let variant = "regular";
+  if (type.id === "sunday-main" && isAllGenerationsWorshipService(service)) variant = "all";
+  if (type.id === "friday" && serviceIsFridayVariant(service, "3355")) variant = "3355";
+  return plans.find(row => (row.variant || "regular") === variant && row.from <= date && (!row.until || date <= row.until)) || null;
+}
+
+function worshipPlanSection(step) {
+  return step.sectionKey || step.section_key || step.config?.slotKey || step.label;
+}
+
+function applyWorshipPlan(steps, plan, items = [], typeId = "") {
+  if (!plan) return steps;
+  const existing = Array.isArray(items) ? items : [];
+  const order = plan.order || [];
+  const byKey = new Map(steps.map(step => [worshipPlanSection(step),step]));
+  // A variant can add or omit sections. Never discard its extra rows.
+  const sorted = order.length === steps.length && byKey.size === steps.length && order.every(key => byKey.has(key))
+    ? order.map(key => byKey.get(key)) : steps;
+  const roles = { "설교": "sermon", "봉헌기도": "offeringPrayer", "축도": "benediction" };
+  return sorted.map(step => {
+    const section = worshipPlanSection(step);
+    const rules = (plan.slots || []).filter(slot => slot.section === section);
+    if (!rules.length && !plan.ministers && !plan.team) return step;
+    const source = worshipTemplateElementSteps(step, step.label);
+    const elements = source.flatMap(element => {
+      const slot = rules.find(row => row.label === element.label);
+      // A Wednesday benediction follows the actual sermon leader.
+      const followsSermon = typeId === "wednesday" && element.label === "축도";
+      const minister = followsSermon ? "" : plan.ministers?.[roles[element.label]];
+      const team = plan.team && section === "praise" && element.label === "환영";
+      if (!slot && !minister && !team) return [element];
+      const stored = existing.find(item => item.label === element.label
+        && templateProjectionSectionKey(item) === worshipTemplateSectionKey(step.label, 0, step));
+      // An unedited connected default may be projected before the song catalogue
+      // arrives. Match the same group again so the late records can hydrate it.
+      const connected = stored && slot?.songs?.length > 1 && serviceItemConnectedPraise(stored);
+      const sameGroup = connected?.role === "primary" && connected.title === slot.songs.map(song => song.title).join(" + ")
+        && connected.itemIds?.length === slot.songs.length
+        && connected.itemIds.every(id => existing.some(item => item.id === id && !item._worshipElementTemplateModified
+          && !isTemplateSuppressedServiceItem(item) && serviceItemConnectedPraise(item)?.groupId === connected.groupId));
+      if (stored && !sameGroup && (slot?.songs?.length > 1 || stored._worshipElementTemplateModified
+        || stored.song_id || stored.raw_title || isTemplateSuppressedServiceItem(stored))) {
+        return [{ ...element, defaultSong: null, default_text: "", formPreset: null, formHint: "" }];
+      }
+      const next = { ...element };
+      if (minister) next.person = minister;
+      if (team) next.default_text = "환영\n" + plan.team;
+      if (!slot) return [next];
+      if (slot.person) next.person = slot.person;
+      if (slot.text != null) next.default_text = slot.text;
+      if (slot.mode) next.outputMode = slot.mode;
+      if (slot.asset) next.asset = { url: slot.asset, kind: element.elementType };
+      if (!slot.songs || element.elementType !== "praise") return [next];
+      return slot.songs.map((song, index) => {
+        const label = index ? slot.label + " " + (index + 1) : slot.label;
+        const strength = song.strength || (song.form ? "default" : "");
+        return {
+          ...next, label, name: label, defaultSong: { title: song.title, hymnNo: song.hymnNo || "" },
+          default_text: element.defaultSong?.title === song.title && element.defaultSong?.hymnNo === song.hymnNo
+            ? element.default_text : [song.hymnNo,song.title].filter(Boolean).join(" "),
+          formHint: song.form || "", formPreset: normalizeServiceFormPreset(null, song.form || "", strength),
+          defaultStrength: strength, serverSong: true,
+          ...(slot.songs.length > 1 ? { connectedDefaults: slot.songs } : {}),
+        };
+      });
+    });
+    return elements.length === source.length && source.every((el,i) => el === elements[i]) ? step : { ...step, elements };
+  });
+}
+
 function serviceOrderTemplate(typeId, options = {}) {
   const appTypeId = worshipAppServiceTypeId(typeId);
   if (serviceIsNoGathering(options.service)) return [];
@@ -23656,7 +24129,7 @@ function serviceOrderTemplate(typeId, options = {}) {
   const steps = fallbackSteps
     .map((step, index) => normalizeFallbackServiceTemplateStep(step, index, appTypeId))
     .filter((step) => step.label || step.name);
-  return withCommonServiceTemplateSteps(steps, appTypeId);
+  return applyWorshipPlan(withCommonServiceTemplateSteps(steps, appTypeId), worshipPlanFor(appTypeId, options.service), options.items, appTypeId);
 }
 
 function serviceOrderTemplateFallback(appTypeId = "", options = {}) {
@@ -24016,7 +24489,7 @@ function serviceItemTemplateFormDefaults(item = {}) {
   const match = exact.length === 1 ? exact[0] : matches.length === 1 ? matches[0] : null;
   if (!match) return {};
   const element = match.element;
-  if (service.type_id === "young-adult" && element.defaultSong?.title && service.date >= "2026-11-29") {
+  if (element.defaultSong?.title && (element.serverSong || (service.type_id === "young-adult" && service.date >= "2026-11-29"))) {
     const song = serviceItemLinkedSong(item);
     if (compactSearchValue(song?.title || "") !== compactSearchValue(element.defaultSong.title)) return {};
   }
@@ -25604,6 +26077,37 @@ function renderWorshipSetlistCandidate(candidate) {
     </li>`;
 }
 
+function renderServerWorshipPlans(types) {
+  const cards = types.flatMap(type => {
+    const raw = type._worshipConfig?.worshipPlansV1;
+    if (raw === undefined) return [];
+    const name = type.name === type._worshipId ? SERVICE_TYPE_DISPLAY_NAMES[type.id] || type.name : serviceTypeDisplayName(type.id);
+    const plans = parseWorshipPlans(raw);
+    if (!plans.length) return [`<p role="alert">${escapeHtml(name)} 서버 설정을 확인해 주세요. 자동 생성을 보류했어요.</p>`];
+    return plans.map(plan => {
+      const variant = { regular: "일반", all: "온세대", "3355": "삼삼오오" }[plan.variant || "regular"];
+      const service = { type_id: type.id, date: plan.from, alias: plan.variant === "all" ? ALL_GENERATION_MAIN_PRAISE_SERVICE_ALIAS : plan.variant === "3355" ? "삼삼오오" : "" };
+      const labels = serviceOrderTemplate(type.id, {service}).map(step => step.label);
+      const lines = [
+        ...(plan.hours ? [plan.hours.start + " – " + plan.hours.end] : []),
+        labels.join(" → "),
+        ...(plan.team ? ["찬양팀 · " + plan.team] : []),
+        ...Object.entries(plan.ministers || {}).map(([key,name]) => ({sermon:"설교",offeringPrayer:"봉헌기도",benediction:"축도"})[key] + " · " + name),
+        ...(plan.creationSermon ? ["새 예배 설교 · " + plan.creationSermon] : []),
+        ...(plan.rotation ? ["교대 · " + plan.rotation.people.join(" → ")] : []),
+        ...(plan.slots || []).map(slot => [slot.label, slot.person, slot.mode === "score" ? "악보" : slot.mode === "lyrics" ? "가사" : "", slot.text, slot.asset, slot.songs?.map(song => [song.title,song.form].filter(Boolean).join(" ")).join(" + ")].filter(Boolean).join(" · ")),
+        ...(plan.auto === false ? ["자동 생성 꺼짐"] : []),
+        ...(plan.skip || []).map(day => day + " 자동 생성 제외"),
+      ];
+      return `<details class="svc-template-inventory-card" data-server-plan>
+        <summary><span>${escapeHtml(name)} · ${variant}</span><small>${plan.from} ~ ${plan.until || ""}</small></summary>
+        <div class="svc-template-inventory-sections">${lines.map(line => `<div>${escapeHtml(line)}</div>`).join("")}</div>
+      </details>`;
+    });
+  });
+  return cards.length ? `<section class="svc-template-inventory"><h3>서버 예배 기본값</h3>${cards.join("")}</section>` : "";
+}
+
 function renderServiceTemplatesDetail() {
   const types = [...state.serviceTypes].sort((a, b) => serviceTypeSortOrder(a.id) - serviceTypeSortOrder(b.id));
   const summary = buildWorshipTemplateDraftSummary(types);
@@ -25621,6 +26125,7 @@ function renderServiceTemplatesDetail() {
         ${renderWorshipTemplateLevelCard("항목", summary.levelCounts.element)}
         ${renderWorshipTemplateLevelCard("슬라이드", summary.levelCounts.slide)}
       </div>
+      ${renderServerWorshipPlans(types)}
       ${summary.templateTotal ? renderWorshipTemplateInventory() : ""}
       <div class="svc-template-draft-grid">
         ${summary.types.map(renderWorshipTemplateDraftCard).join("")}
@@ -26943,6 +27448,8 @@ function renderServiceEditorHeader(typeId) {
 
 function serviceDefaultMainPraiseTeamName(service) {
   const typeId = worshipAppServiceTypeId(service?.type_id);
+  const team = worshipPlanFor(typeId, service)?.team;
+  if (team) return team;
   if (typeId === "monthly") return "썸프레이즈";
   if (typeId === "sunday-main") {
     return isAllGenerationsWorshipService(service)

@@ -1,3 +1,4 @@
+import {managePolicy} from './policy-admin.mjs';
 import {checkDocument} from './document-check.mjs';
 import {createHash,randomBytes} from 'node:crypto';
 import bridge from './bridge.mjs';
@@ -9,12 +10,12 @@ const readable=new Set([...relations,'mindex_worship_presenter_slides','mindex_b
  'mindex_scripture_books','mindex_scriptures','mindex_songs','mindex_sunday_calendar','mindex_worship_elements',
  'mindex_worship_import_candidates','mindex_worship_import_sources','mindex_worship_sections','mindex_worship_service_types',
  'mindex_worship_services','mindex_worship_services_list','mindex_worship_template_items','mindex_worship_templates']);
-const routes=new Set(['save_single_praise_record_v1','mutate_single_praise_v1','get_single_praise_records_v1','get_bulletin_editor_v1','get_bulletin_source_delta_v1',
+const routes=new Set(['save_operations_policy_v1','get_home_overview_v1','get_recent_edits_v1','get_calendar_plan_v1','save_single_praise_record_v1','mutate_single_praise_v1','get_single_praise_records_v1','get_bulletin_editor_v1','get_bulletin_source_delta_v1',
  'get_praise_catalog_search_v1','get_praise_catalog_columns_v1','get_praise_catalog_brief_v1','get_praise_catalog_records_v1',
  'get_praise_catalog_boot_v1','get_praise_catalog_index_v1','get_praise_storage_status_v1','get_single_praise_catalog_page_v1',
  'get_live_praise_delta_v1','get_presenter_live_changes_v1','search_bible_verses','search_offering_videos_v1','create_worship_service_v1','delete_worship_service_v1','save_calendar_assignee_v1','get_department_assignee_context_v1','get_worship_service_v1','get_worship_service_if_changed_v1','save_worship_service_v1',
  'mindex_worship_prepare_v1','mindex_worship_snapshot_prepare_v1','mindex_state_read_v1','mindex_state_read_delta_v1','mindex_state_read_page_v1','mindex_handoff_read_v1','mindex_state_write_v1']);
-export default {async fetch(req,{API,APP_ORIGIN,preCutoverSync,DIRECT,REALTIME}){
+export default {async fetch(req,{API,policyKey,serverSchedule=false,APP_ORIGIN,preCutoverSync,DIRECT,REALTIME}){
  const url=new URL(req.url);
  const read=['HEAD','GET'].includes(req.method);
  const origin=req.headers.get('origin');
@@ -55,6 +56,14 @@ export default {async fetch(req,{API,APP_ORIGIN,preCutoverSync,DIRECT,REALTIME})
   let p;
   try{p=read||req.method==='DELETE'?{}:JSON.parse(new TextDecoder().decode(raw))}catch{return deny(400,'INVALID_JSON')}
   if(!p||typeof p!=='object'||(Array.isArray(p)&&!(direct&&name==='mindex_reference_links'&&req.method==='POST')))return deny(400,'INVALID_INPUT');
+  if(name==='save_operations_policy_v1'&&!preCutoverSync)return await managePolicy(DIRECT,policyKey,p);
+  if(serverSchedule&&name==='create_worship_service_v1'){
+   const ref=p.req?.metadataPatch?.source_ref;
+   if(ref?.auto_generated||ref?.created_from==='mindex_auto_schedule'){
+    // Let already-committed requests replay after a cutover, never create a second slot.
+    if(!p.req?.serviceId||!await API.revision('worship',p.req.serviceId))return deny(409,'SERVER_SCHEDULE_OWNS_CREATION');
+   }
+  }
   const shared=rpc&&/^mindex_state_(read|write|read_page|read_delta)_v1$/.test(name)&&p.p_scope==='shared';
   if(personal&&!shared&&!token)return deny(401,'DEVICE_REQUIRED');
   if(personal&&!shared&&p.p_token!==token)return deny(403,'DEVICE_MISMATCH');
@@ -67,6 +76,13 @@ export default {async fetch(req,{API,APP_ORIGIN,preCutoverSync,DIRECT,REALTIME})
   // In-process bridge only. Reuse the validated JSON and forward only Accept.
   const internal={url:url.href,method:req.method,headers:new Headers({accept:req.headers.get('accept')||'*/*'}),json:async()=>p};
   const result=await bridge.fetch(internal,{API,checkDocument,direct:direct||dependencies?{clock:()=>DIRECT.prepare('SELECT n FROM reverse_direct_count WHERE id=1').first('n'),write:(...args)=>directWrite(DIRECT,API,...args),overlay:(...args)=>overlay(DIRECT,...args)}:null,verifiedDevice:owner,requireDevice:true});
+  if((serverSchedule||API.policyEnabled)&&result.ok&&req.method==='GET'&&name==='mindex_worship_service_types'){
+   const types=await result.json();
+   const policy=await API.operationsPolicy?.()||{};
+   const plans=Object.fromEntries(Object.entries(policy).map(([year,{special,styles,features}])=>[year,{special,styles,features}]));
+   const mark=(row,i=0)=>({...row,...(serverSchedule?{server_schedule:true}:{}),...(i===0&&API.policyEnabled?{annual_plans:plans}:{})});
+   return Response.json(Array.isArray(types)?types.map(mark):mark(types),{headers:{'Cache-Control':'no-store'}});
+  }
   // Successful RPC responses are created locally by Response.json with mutable headers.
   const response=rpc&&result.ok?result:new Response(result.body,result);
   response.headers.set('Cache-Control','no-store');

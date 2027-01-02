@@ -12,7 +12,7 @@ try:
    page=context.new_page();page.goto(url+'?mindexSmokeRaw=1',wait_until='load');page.wait_for_function("typeof renderCalendarView==='function'&&!document.body.classList.contains('ui-booting')")
    page.evaluate('''()=>{
     window.requests=[];state.client={from(){return {update(patch){return {eq:()=>new Promise(resolve=>requests.push({patch,resolve}))}}}}};
-    state.module='calendar';state.calendarLoaded=true;state.calendarError='';state.calendarDetailTab='departments';state.calendarData=[{id:'late-calendar',date:'2026-11-01',note:'서버 원본'}];
+    state.module='calendar';state.calendarYear=2026;state.calendarLoaded=true;state.calendarError='';state.calendarDetailTab='departments';state.calendarData=[{id:'late-calendar',date:'2026-11-01',note:'서버 원본'}];
     publishDepartmentTabChange=()=>{};renderCalendarView();
    }''')
    cell=page.locator('.cal-cell[data-cal-id="late-calendar"][data-cal-field="note"]')

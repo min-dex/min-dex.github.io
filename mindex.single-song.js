@@ -39,7 +39,7 @@
     delete metadata.id; delete metadata.versions;
     content.praise_types = praiseTypes(content, metadata);
     delete metadata.praise_types;
-    for (const key of ['_singleSongRecord','_singleSongRevision','same_song_ids','related_song_ids']) delete metadata[key];
+    for (const key of ['_titleIndex','_singleSongRecord','_singleSongRevision','same_song_ids','related_song_ids']) delete metadata[key];
     for (const key of ['_singleSongRecord','_legacyTimingKey','_legacyVersionId']) delete content[key];
     for (const key of ['id', 'canonical_song_id', 'source_song_id']) delete content[key];
     return { id, metadata, content, legacy: { songId: song.id, versionId: version.id,
@@ -147,7 +147,7 @@
       const r = get(id);
       const types = praiseTypes(r.content, r.metadata);
       id = r.id;
-      return { ...r.metadata, ...(r.searchOnly ? {_searchOnly:true} : {}), praise_types: types, id, _singleSongRecord: true, _singleSongRevision: r.revision,
+      return { ...r.metadata, ...(r.searchOnly ? {_searchOnly:true,...(r.titleIndex ? {_titleIndex:r.titleIndex} : {})} : {}), praise_types: types, id, _singleSongRecord: true, _singleSongRevision: r.revision,
         same_song_ids: r.relations?.same_song || [],
         related_song_ids: r.relations?.related || r.metadata.related_song_ids || [],
         versions: [{ ...r.content, praise_types: types.slice(), id, _singleSongRecord: true, _legacyTimingKey: r.legacy?.timingKey || null, _legacyVersionId: r.legacy?.versionId || null }] };
@@ -457,7 +457,7 @@
   // Compact search parts carry stable slide identity and searchable lyrics.
   // Never promote the projection itself to editable content.
   function expandBriefRow(row) {
-    if (!Array.isArray(row) || row.length !== 9) fail('INVALID_SEARCH_CATALOG');
+    if (!Array.isArray(row) || ![9,10].includes(row.length)) fail('INVALID_SEARCH_CATALOG');
     const [id,revision,m,legacy,relations,previousIds,v,audio,parts] = row;
     if (!Array.isArray(m) || m.length !== 8 || !Array.isArray(v) || v.length !== 8
         || !Array.isArray(parts) || !Array.isArray(previousIds)) fail('INVALID_SEARCH_CATALOG');
@@ -474,6 +474,7 @@
     content.forms = forms;
     if (audio) { content.audio_set = audio; content._briefAudio = true; }
     const record = {id,revision,searchOnly:true,metadata,legacy,relations,previousIds,content};
+    if (row[9]) record.titleIndex = row[9];
     return record;
   }
   // The six columns preserve the original JSON fields and part order.
@@ -555,7 +556,7 @@
       if (lightweight) {
         const started = Date.now();
         if (brief) {
-          response = await catalogRequest(client,'get_praise_catalog_brief_v1',args);
+          response = await catalogRequest(client,'get_praise_catalog_brief_v1',root.MINDEX_BACKEND==='d1'?{...args,title_index:1}:args);
           if (response.error?.code === 'PGRST202') {
             brief = false;
             response = null;

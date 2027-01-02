@@ -5,6 +5,8 @@ import {api} from './api.mjs';
 // Only a trusted Worker with a service binding can use this RPC interface.
 export default class MindexStage extends WorkerEntrypoint {
   fetch() { return new Response(null,{status:404}); }
+  operationsPolicy(){return api(this.env).operationsPolicy()}
+  operationsSummary(){return api(this.env).operationsSummary()}
   worshipHead(id){return api(this.env).worshipHead(id)}
   praiseStatus(){return api(this.env).praiseStatus()}
   pollRevisions(sid,ids){return api(this.env).pollRevisions(sid,ids)}

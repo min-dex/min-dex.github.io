@@ -74,7 +74,7 @@ function fixture(){
   normalizeWorshipServiceType:x=>x,normalizeWorshipService:x=>x,
   initialWorshipElementServiceIds:()=>[],render:()=>draws.push('render'),
   requireClient:()=>true,ensureSingleSongActivation:async()=>true,
-  hydrateSupplementalWorshipDataAfterInitialRender:async()=>{},loadSongsForIdsInBackground(){},
+  hydrateSupplementalWorshipDataAfterInitialRender:async allowed=>{home.auto=allowed},loadSongsForIdsInBackground(){},
   captureCleanFingerprint(){},restorePresenterControllerSession(){},
   fetchWorshipRowsForServiceIds:async()=>{draws.push('fetch');return {sections:[],elements:[]}},
   groupWorshipElements:()=>({}),projectGroupedWorshipItemsFromTemplates:x=>x};
@@ -92,5 +92,13 @@ function fixture(){
  await home.loadServiceDataOnce({silent:true});
  assert.equal(home.state.serviceError,'');
  assert.deepEqual(draws,['render','fetch','render']);
+ assert.equal(home.auto,true);
+ for(const types of [[{server_schedule:true}],[]]){
+  home.MINDEX_SERVICE_ENTRY.readInitialLists=async()=>[types,[{id:'a'}]];
+  home.defaultWorshipServiceTypes=()=>[];
+  await home.loadServiceDataOnce({silent:true});
+  assert.equal(home.state.serviceError,'');
+  assert.equal(home.auto,false);
+ }
  console.log('PASS detached startup overlap, activation-before-adoption, error settlement/retry, discard/navigation/client/draft guards');
 })().catch(e=>{console.error(e);process.exitCode=1});

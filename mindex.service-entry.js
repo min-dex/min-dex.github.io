@@ -146,6 +146,15 @@
       if (state.singleSongCatalog) return {count:state.singleSongCatalog.displayCount()};
       return read(() => client.from("mindex_songs").select("id", { count:"exact", head:true }));
     };
+    if (window.MINDEX_BACKEND === "d1" && client.rpc) {
+      const summary = read(() => client.rpc("get_home_overview_v1", {})).catch(() => null);
+      return {
+        songs: summary.then(r => Number.isInteger(r?.data?.songs) ? {count:r.data.songs} : songs()),
+        editions: summary.then(r => Array.isArray(r?.data?.editions) ? {data:r.data.editions} :
+          read(() => client.from("mindex_bible_translations")
+            .select("id,name,language,canonical_source:metadata->canonical_source").eq("is_active", true))),
+      };
+    }
     return {
       songs: songs(),
       editions: read(() => client.from("mindex_bible_translations")
