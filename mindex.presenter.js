@@ -1439,12 +1439,10 @@ function extractPresenterVideoSource(value) {
 function normalizePresenterMediaSource(value) {
   const source = String(value || "").trim();
   if (!source) return "";
-  // Old saved decks retain their original URLs. Resolve only this public bucket.
   if (source.startsWith("https://tdulobbnppmpiqqxbvqy.supabase.co/storage/v1/object/public/mindex-worship-media/")) {
     const url = new URL(source);
-    if (!url.pathname.startsWith("/storage/v1/object/public/mindex-worship-media/")) return "";
     url.hostname = "mindex-gateway.mindex-b69.workers.dev";
-    return url.href;
+    return url.pathname.startsWith("/storage/v1/object/public/mindex-worship-media/") ? url.href : "";
   }
   if (globalThis.MindexSongTiming?.ownsSource(source)) return source;
   if (/^(javascript|data):/i.test(source)) return "";

@@ -129,6 +129,7 @@ assert.equal(new URL(CHILDREN_OFFERING_VIDEO_URL).hostname,edgeHost);
 assert.ok(PRAISE_BACKGROUNDS.every(x=>new URL(x.url).hostname===edgeHost));
 assert.ok(isChildrenOfferingVideo(oldVideo));
 assert.equal(normalizePresenterMediaSource(oldVideo+'?v=2#t=5'),CHILDREN_OFFERING_VIDEO_URL+'?v=2#t=5');
+assert.equal(normalizePresenterMediaSource(oldVideo.split('/services/')[0]+'/../other/private.mp4'),'');
 const other=oldVideo.replace(legacyHost,'other.supabase.co');
 assert.equal(normalizePresenterMediaSource(other),other);
 const storedVideoMemo=offeringVideo.memo;
