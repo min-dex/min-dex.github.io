@@ -16,6 +16,23 @@ SCRIPT = r"""()=>{
  state.annualPlans[2027].closing.url='https://example.org/revised.png';
  check(parseServiceItemMemo(projectAnnualClosingItem(updatedClosing,service).memo).asset.url.endsWith('revised.png'),'updated setting');
  check(publicClosingAssetForService(service,{url:'manual.png',annualClosingUrl:'old.png'}).url==='manual.png','manual replace');
+ const wedPlan={from:'2027-02-01',firstWeekAlias:'온세대 월삭예배',firstWeekTemplate:'monthly'};
+ state.serviceTypes=[normalizeWorshipServiceType({id:'wed',config:{worshipPlansV1:[wedPlan]}}),normalizeWorshipServiceType({id:'monthly',config:{worshipPlansV1:[{from:'2027-01-01',team:'테스트팀'}]}})];
+ const wedItems=(date,alias='')=>projectWorshipServiceItemsFromTemplate({id:'wed-check',type_id:'wednesday',date,alias},[]);
+ const hasGroup=i=>i._worshipSectionKey==='corporate_prayer';
+ for(let month=1;month<12;month++){
+   const d=new Date(2027,month,1);
+   while(d.getDay()!==3)d.setDate(d.getDate()+1);
+   const date=toLocalDateStr(d);
+   const items=wedItems(date,wedPlan.firstWeekAlias);
+   check(items.filter(hasGroup).map(i=>i.label).join('/')==='공동기도 1·2/기도찬양/공동기도 3·4','monthly groups '+date);
+   check(items.filter(is=>is.label.startsWith('공동기도')).flatMap(i=>monthlyCorporatePrayerEntries(i)).every(p=>!p.assignee),'no prior assignees');
+   check(items.slice(-7).map(i=>i.label).join('/').endsWith('봉헌찬양/봉헌기도/교회소식/파송찬송/축도/마무리'),'sending '+date+items.map(i=>i.label));
+   check(!wedItems(date,'별도 특별예배').some(hasGroup),'explicit alias');
+   d.setDate(d.getDate()+7);
+   check(!wedItems(toLocalDateStr(d)).some(hasGroup),'second Wednesday');
+ }
+ check(!wedItems('2027-01-06',wedPlan.firstWeekAlias).some(hasGroup),'January protected');
  const slot={section:'praise',label:'입례찬양',songs:[{title:'첫 번째 테스트곡',form:'V-C-V-C'},{title:'두 번째 테스트곡',form:'C-C'}]};
  const plan={from:'2027-01-03',until:'2027-12-26',hours:{start:'09:15',end:'10:15'},
   ministers:{sermon:'테스트 목사'},team:'테스트 팀',slots:[slot],skip:['2027-01-10']};

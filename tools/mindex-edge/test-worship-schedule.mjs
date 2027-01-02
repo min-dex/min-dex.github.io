@@ -24,6 +24,13 @@ for(let i=0;i<365;i++){
  const expected=plan({now:day}).targets.map(t=>t.typeId==='friday'&&t.date==='2027-01-08'?{...t,alias:'구역연합예배',title:'',sourceRef:{friday_variant:'district-union',friday_variant_name:'구역연합예배',friday_template:'friday_prayer'}}:t);
  assert.deepEqual(plan({now:day,types:configured}).targets,expected);
 }
+const wedTypes=structuredClone(configured);
+wedTypes.find(t=>t.id==='wed').config.worshipPlansV1=[{from:'2027-02-01',firstWeekAlias:'온세대 월삭예배',firstWeekTemplate:'monthly'}];
+const feb=plan({types:wedTypes,now:Date.parse('2027-02-01')});
+const wedResult=await feb.build(feb.missing.find(t=>t.typeId==='wednesday'));
+assert.equal(wedResult.service.service_type_id,'wed');
+assert.equal(wedResult.service.source_ref.order_template,'monthly');
+assert.equal(wedResult.service.service_alias,'온세대 월삭예배');
 const override=structuredClone(configured);
 override.find(t=>t.id==='fri').config.fridayScheduleV1.dates['2027-01-08']='3355';
 assert(plan({types:override}).targets.some(t=>t.sourceRef?.friday_variant==='3355'));

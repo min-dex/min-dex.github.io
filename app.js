@@ -4549,6 +4549,9 @@ function autoWorshipServicePayload(target = {}) {
     notes: "",
   };
   const firstWeek = Number(target.date.slice(-2)) <= 7;
+  if (firstWeek && plan?.firstWeekTemplate && (!target.alias || target.alias === plan.firstWeekAlias)) {
+    payload.source_ref.order_template = plan.firstWeekTemplate;
+  }
   if (state.serviceAliasSupported) payload.service_alias = String(target.alias || (firstWeek && plan?.firstWeekAlias) || "").trim();
   return payload;
 }
@@ -14195,8 +14198,20 @@ function canonicalWorshipServiceTypeId(typeId) {
   return serviceTypeById(appTypeId)?._worshipId || typeId || "";
 }
 
+function serviceOrderTypeId(typeId, service) {
+  const type = worshipAppServiceTypeId(typeId);
+  if (type !== "wednesday" || !service) return type;
+  const date = serviceDateString(service);
+  if (!date || Number(date.slice(-2)) > 7 || parseLocalDate(date).getDay() !== 3) return type;
+  const plan = worshipPlanFor(type, service);
+  if (!plan && (service._worshipSourceRef || service.source_ref)?.order_template === "monthly") return "monthly";
+  const alias = service.alias || service.service_alias;
+  if (alias && alias !== plan?.firstWeekAlias) return type;
+  return plan?.firstWeekTemplate || type;
+}
+
 function serviceTemplateVersionName(typeId, service = null) {
-  const appTypeId = worshipAppServiceTypeId(typeId);
+  const appTypeId = serviceOrderTypeId(typeId, service);
   if (!SERVICE_CATEGORIES.public.includes(appTypeId)) return "";
   const version = resolvePublicWorshipTemplateVersion(appTypeId, { service })?.version || PUBLIC_WORSHIP_TEMPLATE_VERSION;
   return `${serviceTypeDisplayName(appTypeId)} - ${version}`;
@@ -24067,7 +24082,7 @@ function parseWorshipPlans(value) {
     && (x.mode == null || ["score","lyrics"].includes(x.mode))
     && (x.asset == null || (text(x.asset) && /^assets\/[\w./-]+$/.test(x.asset) && !x.asset.includes("..")))
     && (x.songs == null || (Array.isArray(x.songs) && x.songs.length > 0 && x.songs.length <= 8 && x.songs.every(song)));
-  const valid = x => keys(x, ["from","until","variant","order","slots","ministers","team","auto","skip","rotation","hours","creationSermon","displayName","firstWeekAlias","output"])
+  const valid = x => keys(x, ["from","until","variant","order","slots","ministers","team","auto","skip","rotation","hours","creationSermon","displayName","firstWeekAlias","firstWeekTemplate","output"])
     && date(x.from) && (x.until == null || (date(x.until) && x.until >= x.from))
     && ["regular","all","3355"].includes(x.variant || "regular")
     && (x.order == null || (Array.isArray(x.order) && x.order.length && x.order.every(text) && new Set(x.order).size === x.order.length))
@@ -24079,6 +24094,7 @@ function parseWorshipPlans(value) {
     && (x.hours == null || (keys(x.hours, ["start","end"]) && [x.hours.start,x.hours.end].every(v => typeof v === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(v)) && x.hours.start < x.hours.end))
     && (x.displayName == null || text(x.displayName))
     && (x.firstWeekAlias == null || text(x.firstWeekAlias))
+    && (x.firstWeekTemplate == null || (x.firstWeekTemplate === "monthly" && text(x.firstWeekAlias)))
     && (x.output == null || ["chromakey","clean"].includes(x.output))
     && (x.creationSermon == null || text(x.creationSermon))
     && (x.team == null || text(x.team)) && (x.auto == null || typeof x.auto === "boolean")
@@ -24176,7 +24192,7 @@ function applyWorshipPlan(steps, plan, items = [], typeId = "") {
 }
 
 function serviceOrderTemplate(typeId, options = {}) {
-  const appTypeId = worshipAppServiceTypeId(typeId);
+  const appTypeId = serviceOrderTypeId(typeId, options.service);
   if (serviceIsNoGathering(options.service)) return [];
   const fallbackTemplate = serviceOrderTemplateFallback(appTypeId, options);
   const hasReadyStep = fallbackTemplate.some((step) => {
@@ -26158,7 +26174,7 @@ function renderServerWorshipPlans(types) {
         ...(plan.creationSermon ? ["새 예배 설교 · " + plan.creationSermon] : []),
         ...(plan.rotation ? ["교대 · " + plan.rotation.people.join(" → ")] : []),
         ...(plan.slots || []).map(slot => [slot.label, slot.person, slot.mode === "score" ? "악보" : slot.mode === "lyrics" ? "가사" : "", slot.text, slot.asset, slot.songs?.map(song => [song.title,song.form].filter(Boolean).join(" ")).join(" + ")].filter(Boolean).join(" · ")),
-        ...[plan.displayName,plan.firstWeekAlias && "첫 주 · "+plan.firstWeekAlias,plan.output].filter(Boolean),
+        ...[plan.displayName,plan.firstWeekAlias && "첫 주 · "+plan.firstWeekAlias+(plan.firstWeekTemplate ? " (월삭예배 순서)" : ""),plan.output].filter(Boolean),
         ...(plan.auto === false ? ["자동 생성 꺼짐"] : []),
         ...(plan.skip || []).map(day => day + " 자동 생성 제외"),
       ];
@@ -27510,7 +27526,7 @@ function renderServiceEditorHeader(typeId) {
 }
 
 function serviceDefaultMainPraiseTeamName(service) {
-  const typeId = worshipAppServiceTypeId(service?.type_id);
+  const typeId = serviceOrderTypeId(service?.type_id, service);
   const team = worshipPlanFor(typeId, service)?.team;
   if (team) return team;
   if (typeId === "monthly") return "썸프레이즈";
