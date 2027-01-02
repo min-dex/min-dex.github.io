@@ -437,7 +437,7 @@ function openOperationsAdmin() {
   dialog.className="ops-settings";
   dialog.setAttribute("aria-labelledby","ops-heading");
   const features={autoCreate:"예배 자동 생성",special:"추가 예배 규칙",styles:"송출 스타일",layouts:"주보 지면"};
-  const areas={special:"예배 규칙",styles:"송출 디자인",bulletins:"주보 양식",closing:"폐회 표어",calendar:"교회력"};
+  const areas={special:"예배 규칙",styles:"송출 디자인",bulletins:"주보 양식",closing:"폐회 이미지",calendar:"교회력"};
   dialog.innerHTML=`
     <header><h2 id="ops-heading">운영 설정</h2><button class="btn secondary" data-close>닫기</button></header>
     <div class="ops-access">
@@ -494,7 +494,7 @@ function openOperationsAdmin() {
       add("date","예배일","date");
       add("effect","적용 방식",[["all","온세대"],["regular","일반 3부"],["monthly","월삭"],["3355","삼삼오오"],["culture","문화예배"],["district-union","구역연합"],["skip","금요 제외"],["young-adult","청년부 제외"],["children","어린이부 제외"],["youth","청소년부 제외"]]);
     }else if(current==="closing"){
-      add("url","표어 이미지 HTTPS 주소","url",draft.closing?.url || "");
+      add("url","폐회 이미지 HTTPS 주소","url",draft.closing?.url || "");
     }else if(current==="styles"){
       add("kind","화면",[["lyrics","가사"],["ready","풀스크린 · 환영 대기 화면"],["scripture","말씀"],["title","제목"],["song-title","곡 제목"],["title-assignee","담당자"],["component","본문"]]);
       add("font","글꼴",[["","유지"],"sans-serif","serif","system-ui","Paperlogy"]);

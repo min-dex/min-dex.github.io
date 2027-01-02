@@ -14419,8 +14419,11 @@ function publicClosingAssetForService(service, asset) {
   const fallback = PUBLIC_WORSHIP_CLOSING_IMAGE_ASSET;
   if (asset?.slides?.length || (asset?.url && asset.url !== fallback.url && asset.annualClosingUrl !== asset.url)) return asset;
   const year = String(service?.date || service?.service_date || "").slice(0,4);
-  const url = state.annualPlans?.[year]?.closing?.url;
-  if (url && /^https:\/\//i.test(url)) return {kind:"image",name:year+" 표어 이미지",url,annualClosingUrl:url};
+  const configured = state.annualPlans?.[year]?.closing;
+  const url = configured === undefined
+    ? serviceTypeById("sunday-main")?._worshipConfig?.annualClosingImagesV1?.[year]
+    : configured?.url;
+  if (url && /^https:\/\//i.test(url)) return {kind:"image",name:year+" 폐회 이미지",url,annualClosingUrl:url};
   return fallback;
 }
 
@@ -21144,7 +21147,7 @@ function publicWorshipTemplateVersion(
 
 const PUBLIC_WORSHIP_CLOSING_IMAGE_ASSET = {
   kind: "image",
-  name: "2026 표어 이미지",
+  name: "2026 폐회 이미지",
   url: "assets/worship-templates/public-closing.png",
 };
 
@@ -22326,9 +22329,9 @@ function projectAnnualClosingItem(item, service) {
   if (!isPublicClosingImageServiceItem(item, memo)) return item;
   const old = hasServiceAsset(memo.asset) ? memo.asset : item.asset;
   const asset = publicClosingAssetForService(service, old);
-  if (asset === old || asset.url === old?.url) return item;
+  if (asset === old || (asset.url === old?.url && asset.name === old?.name)) return item;
   const title = item.raw_title;
-  return { ...item, raw_title: !title || title === old?.name || title === PUBLIC_WORSHIP_CLOSING_IMAGE_ASSET.name ? asset.name : title,
+  return { ...item, raw_title: !title || title === old?.name || title === PUBLIC_WORSHIP_CLOSING_IMAGE_ASSET.name || /^\d{4} 표어 이미지$/.test(title) ? asset.name : title,
     memo: serializeServiceItemMemo({ ...memo, asset }) };
 }
 

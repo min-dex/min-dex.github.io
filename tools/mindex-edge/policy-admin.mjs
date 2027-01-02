@@ -21,12 +21,12 @@ export function validatePolicy(year,r){
   if('exclude' in r)check(Array.isArray(r.exclude)&&r.exclude.every(day),'절기 제외일');
   calendarPlan([year],{[year]:r});adventPlan([year],{[year]:r});
   if('closing' in r){
-    keys(r.closing,['url'],'폐회 표어');
+    keys(r.closing,['url'],'폐회 이미지');
     if('url' in r.closing){
       const url=r.closing.url;
-      check(text(url,2048)&&/^https:\/\/[^\s]+$/i.test(url),'표어 이미지 HTTPS 주소');
+      check(text(url,2048)&&/^https:\/\/[^\s]+$/i.test(url),'폐회 이미지 HTTPS 주소');
       const parsed=new URL(url);
-      check(!parsed.username&&!parsed.password&&!parsed.hash&&/\.(png|jpe?g|webp)$/i.test(parsed.pathname),'표어 이미지 형식');
+      check(!parsed.username&&!parsed.password&&!parsed.hash&&/\.(png|jpe?g|webp)$/i.test(parsed.pathname),'폐회 이미지 형식');
     }
   }
   if('themeWeeks' in r){
