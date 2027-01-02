@@ -11473,7 +11473,7 @@ function serviceItemConnectedPraiseOrderTitle(item = {}, connected = null) {
     return `찬양 ${start}–${start + connectedCount - 1}`;
   }
   if (startMatch) return `찬양 ${startMatch[1]}`;
-  return rawTitle || connected?.title || "";
+  return (rawTitle && rawTitle !== String(connected?.title || "").trim() ? rawTitle : "") || label || rawTitle;
 }
 
 function normalizeBenedictionReplacement(value) {
@@ -14299,7 +14299,7 @@ function buildWorshipServiceScaffold(serviceId, typeId, options = {}) {
       const title = songs.map(song => song.title).join(" + ");
       rows.forEach((row,index) => {
         if (index) row.source_ref.slotKey = "custom." + row.id;
-        row.config.connectedPraise = { groupId, itemIds, primaryItemId: itemIds[0], role: index ? "secondary" : "primary", title };
+        row.config.connectedPraise = { groupId, itemIds, primaryItemId: itemIds[0], role: index ? "secondary" : "primary", title, orderTitle: serviceItemConnectedPraiseOrderTitle(rows[0], { itemIds }) };
       });
     }
   });
@@ -15803,6 +15803,36 @@ function presenterSeasonBackgroundCode(service, options = {}) {
     calendarRow?.note,
     calendarRow?.church_schedule,
   ].filter(Boolean).join(" ");
+  // From 2027, season names in the lectionary can span many weeks.
+  // Use the civil Sunday–Saturday containing the observance.
+  const day = parseLocalDate(service?.date);
+  if (service?.date && day.getFullYear() >= 2027) {
+    const sunday = new Date(day.getFullYear(),day.getMonth(),day.getDate()-day.getDay());
+    const saturday = new Date(sunday);
+    saturday.setDate(sunday.getDate()+6);
+    const start=toLocalDateStr(sunday), end=toLocalDateStr(saturday);
+    const override=state.annualPlans?.[start.slice(0,4)]?.themeWeeks?.[start];
+    if (override) return override==="default" ? "" : override;
+    if (/맥추|harvest/i.test(haystack)) return "SH";
+    if (/추수|thanksgiving/i.test(haystack)) return "ST";
+
+    for (const row of state.calendarData || []) {
+      if (!row.date || row.date<start || row.date>end) continue;
+      const label=[row.liturgical,row.note,row.church_schedule].join(" ");
+      if (/맥추|harvest/i.test(label)) return "SH";
+      if (/추수|thanksgiving/i.test(label)) return "ST";
+    }
+    const year=day.getFullYear(), easter=easterDate(year);
+    const within=date=>date>=sunday && date<=saturday;
+    const relative=offset=>new Date(year,easter.getMonth(),easter.getDate()+offset);
+    if (within(adventStartDate(year+1))) return "S1";
+    if (within(new Date(year,11,25))) return "S2";
+    if (within(new Date(year,0,6)) || within(new Date(year+1,0,6))) return "S3";
+    if (within(relative(-7))) return "S4";
+    if (within(easter)) return "S5";
+    if (within(relative(49))) return "S6";
+    return "";
+  }
   if (/맥추|harvest/i.test(haystack)) return "SH";
   if (/추수|thanksgiving/i.test(haystack)) return "ST";
   if (/대림|advent/i.test(haystack)) return "S1";
@@ -16795,8 +16825,8 @@ function openOperationsAdmin() {
   function sync() {
     const value=JSON.parse(box.value);
     if(current==="calendar"){
-      if(!value||Array.isArray(value)||typeof value!=="object"||Object.keys(value).some(k=>!["advent","events","exclude"].includes(k)))throw Error("교회력 항목을 확인해 주세요.");
-      for(const k of ["advent","events","exclude"])delete draft[k];
+      if(!value||Array.isArray(value)||typeof value!=="object"||Object.keys(value).some(k=>!["advent","events","exclude","themeWeeks"].includes(k)))throw Error("교회력 항목을 확인해 주세요.");
+      for(const k of ["advent","events","exclude","themeWeeks"])delete draft[k];
       Object.assign(draft,value);
     }else draft[current]=value;
   }
@@ -16838,6 +16868,7 @@ function openOperationsAdmin() {
       for(const [k,label] of Object.entries({x:"가로 mm",y:"세로 mm",w:"너비 mm",h:"높이 mm"}))add(k,label,"number");
     }else{
       add("date","날짜","date");add("label","일정 이름","text");
+      add("theme","주간 배경 (주일)",[["","일정만 추가"],["default","일반 배경"],["S1","대림"],["S2","성탄"],["S3","주현"],["S4","종려·고난"],["S5","부활"],["S6","성령강림"],["SH","맥추"],["ST","추수"],["reset","자동 선택"]]);
     }
     const apply=document.createElement("button");
     apply.className="btn secondary";apply.textContent="편집본에 반영";apply.dataset.apply="";
@@ -16866,8 +16897,12 @@ function openOperationsAdmin() {
         if(!patch){patch={id:frame};layout.frames.push(patch)}
         Object.assign(patch,numeric(["x","y","w","h"]));
       }else{
-        if(!input.label)throw Error("일정 이름을 입력해 주세요.");
-        (value.events??=[]).push({date,label:input.label});
+        if(input.theme){
+          if(parseLocalDate(date).getDay()!==0)throw Error("테마를 시작할 주일을 선택해 주세요.");
+          if(input.theme==="reset")delete value.themeWeeks?.[date];
+          else (value.themeWeeks??={})[date]=input.theme;
+        }else if(!input.label)throw Error("일정 이름을 입력해 주세요.");
+        if(input.label)(value.events??=[]).push({date,label:input.label});
       }
       box.value=pretty(value);edited();status("편집본에 반영했어요. 변경 비교 후 저장해 주세요.");
     });
@@ -16888,7 +16923,7 @@ function openOperationsAdmin() {
     el("[data-tip]").textContent=tips[current];
     sample.textContent=pretty(examples[current]);
     sample.hidden=true;
-    box.value=pretty(current==="calendar"?Object.fromEntries(["advent","events","exclude"].filter(k=>k in draft).map(k=>[k,draft[k]])):draft[current]??(current==="special"?[]:{}));
+    box.value=pretty(current==="calendar"?Object.fromEntries(["advent","events","exclude","themeWeeks"].filter(k=>k in draft).map(k=>[k,draft[k]])):draft[current]??(current==="special"?[]:{}));
     invalidate();
   }
   function compare(before,after,label){
@@ -23985,8 +24020,8 @@ function parseWorshipPlans(value) {
     && (s.hymnNo == null || (typeof s.hymnNo === "string" && /^\d{1,4}$/.test(s.hymnNo)))
     && (s.form == null || (text(s.form) && normalizeServiceFormHint(s.form)))
     && (s.strength == null || ["default","suggested"].includes(s.strength));
-  const slot = x => keys(x, ["section","label","songs","person","text","mode","asset"])
-    && text(x.section) && text(x.label) && (x.person == null || text(x.person))
+  const slot = x => keys(x, ["section","label","songs","person","text","mode","asset","sectionTitle"])
+    && text(x.section) && text(x.label) && (x.sectionTitle == null || text(x.sectionTitle)) && (x.person == null || text(x.person))
     && (x.text == null || (typeof x.text === "string" && x.text.length <= 2000 && !/[<>]/.test(x.text)))
     && (x.mode == null || ["score","lyrics"].includes(x.mode))
     && (x.asset == null || (text(x.asset) && /^assets\/[\w./-]+$/.test(x.asset) && !x.asset.includes("..")))
@@ -24046,9 +24081,12 @@ function applyWorshipPlan(steps, plan, items = [], typeId = "") {
     const section = worshipPlanSection(step);
     const rules = (plan.slots || []).filter(slot => slot.section === section);
     if (!rules.length && !plan.ministers && !plan.team) return step;
+    const sectionTitle=rules.find(rule=>rule.sectionTitle)?.sectionTitle;
     const source = worshipTemplateElementSteps(step, step.label);
+    if(sectionTitle)step={...step,label:sectionTitle,name:sectionTitle};
     const elements = source.flatMap(element => {
       const slot = rules.find(row => row.label === element.label);
+      if(slot?.sectionTitle && element.introSlide)element={...element,introSlide:{...element.introSlide,title:slot.sectionTitle}};
       // A Wednesday benediction follows the actual sermon leader.
       const followsSermon = typeId === "wednesday" && element.label === "축도";
       const minister = followsSermon ? "" : plan.ministers?.[roles[element.label]];
@@ -25381,10 +25419,9 @@ function serviceSidebarChildItemDisplayParts(item, service = null) {
   const connectedOrderTitle = serviceItemConnectedPraiseTitle(item, "order");
   const connectedSongTitle = serviceItemConnectedPraiseTitle(item, "title");
   if (connectedOrderTitle || connectedSongTitle) {
-    return {
-      meta: connectedOrderTitle || String(item?.label || "").trim(),
-      title: serviceSidebarOutlineFirstLine(connectedSongTitle || serviceItemDisplayText(item) || connectedOrderTitle, item),
-    };
+    const meta = connectedOrderTitle || String(item?.label || "").trim();
+    const title = serviceSidebarOutlineFirstLine(connectedSongTitle || serviceItemDisplayText(item), item);
+    return { meta, title: compactSearchValue(meta) === compactSearchValue(title) ? "" : title };
   }
   const label = serviceElementDisplayLabel(serviceItemOrdinalDisplayLabel(item, service));
   if (label === "봉헌찬양" && serviceOfferingMode(item) === "video") {
@@ -29549,6 +29586,7 @@ async function applyPresenterPreparationInput(serviceId = state.selectedServiceI
                 primaryItemId: groupItemIds[0],
                 itemIds: groupItemIds,
                 title: groupTitle,
+                orderTitle: serviceItemConnectedPraiseOrderTitle(item, { itemIds: groupItemIds }),
               },
             });
           });

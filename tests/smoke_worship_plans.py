@@ -41,6 +41,14 @@ SCRIPT = r"""()=>{
    check(rows.map(i=>serviceItemConnectedPraiseRole(i)).join('/')==='primary/secondary','roles');
    check(rows.every(i=>serviceItemConnectedPraise(i).itemIds.join('/')===rows.map(r=>r.id).join('/')),'group identity');
  };
+ const display=serviceSidebarChildItemDisplayParts(pair[0],service);
+ check(display.meta==='입례찬양'&&display.title===slot.songs.map(x=>x.title).join(' + '),'medley label '+JSON.stringify(display));
+ check(serviceItemConnectedPraiseOrderTitle({label:'찬양 3'},{itemIds:['a','b']})==='찬양 3–4','number range');
+ const oldPair={...serviceItemConnectedPraise(pair[0])};
+ delete oldPair.orderTitle;
+ check(serviceItemConnectedPraiseOrderTitle(pair[0],oldPair)==='입례찬양','missing order label');
+ check(serviceItemConnectedPraiseOrderTitle(pair[0],{...oldPair,orderTitle:oldPair.title})==='입례찬양','duplicate song label');
+ check(connectedPraiseSubgroupRangeLabel(oldPair,pair[0])==='입례찬양','board label');
  match(pair);match(entrance(project(first)));match(entrance(project(cold)));
  const custom={...pair[0],song_id:'custom',version_id:'custom-v',memo:serializeServiceItemMemo({formHint:'B-C',elementType:'praise'}),_worshipElementTemplateModified:true};
  const kept=entrance(project([custom]));
@@ -50,6 +58,20 @@ SCRIPT = r"""()=>{
  check(JSON.stringify(plan)===original,'mutated rule');
  const host=document.createElement('div');host.innerHTML=renderServerWorshipPlans([type]);
  check(host.querySelector('summary').textContent.includes('2027-01-03')&&host.textContent.includes('두 번째 테스트곡 C-C'),'inventory');
+ const keys=serviceOrderTemplate(type.id,{service}).map(worshipPlanSection);
+ const order=['ready','creed',...keys.filter(k=>!['ready','creed'].includes(k))];
+ const call={...plan,order,slots:[slot,{section:'creed',label:'사도신경',sectionTitle:'예배의 부름'}]};
+ state.serviceTypes=[normalizeWorshipServiceType({id:'sun_3rd',config:{worshipPlansV1:[call]}})];
+ const moved=project([]);
+ const sections=[...new Set(moved.map(i=>i._worshipSectionKey))];
+ check(sections.indexOf('creed')<sections.indexOf('praise')&&sections.includes('creed'),'call order '+sections);
+ const creeds=moved.filter(i=>i._worshipSectionKey==='creed');
+ check(creeds.length===1&&creeds[0].label==='사도신경','creed item');
+ check(creeds[0]._worshipSectionTitle==='예배의 부름','section '+creeds[0]._worshipSectionTitle);
+ check(serviceSourceSectionTitle(creeds[0])==='예배의 부름','display');
+ check(parseServiceItemMemo(creeds[0].memo).introSlide.title==='예배의 부름','intro');
+ check(!projectWorshipServiceItemsFromTemplate({...service,alias:'온세대 찬양예배'},[]).some(i=>i._worshipSectionKey==='creed'),'all variant');
+ match(entrance(moved));
  return 'PASS dates, variants, invalid plans, order, schedule, roles, linked forms, authored input and inventory';
 }"""
 

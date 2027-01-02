@@ -20,6 +20,15 @@ try:
               const services=cases.map(([date,alias])=>({type_id:'children',date,alias}));
               const before=JSON.stringify(services);
               cases.forEach(([date,alias,name],i)=>check(presenterSeasonBackgroundFileNameForService(services[i])===name, date+alias));
+              const code=(date,liturgical='')=>presenterSeasonBackgroundCode({date,type_id:'sunday-main'},{calendarRow:{liturgical}});
+              for(const [date,label,expected] of [['2027-01-03','성탄절 후 두 번째 주일','S3'],['2027-01-09','','S3'],['2027-01-10','주현절 후',''],
+                ['2027-02-14','사순절 첫 번째 주일',''],['2027-03-21','종려주일','S4'],['2027-03-27','','S4'],['2027-03-28','','S5'],
+                ['2027-04-03','','S5'],['2027-04-04','부활 후 두 번째 주일',''],['2027-05-22','','S6'],['2027-05-30','성령강림절 후',''],
+                ['2027-11-28','','S1'],['2027-12-05','대림절 두 번째 주일',''],['2027-12-19','대림절 네 번째 주일','S2'],['2027-12-26','성탄절 후','']])
+                check(code(date,label)===expected,date+' weekly theme '+code(date,label));
+              state.annualPlans={2027:{themeWeeks:{'2027-03-28':'default','2027-04-04':'S5'}}};
+              check(!code('2027-03-28','부활주일')&&code('2027-04-10')==='S5','weekly override');
+              state.annualPlans={};
               const christmas=services[2];
               check(presenterBackgroundSourcesForService(christmas)[0]==='assets/worship-backgrounds/26-C6.png','missing season monthly fallback');
               const explicit={...christmas,presenter_background:'https://example.org/original.png'};
