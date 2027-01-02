@@ -122,6 +122,15 @@ assert.equal(liturgicalBodyTextHighlights(confessionItem,{textHighlights:[{text:
 const items=groupWorshipElements(rows.sections,rows.elements)[service.id];
 const offeringVideo={id:'offering-media-fixture',label:'봉헌영상',service_id:service.id,_worshipSectionKey:'offering',_worshipSlotKey:'offering.media',
  memo:serializeServiceItemMemo({elementType:'video',inputMode:'asset',asset:{kind:'video',url:CHILDREN_OFFERING_VIDEO_URL,name:CHILDREN_OFFERING_VIDEO_NAME}})};
+const legacyHost='tdulobbnppmpiqqxbvqy.supabase.co';
+const edgeHost='mindex-gateway.mindex-b69.workers.dev';
+const oldVideo=CHILDREN_OFFERING_VIDEO_URL.replace(edgeHost,legacyHost);
+assert.equal(new URL(CHILDREN_OFFERING_VIDEO_URL).hostname,edgeHost);
+assert.ok(PRAISE_BACKGROUNDS.every(x=>new URL(x.url).hostname===edgeHost));
+assert.ok(isChildrenOfferingVideo(oldVideo));
+assert.equal(normalizePresenterMediaSource(oldVideo+'?v=2#t=5'),CHILDREN_OFFERING_VIDEO_URL+'?v=2#t=5');
+const other=oldVideo.replace(legacyHost,'other.supabase.co');
+assert.equal(normalizePresenterMediaSource(other),other);
 const storedVideoMemo=offeringVideo.memo;
 const videoEditor=renderOfferingVideoInput(offeringVideo,0,serviceItemEditorModel(offeringVideo,{service}),true);
 assert.match(videoEditor,/name="query" value="문들아 머리 들어라"/);

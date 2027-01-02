@@ -1265,7 +1265,7 @@ function presenterOutputTransitionTiming(root, frameState = {}, videoEndFade = f
 function presenterBackgroundVideoPreviewSource(source) {
   try {
     const url = new URL(source);
-    if (url.protocol === "https:" && url.hostname.endsWith(".supabase.co") && url.pathname.startsWith("/storage/v1/object/public/")) {
+    if (url.protocol === "https:" && (url.hostname === "mindex-gateway.mindex-b69.workers.dev" || url.hostname.endsWith(".supabase.co")) && url.pathname.startsWith("/storage/v1/object/public/")) {
       url.searchParams.set("mindexPreview", "1");
       return url.href;
     }
@@ -1312,7 +1312,7 @@ function savePresenterBackgroundCheckpoint(root, sessionId) {
 function presenterBackgroundAllowsFrameCapture(source) {
   try {
     const url = new URL(source, document.baseURI);
-    return url.protocol === "https:" && url.hostname.endsWith(".supabase.co")
+    return url.protocol === "https:" && (url.hostname === "mindex-gateway.mindex-b69.workers.dev" || url.hostname.endsWith(".supabase.co"))
       && url.pathname.startsWith("/storage/v1/object/public/");
   } catch { return false; }
 }

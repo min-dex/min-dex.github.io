@@ -1439,6 +1439,13 @@ function extractPresenterVideoSource(value) {
 function normalizePresenterMediaSource(value) {
   const source = String(value || "").trim();
   if (!source) return "";
+  // Old saved decks retain their original URLs. Resolve only this public bucket.
+  if (source.startsWith("https://tdulobbnppmpiqqxbvqy.supabase.co/storage/v1/object/public/mindex-worship-media/")) {
+    const url = new URL(source);
+    if (!url.pathname.startsWith("/storage/v1/object/public/mindex-worship-media/")) return "";
+    url.hostname = "mindex-gateway.mindex-b69.workers.dev";
+    return url.href;
+  }
   if (globalThis.MindexSongTiming?.ownsSource(source)) return source;
   if (/^(javascript|data):/i.test(source)) return "";
   if (/^(https?:\/\/|\/|\.{1,2}\/)/i.test(source)) return source;
@@ -5019,7 +5026,7 @@ function presenterSequenceTitleSlide(item, section, song, version, displayText, 
 }
 
 // Mirrors shared/backgrounds/v1/catalog.json so the editor also works offline.
-const PRAISE_BACKGROUND_ROOT = "https://tdulobbnppmpiqqxbvqy.supabase.co/storage/v1/object/public/mindex-worship-media/shared/backgrounds/v1/";
+const PRAISE_BACKGROUND_ROOT = "https://mindex-gateway.mindex-b69.workers.dev/storage/v1/object/public/mindex-worship-media/shared/backgrounds/v1/";
 const PRAISE_BACKGROUNDS = [
   ["잔잔한 별빛", "quiet-starlight-loop-v10.mp4"],
   ["푸른 물결", "water-blue-slow-hq-upload-loop.mp4"],

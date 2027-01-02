@@ -18,7 +18,7 @@ test("reopen one prepared worship offline and preserve it if a refresh fails", a
   };
   let requests=0;
   const prepared=createOfflineWorship(data,appRoot,{fetchAsset:async (url,options)=>{
-    assert.equal(url,video);assert.equal(options.redirect,"error");requests++;
+    assert.equal(url,video.replace("tdulobbnppmpiqqxbvqy.supabase.co","mindex-gateway.mindex-b69.workers.dev"));assert.equal(options.redirect,"error");requests++;
     return new Response("synthetic media bytes",{headers:{"content-type":"video/mp4"}});
   }});
   try {
@@ -78,8 +78,9 @@ test("Keynote exports use one verified bundle and preserve the previous deck on 
   }))}};
   const requests=[];
   const store=createOfflineWorship(root,root,{fetchAsset:async url=>{
-    assert.ok(url.startsWith(base));
-    const name=url.slice(base.length); requests.push(name);
+    const target=base.replace("tdulobbnppmpiqqxbvqy.supabase.co","mindex-gateway.mindex-b69.workers.dev");
+    assert.ok(url.startsWith(target));
+    const name=url.slice(target.length); requests.push(name);
     assert.ok(bytes.has(name),name);
     return new Response(bytes.get(name));
   }});

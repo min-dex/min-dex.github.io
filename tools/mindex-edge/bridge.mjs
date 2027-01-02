@@ -184,10 +184,12 @@ async function videos(api,query){
     const url=String(asset?.url||asset?.path||asset?.href||'').trim();
     if(/^(javascript|data):/i.test(url)||!(/^(https?:\/\/|\/|[.]{1,2}\/)/i.test(url)||/[.](mp4|webm|mov|m4v|png|jpe?g|gif|webp|svg|pdf|mp3|m4a|wav|aac|ogg|flac)([?#].*)?$/i.test(url)))continue;
     const name=String(asset?.name||asset?.title||'').trim();
-    const known=url==='https://tdulobbnppmpiqqxbvqy.supabase.co/storage/v1/object/public/mindex-worship-media/services/222e03ec-096e-4530-af33-d952eb23f9b7/35e6f2a3-ec9a-456d-9a28-d648e3f91a03/1792893957703-.mp4';
+    const media=url.replace(/^https:\/\/tdulobbnppmpiqqxbvqy\.supabase\.co(?=\/storage\/v1\/object\/public\/mindex-worship-media\/)/,
+      'https://mindex-gateway.mindex-b69.workers.dev');
+    const known=media==='https://mindex-gateway.mindex-b69.workers.dev/storage/v1/object/public/mindex-worship-media/services/222e03ec-096e-4530-af33-d952eb23f9b7/35e6f2a3-ec9a-456d-9a28-d648e3f91a03/1792893957703-.mp4';
     const title=String(e.config?.introSlide?.title||(known?'문들아 머리 들어라':'')||name.replace(/[.][a-z0-9]+$/i,'')||e.title||'').trim();
     if(title&&searchKey(title+' '+name+(known?' 히즈쇼 HisShow':'')).includes(term))
-     candidates.push({id:e.id,title,asset_name:name||title,asset_url:url,service_date:service.service_date});
+     candidates.push({id:e.id,title,asset_name:name||title,asset_url:media,service_date:service.service_date});
    }
   }
  }

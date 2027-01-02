@@ -1959,7 +1959,11 @@ function serviceItemCanToggleOfferingSpecial(item = {}) {
     && (["봉헌찬양", "봉헌찬송", "봉헌특송"].includes(compactSearchValue(item.label)) || serviceOfferingMode(item) === "video");
 }
 
-const CHILDREN_OFFERING_VIDEO_URL = "https://tdulobbnppmpiqqxbvqy.supabase.co/storage/v1/object/public/mindex-worship-media/services/222e03ec-096e-4530-af33-d952eb23f9b7/35e6f2a3-ec9a-456d-9a28-d648e3f91a03/1792893957703-.mp4";
+function isChildrenOfferingVideo(url) {
+  return url === CHILDREN_OFFERING_VIDEO_URL ||
+    url === CHILDREN_OFFERING_VIDEO_URL.replace("mindex-gateway.mindex-b69.workers.dev", "tdulobbnppmpiqqxbvqy.supabase.co");
+}
+const CHILDREN_OFFERING_VIDEO_URL = "https://mindex-gateway.mindex-b69.workers.dev/storage/v1/object/public/mindex-worship-media/services/222e03ec-096e-4530-af33-d952eb23f9b7/35e6f2a3-ec9a-456d-9a28-d648e3f91a03/1792893957703-.mp4";
 const CHILDREN_OFFERING_VIDEO_NAME = "문들아 머리 들어라.mp4";
 const CHILDREN_OFFERING_VIDEO_TITLE = "문들아 머리 들어라";
 
@@ -1975,7 +1979,7 @@ function offeringVideoIntro(item, memo) {
   if (!isOfferingVideoItem(item, memo) || memo.introSlide?.title) return memo.introSlide;
   const asset = normalizeServiceAsset(memo.asset || item.asset);
   const rawTitle = String(item.raw_title || "").trim();
-  const title = asset.url === CHILDREN_OFFERING_VIDEO_URL ? CHILDREN_OFFERING_VIDEO_TITLE
+  const title = isChildrenOfferingVideo(asset.url) ? CHILDREN_OFFERING_VIDEO_TITLE
     : (presenterTitleAssigneeTitleIsGeneric(rawTitle, item.label) || rawTitle === asset.url ? "" : rawTitle);
   return title ? { ...memo.introSlide, title } : memo.introSlide;
 }
@@ -2211,7 +2215,7 @@ function handleOfferingVideoChoice(event) {
 function childrenOfferingVideoDisplay(sectionKey, elementType, slotKey, label, asset) {
   if (sectionKey !== "offering" || elementType !== "video") return { label, asset };
   const labelKey = compactSearchValue(label);
-  const defaultVideo = asset.url === CHILDREN_OFFERING_VIDEO_URL;
+  const defaultVideo = isChildrenOfferingVideo(asset.url);
   if (["봉헌영상", "어린이부봉헌영상"].includes(labelKey)
     || (labelKey === "영상" && (["offering.video", "offering.media"].includes(slotKey) || defaultVideo))) {
     label = "봉헌찬양";

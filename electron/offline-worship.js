@@ -24,7 +24,10 @@ function publicAsset(value) {
   const url = new URL(value);
   if (url.username || url.password || url.port) throw Error(unavailable);
   if (url.hostname === "mindex-gateway.mindex-b69.workers.dev" && url.pathname.startsWith("/storage/v1/object/public/mindex-worship-media/")) return url;
-  if (url.hostname === "tdulobbnppmpiqqxbvqy.supabase.co" && url.pathname.startsWith("/storage/v1/object/public/")) return url;
+  if (url.hostname === "tdulobbnppmpiqqxbvqy.supabase.co" && url.pathname.startsWith("/storage/v1/object/public/mindex-worship-media/")) {
+    url.hostname = "mindex-gateway.mindex-b69.workers.dev";
+    return url;
+  }
   if (url.hostname === "min-dex.github.io" && url.pathname.startsWith("/assets/")) return url;
   throw Error(unavailable);
 }
@@ -127,7 +130,7 @@ function createOfflineWorship(root, appRoot, { fetchAsset = globalThis.fetch } =
         media[index] = {file,size,source,etag:response.headers.get("etag"),sha256:hash.digest("hex")};
       });
       await drainDownloads(jobs);
-      const stored = walk(payload,value=>/^https:\/\//i.test(value)?files.get(new URL(value).href)||value:value);
+      const stored = walk(payload,value=>/^https:\/\//i.test(value)?files.get(publicAsset(value).href)||value:value);
       const preparedAt=Date.now();
       await fsp.writeFile(pointer,JSON.stringify({id,title,date,generation,preparedAt,media,keynotes,payload:stored}),{flag:"wx",mode:0o600});
       await fsp.rename(pointer,indexPath(id,automatic));
