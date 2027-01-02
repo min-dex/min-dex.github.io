@@ -64,7 +64,8 @@ export default {async fetch(req,{API,APP_ORIGIN,preCutoverSync,DIRECT,REALTIME})
    if(!['mindex_state_read_v1','mindex_state_read_delta_v1','mindex_state_read_page_v1','mindex_handoff_read_v1'].includes(name)||p.p_scope!=='device')return deny(403,'SYNC_READ_ONLY');
    await preCutoverSync(token);
   }
-  const internal=new Request(url,{method:req.method,headers:{accept:req.headers.get('accept')||'*/*'},body:read?undefined:JSON.stringify(p)});
+  // In-process bridge only. Reuse the validated JSON and forward only Accept.
+  const internal={url:url.href,method:req.method,headers:new Headers({accept:req.headers.get('accept')||'*/*'}),json:async()=>p};
   const result=await bridge.fetch(internal,{API,checkDocument,direct:direct||dependencies?{clock:()=>DIRECT.prepare('SELECT n FROM reverse_direct_count WHERE id=1').first('n'),write:(...args)=>directWrite(DIRECT,API,...args),overlay:(...args)=>overlay(DIRECT,...args)}:null,verifiedDevice:owner,requireDevice:true});
   const response=new Response(result.body,result);
   response.headers.set('Cache-Control','no-store');

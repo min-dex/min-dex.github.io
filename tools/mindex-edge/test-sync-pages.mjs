@@ -30,6 +30,12 @@ try{
   assert.equal(r.headers.get('access-control-allow-origin'),origin);
   return r.json();
  };
+ for(const [body,status] of [['{',400],['null',400],['[]',400],[' '.repeat(5000001),413]]){
+  const response=await gateway.fetch(new Request('https://old.invalid/rest/v1/rpc/create_worship_service_v1',{
+   method:'POST',headers:{origin,'content-type':'application/json','x-mindex-write':'1'},body
+  }),env);
+  assert.equal(response.status,status);
+ }
  const req={protocolVersion:1,serviceId,serviceDate:'2027-01-01',serviceTypeId:'external',requestId:randomUUID(),
   metadataPatch:{title:'test'},sections:[],elements:[],document:{sourceText:''}};
  assert.equal((await call(gateway,'create_worship_service',{req})).committedRevision,'1');
