@@ -106,7 +106,7 @@ async function publishStaged(env,path,temp,staged,bytes,mime,sha256){
   return Response.json({Key:bucket+path});
 
 }
-async function route(req,env){
+async function route(req,env,serverSchedule){
  const url=new URL(req.url),path=url.pathname;
  if(env.CUTOVER==='media-only'){
   if(url.protocol!=='https:'||!['GET','HEAD'].includes(req.method)||!path.startsWith(root+'public/'+bucket))return fail(409,'MINDEX_UPDATE_REQUIRED');
@@ -123,11 +123,11 @@ async function route(req,env){
  if(req.headers.get('origin')!==origin)return fail(403,'ORIGIN_DENIED');
  if(req.method==='OPTIONS')return new Response(null,{status:204,headers:{'Access-Control-Allow-Headers':allow,'Access-Control-Allow-Methods':'GET, HEAD, POST, PATCH, DELETE','Access-Control-Max-Age':'300'}});
  if(path.startsWith(root+bucket)&&req.method==='POST')return upload(req,env,key(path.slice((root+bucket).length)));
- return access.fetch(req,{API:api(env),APP_ORIGIN:origin,DIRECT:preview?undefined:env.APP,REALTIME:env.REALTIME});
+ return access.fetch(req,{serverSchedule:!preview&&serverSchedule,API:api(env),APP_ORIGIN:origin,DIRECT:preview?undefined:env.APP,REALTIME:env.REALTIME});
 }
-export default {async fetch(req,env){
+export async function gatewayFetch(req,env,serverSchedule=false){
  let r;
- try{r=await route(req,env)}catch{r=fail(503,'EDGE_UNAVAILABLE')}
+ try{r=await route(req,env,serverSchedule)}catch{r=fail(503,'EDGE_UNAVAILABLE')}
  if(r.status===101)return r;
  const headers=new Headers(r.headers);
  headers.set('Vary','Origin');
@@ -136,4 +136,5 @@ export default {async fetch(req,env){
   headers.set('Access-Control-Expose-Headers','content-range,retry-after,x-mindex-d1');
  }
  return new Response(r.body,{headers,status:r.status});
-}};
+}
+export default {fetch:(req,env)=>gatewayFetch(req,env)};

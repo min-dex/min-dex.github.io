@@ -42,6 +42,15 @@ assert.equal(presenterServiceUsesChromakey({...regularFriday,source_ref:{present
 assert.equal(autoFridayServiceTarget('2027-01-01'),null);
 assert.ok(!autoUpcomingPublicServiceTargets(new Date(2026,11,28,12)).some(t=>t.date==='2027-01-01'));
 assert.equal(autoFridayServiceTarget('2027-01-08').typeId,'monthly');
+const savedTypes=state.serviceTypes;
+const fridayRule={from:'2028-01-01',weeks:['monthly','regular','regular','regular','regular'],dates:{'2028-01-07':'skip','2028-01-14':'3355'}};
+state.serviceTypes=[normalizeWorshipServiceType({id:'fri',config:{fridayScheduleV1:fridayRule}})];
+assert.equal(autoFridayServiceTarget('2028-01-07'),null);
+assert.equal(autoFridayServiceTarget('2028-01-14').sourceRef.friday_variant,'3355');
+assert.equal(autoFridayServiceTarget('2028-02-04').typeId,'monthly');
+assert.equal(autoFridayServiceTarget('2027-01-08').typeId,'monthly');
+assert.throws(()=>{fridayRule.dates['2028-01-08']='skip';autoFridayServiceTarget('2028-01-07')},/INVALID_FRIDAY_SCHEDULE/);
+state.serviceTypes=savedTypes;
 assert.equal(serviceStartSortMinutes({type_id:'wednesday',date:'2027-12-29'}),1170);
 const christmasTargets=autoUpcomingPublicServiceTargets(new Date(2026,11,21,12)).filter(t=>t.date==='2026-12-25');
 assert.equal(christmasTargets.length,1);

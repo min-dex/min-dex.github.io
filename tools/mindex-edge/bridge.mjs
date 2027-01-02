@@ -8,7 +8,7 @@ const sharedKeys=new Set(['mindex.worshipBackgroundRegistry','mindex.theme',
  'mindex.ui.presenterThumbScale','mindex.music.fadeStop','mindex.bulletin.template.v1:youth-tov']);
 // Match the existing PostgreSQL project-key exception only during validation.
 const projectKey=/^((?:mindex\.atomic\.pending\.v2:\["|mindex\.atomic\.creation\.v1:|mindex\.department\.pending\.v1:\["|mindex\.bulletin\.(?:v1|template):))https:\/\/[a-z0-9]+\.supabase\.co(?=["/:])/;
-async function heads(api,kind){
+export async function heads(api,kind){
  const rows=[];
  for(;;){
   const batch=await api.list(kind,rows.at(-1)??null,200);
@@ -16,7 +16,7 @@ async function heads(api,kind){
   if(batch.length<200)return rows;
  }
 }
-async function bodies(api,kind,keys,serviceOnly=false){
+export async function bodies(api,kind,keys,serviceOnly=false){
  const rows=[];
  for(let i=0;i<keys.length;i+=64){
   const page=keys.slice(i,i+64);
@@ -59,7 +59,7 @@ function childDefaults(isSection,rows){
   scripture_id:null,scripture_reference:'',asset:{},input_mode:'',content_state:{},review_status:'draft',
   praise_record_id:null};
 }
-async function worship(api,q,create,validate){
+export async function worship(api,q,create,validate){
  const id=q.serviceId,n=create?0:Number(q.expectedRevision);
  check(create||Number.isSafeInteger(n)&&n>0,'REVISION_CONFLICT');
  const a=create?{service:{id,service_type_id:q.serviceTypeId,service_date:q.serviceDate},sections:[],elements:[],slides:[]}:

@@ -4250,7 +4250,13 @@ function autoUpcomingPublicServiceTargets(baseDate = new Date()) {
   const wednesday = nextDateForWeekday(3, "wednesday");
   const wednesdayStart = worshipPlanFor("wednesday", wednesday)?.hours?.start || wednesdayStartTime(wednesday);
   const friday = nextDateForWeekday(5, "friday");
-  const fridayTarget = autoFridayServiceTarget(friday);
+  let fridayTarget;
+  try {
+    fridayTarget = autoFridayServiceTarget(friday);
+  } catch (error) {
+    if (error.message !== "INVALID_FRIDAY_SCHEDULE") throw error;
+    console.warn("금요 예배 자동 생성을 보류했습니다.", error.message);
+  }
   const sunday = nextDateForWeekday(0, "sunday-main");
   const integratedSunday = isAllGenerationsWorshipDate(sunday);
   const skippedSundayServiceTypes = calendarSkippedServiceTypesForDate(sunday);
@@ -4362,13 +4368,40 @@ function fridayServiceVariantForDate(dateValue = "") {
   return FRIDAY_SERVICE_VARIANTS[week] || null;
 }
 
+// A date override wins over the week-of-month rule. An invalid active
+// calendar must not silently create a regular gathering on a cancelled date.
+function fridayScheduleChoice(date) {
+  const config = serviceTypeById("friday")?._worshipConfig?.fridayScheduleV1;
+  if (config === undefined) return undefined;
+  const validDay = day => typeof day === "string" && /^\d{4}-\d\d-\d\d$/.test(day)
+    && Number.isFinite(Date.parse(day)) && new Date(day).toISOString().slice(0, 10) === day;
+  const allowed = new Set(["regular", "skip", ...Object.values(FRIDAY_SERVICE_VARIANTS).map(v => v.key)]);
+  if (!validDay(config?.from) || (config.until != null && (!validDay(config.until) || config.until < config.from))
+    || !Array.isArray(config.weeks) || config.weeks.length !== 5 || !config.weeks.every(v => allowed.has(v))
+    || !config.dates || typeof config.dates !== "object" || Array.isArray(config.dates)
+    || !Object.entries(config.dates).every(([day, choice]) => validDay(day) && fridayWeekOfMonth(day)
+      && day >= config.from && (!config.until || day <= config.until) && allowed.has(choice))) {
+    throw Error("INVALID_FRIDAY_SCHEDULE");
+  }
+  if (date < config.from || (config.until && date > config.until)) return undefined;
+  return config.dates[date] || config.weeks[fridayWeekOfMonth(date) - 1];
+}
+
 function autoFridayServiceTarget(date = "") {
+  const choice = fridayScheduleChoice(date);
+  if (choice === "skip") return null;
+  if (choice === "regular") return { typeId: "friday", date };
+  if (choice) return fridayVariantTarget(date, Object.values(FRIDAY_SERVICE_VARIANTS).find(v => v.key === choice));
   if (date === "2027-01-01") return null;
   if (date === "2026-12-25") {
     return { typeId: "special", date, alias: "성탄예배", sourceRef: { start_time: "10:30" } };
   }
   const variant = fridayServiceVariantForDate(date);
   if (!variant) return { typeId: "friday", date };
+  return fridayVariantTarget(date, variant);
+}
+
+function fridayVariantTarget(date, variant) {
   return {
     typeId: variant.typeId,
     date,
@@ -4572,7 +4605,7 @@ async function loadWorshipData() {
   // state and clearing load flags. Do not rebuild all home cards immediately
   // before that same final render; other modules keep their intermediate view.
   if (!prioritizedPresenterSongLoad && state.module !== "home") render();
-  void hydrateSupplementalWorshipDataAfterInitialRender(types.length > 0).catch((error) => {
+  void hydrateSupplementalWorshipDataAfterInitialRender(types.length > 0 && !types.some(type => type.server_schedule === true)).catch((error) => {
     console.warn("Could not hydrate supplemental worship data.", error);
   });
   if (

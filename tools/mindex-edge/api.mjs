@@ -62,7 +62,7 @@ async function poll(db,enabled,name,queries,project){
   polls.set(name,{epoch:row.epoch,tick:row.tick,value});
   return value;
 }
-export function api({APP,BIBLE,HISTORY,BULLETIN_CLOCK,PRAISE_POLL,ROLLBACK_CAPTURE,worshipReplay=false}) {
+export function api({APP,BIBLE,HISTORY,BULLETIN_CLOCK,PRAISE_POLL,ROLLBACK_CAPTURE,scheduleClock,worshipReplay=false}) {
   return {
     // Own bulletin is not part of its source history. Read the row and dependency
     // revisions in one transaction so a concurrent write cannot mask a change.
@@ -275,12 +275,15 @@ export function api({APP,BIBLE,HISTORY,BULLETIN_CLOCK,PRAISE_POLL,ROLLBACK_CAPTU
       const values=bulletinPatch
         ? "SELECT ?,?,?,?,?,?,unhex(?) WHERE EXISTS(SELECT 1 FROM heads WHERE kind='worship' AND id=?) AND EXISTS(SELECT 1 FROM heads WHERE kind='bulletin' AND id=? AND revision=?)"
         : 'VALUES(?,?,?,?,?,?,unhex(?))';
-      const [,prepared]=await APP.batch([
+      const prepareDraft=[
         APP.prepare('INSERT INTO recovery(device,kind,id,request_id,expected,sha256,payload) '+values+' ON CONFLICT DO NOTHING')
           .bind(...args,compressed.toString('hex'),...(bulletinPatch?[id,id,expected]:[])),
         APP.prepare('SELECT 1 FROM recovery WHERE '+same).bind(...args)
-      ]);
-      if(!prepared.results.length){
+      ];
+      // Scheduled drafts are derived, with no device input to recover. Keep
+      // prepare and cleanup inside the guarded transaction for this path only.
+      const prepared=scheduleClock?null:(await APP.batch(prepareDraft))[1];
+      if(prepared && !prepared.results.length){
         if(bulletinPatch){
           const prior=await APP.prepare('SELECT revision,sha256 FROM revisions WHERE kind=? AND id=? AND request_id=?').bind(...doc,requestId).first();
           if(prior)return prior.revision===revision&&prior.sha256===sha?{revision,replayed:true}:{error:'REQUEST_ID_REUSED'};
@@ -310,19 +313,29 @@ export function api({APP,BIBLE,HISTORY,BULLETIN_CLOCK,PRAISE_POLL,ROLLBACK_CAPTU
           'SELECT id,revision,request_id,?,unhex(?) FROM revisions WHERE '+receipt+
           ' ON CONFLICT(id,revision) DO NOTHING').bind(digest(input),payload.toString('hex'),...proof));
       }
+      // Only the private scheduler can supply this binding. The initial
+      // calendar/type reads, prior announcements and manual creations must
+      // still describe the same database at the atomic revision insert.
+      const guard=scheduleClock
+        ? " AND EXISTS(SELECT 1 FROM bulletin_clock CROSS JOIN reverse_direct_count CROSS JOIN reverse_window WHERE slot=1 AND epoch=? AND tick=? AND n=? AND sealed=0)"
+        : "";
+      if(scheduleClock)requireInput(kind==="worship" && expected===0 && ROLLBACK_CAPTURE==="1");
+      const guardArgs=scheduleClock?[scheduleClock.epoch,scheduleClock.tick,scheduleClock.n]:[];
       const committed=await APP.batch([
+        ...(scheduleClock?[prepareDraft[0]]:[]),
         APP.prepare('INSERT INTO revisions(kind,id,revision,request_id,sha256,payload) SELECT kind,id,expected+1,request_id,sha256,payload FROM recovery WHERE '+same+
-          " AND expected=coalesce((SELECT revision FROM heads WHERE kind=? AND id=?),0) AND (kind!='bulletin' OR EXISTS(SELECT 1 FROM heads parent WHERE parent.kind='worship' AND parent.id=recovery.id)) ON CONFLICT DO NOTHING").bind(...args,...doc),
+          " AND expected=coalesce((SELECT revision FROM heads WHERE kind=? AND id=?),0) AND (kind!='bulletin' OR EXISTS(SELECT 1 FROM heads parent WHERE parent.kind='worship' AND parent.id=recovery.id))"+guard+" ON CONFLICT DO NOTHING").bind(...args,...doc,...guardArgs),
         ...journal,
         APP.prepare('INSERT INTO heads(kind,id,revision,label,sort_key,updated_at) SELECT kind,id,revision,?,?,saved_at FROM revisions WHERE '+receipt+
           ' AND revision=(SELECT max(newer.revision) FROM revisions newer WHERE newer.kind=revisions.kind AND newer.id=revisions.id)'+
           ' ON CONFLICT(kind,id) DO UPDATE SET revision=excluded.revision,label=excluded.label,sort_key=excluded.sort_key,updated_at=excluded.updated_at WHERE heads.revision<excluded.revision')
           .bind(label,sortKey,...proof),
         APP.prepare('SELECT revision,sha256 FROM revisions WHERE kind=? AND id=? AND request_id=?').bind(...doc,requestId),
+        scheduleClock?APP.prepare('DELETE FROM recovery WHERE '+same).bind(...args):
         APP.prepare('DELETE FROM recovery WHERE '+same+' AND EXISTS(SELECT 1 FROM revisions WHERE '+receipt+
           ' AND revision=(SELECT max(newer.revision) FROM revisions newer WHERE newer.kind=revisions.kind AND newer.id=revisions.id)'+')').bind(...args,...proof),
       ]);
-      const insert=committed[0],row=committed.at(-2).results[0];
+      const insert=committed[scheduleClock?1:0],row=committed.at(-2).results[0];
       if(!row) return {error:'REVISION_CONFLICT'};
       if(row.sha256!==sha || row.revision!==revision) return {error:'REQUEST_ID_REUSED'};
       return {revision,replayed:insert.meta.changes===0};

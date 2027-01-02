@@ -1039,3 +1039,44 @@ save_calendar_assignee_v1에서만 처리한다. 직접 편집 내역은 목록�
 STAGING, VIDEO}, manifest)는 기존 promoteMultipart를 호출한다.
 대용량 버킷 간 복사는 서버에서 실행한다. 공개 주소의 길이, SHA-256과
 Range를 검증한 후 예배 저장 경로에서 연결한다.
+
+### 예배 예약 실행
+
+이 경로는 다음 통합 배포 후보이며 Pages만 배포해서는 실행되지 않는다.
+기본 gateway.jsonc는 기존 preflight 검사용으로 유지한다. 앱/게이트웨이 동일
+후보에서 다음을 검사한다. 빌드 도구는 tools/builddeps의 고정 Terser 5.44.0,
+격리 검사는 Node 24, Miniflare 5.20261208.1과 esbuild 0.28.2를 사용한다.
+이 디렉터리에서 실행한다. 생성 파일과 운영 설정은 커밋하지 않는다.
+
+```sh
+node build-worship-engine.cjs
+node test-worship-schedule.mjs
+node test.mjs
+node test-edge-gateway.mjs
+./cf-mindex deploy --dry-run --config .cache/gateway-scheduled.jsonc --outdir .cache/bundle
+```
+
+- 빌드는 앱의 날짜·특수 예배 판정, 생성 행, 담당자와 문서 구성 함수에서
+  참조하는 선언만 묶는다. 브라우저 초기화와 접속 코드는 실행하지 않는다.
+  곡 DB 조회와 화면 렌더링은 앱 담당이다. 서버는 편집기와 같은 초기 저장
+  범위를 따른다. 일반 예배는 달력 담당자와 이전 부서 광고 등 초기 자료를
+  저장하고 어린이부에는 준비된 전체 기본 행과 봉헌 영상을 포함한다.
+- 공개 HTTP 생성 경로를 추가하지 않는다. 예약 실행의 진입점은
+  scheduled-gateway.mjs다. 배포 조정자는 실제 활성 게이트웨이 설정의 기존
+  경로·바인딩·변수를 보존한다. 생성된 검사 config는 비공개·off 상태다.
+  활성 설정에 진입점과 30분 주기 Cron Trigger를 함께 반영한다. 배포 전
+  CUTOVER=active, ROLLBACK_CAPTURE=1, BULLETIN_CLOCK=1, 열린 원복 기록과
+  직접 편집 카운터를 확인한다. 앱에는 server_schedule 인식 코드가 필요하다.
+- WORSHIP_AUTOMATION=preview로 먼저 비교한다. 이때 자동 저장은 앱이
+  담당한다. 예약 로그의 날짜·유형·건수, 실제 CPU·쿼리 한도, 특수 예배와
+  이전 광고 복사, 빈 교회력 보류를 확인한다. 진행 중인 구버전 생성이 끝난 뒤
+  server로 전환한다. server에서는 구 앱의 새 자동 생성 요청을 거절하고
+  수동 작성과 기존 요청 재확인은 유지한다. 활성 전환 후 첫 생성과 다음 주기의
+  중복 부재, 앱 재조회와 worship_replay를 확인한다. off로 원복하면 다시
+  앱이 담당한다. 생성한 예배는 삭제하지 않는다.
+- 한 회차의 ID는 날짜·예배 종류·특별예배 별칭으로 고정한다. 원복 기록에만
+  남은 동일 ID도 재사용하지 않는다. 자동 생성 도중 달력·예배·직접 설정이
+  바뀌면 bulletin_clock 및 reverse_direct_count 조건이 revision 삽입을
+  차단한다. 현재 실행을 멈추고 다음 실행에서 다시 계산한다. 개별 입력 오류는
+  독립된 다른 서비스의 제출을 막지 않는다. 재시도는 현재 시각과 최신 원본을
+  사용한다. 일요일 교회력 행이 없으면 해당 날짜의 자동 생성을 보류한다.

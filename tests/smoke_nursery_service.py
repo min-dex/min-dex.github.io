@@ -1,3 +1,5 @@
+import os
+os.environ["MINDEX_SMOKE_OFFLINE"]="1"
 from smoke_app import launch_chromium, start_local_app_server, sync_playwright
 
 server, url = start_local_app_server()
@@ -22,10 +24,15 @@ try:
               check(!serviceTypeUsesChromakey('nursery'),'clean output');
               check(SERVICE_RECURRENCE.nursery?.weekday===0 && SERVICE_TIME_WINDOWS.nursery?.start==='10:50','Sunday schedule');
               check(!INTEGRATED_SUNDAY_SKIP_SERVICE_TYPES.has('nursery'),'must remain for all-generation worship');
-              check(serviceTypePreferredPraiseTypes('nursery').join(',')==='children','children praise preference');
+              for(const type of ['nursery','children'])
+                check(serviceTypePreferredPraiseTypes(type).join(',')==='ccm','unified CCM preference '+type);
               const nurseryTemplate=serviceOrderTemplate('nursery').map(step=>step.label);
               const childrenTemplate=serviceOrderTemplate('children').map(step=>step.label);
-              check(JSON.stringify(nurseryTemplate)===JSON.stringify(childrenTemplate),'template differs');
+              // Nursery retained its own service order when children grouped offering slots.
+              const nurseryExpected=['준비','사도신경','찬양','예배의 부름','성경봉독','설교','결단기도','봉헌','봉헌찬양','봉헌기도','나래파송','주기도문','광고','교제'];
+              const childrenExpected=['준비','사도신경','찬양','예배의 부름','성경봉독','설교','결단','봉헌','나래파송','주기도문','광고','교제'];
+              check(JSON.stringify(nurseryTemplate)===JSON.stringify(nurseryExpected),'nursery order');
+              check(JSON.stringify(childrenTemplate)===JSON.stringify(childrenExpected),'children order');
               const targets=autoUpcomingPublicServiceTargets(new Date('2026-09-19T12:00:00'));
               check(targets.some(target=>target.typeId==='nursery'),'configured schedule missing');
               const targetKeys=(date)=>autoUpcomingPublicServiceTargets(new Date(date)).map(target=>`${target.typeId}:${target.date}`);
