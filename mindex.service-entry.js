@@ -437,7 +437,7 @@ function openOperationsAdmin() {
   dialog.className="ops-settings";
   dialog.setAttribute("aria-labelledby","ops-heading");
   const features={autoCreate:"예배 자동 생성",special:"추가 예배 규칙",styles:"송출 스타일",layouts:"주보 지면"};
-  const areas={special:"예배 규칙",styles:"송출 디자인",bulletins:"주보 양식",closing:"폐회 이미지",manuals:"매뉴얼",calendar:"교회력"};
+  const areas={special:"예배 규칙",styles:"송출 디자인",bulletins:"주보 양식",closing:"폐회 이미지",waitingVideos:"대기 영상",manuals:"매뉴얼",calendar:"교회력"};
   dialog.innerHTML=`
     <header><h2 id="ops-heading">운영 설정</h2><button class="btn secondary" data-close>닫기</button></header>
     <div class="ops-access">
@@ -497,6 +497,16 @@ function openOperationsAdmin() {
     if(current==="special"){
       add("date","예배일","date");
       add("effect","적용 방식",[["all","온세대"],["regular","일반 3부"],["monthly","월삭"],["3355","삼삼오오"],["culture","문화예배"],["district-union","구역연합"],["skip","금요 제외"],["young-adult","청년부 제외"],["children","어린이부 제외"],["youth","청소년부 제외"]]);
+    }else if(current==="waitingVideos"){
+      const mode=add("mode","적용 기준",[["default","기본"],["spring","봄"],["summer","여름"],["autumn","가을"],["winter","겨울"],["S1","대림"],["S2","성탄"],["S3","주현"],["S4","종려·고난"],["S5","부활"],["S6","성령강림"],["SH","맥추"],["ST","추수감사"],["date","특정일"]]);
+      const date=add("date","예배일","date",active.year+"-01-01");
+      const url=add("url","MP4 HTTPS 주소","url");
+      function update(){
+        date.disabled=mode.value!=="date";
+        url.value=JSON.parse(box.value || "{}")[date.disabled?mode.value:date.value] || "";
+      }
+      mode.onchange=date.onchange=update;
+      date.disabled=true;url.value=draft.waitingVideos?.default || "";
     }else if(current==="closing"){
       add("url","폐회 이미지 HTTPS 주소","url",draft.closing?.url || "");
     }else if(current==="styles"){
@@ -539,6 +549,10 @@ function openOperationsAdmin() {
         const sunday=["all","regular","young-adult","children","youth"].includes(effect);
         if(parseLocalDate(date).getDay()!==(sunday?0:5))throw Error(sunday?"주일을 선택해 주세요.":"금요일을 선택해 주세요.");
         value.push({date,...(["all","regular"].includes(effect)?{all:effect==="all"}:sunday?{skip:[effect]}:{friday:effect})});
+      }else if(current==="waitingVideos"){
+        const key=input.mode==="date"?date:input.mode;
+        if(input.url)value[key]=input.url;
+        else delete value[key];
       }else if(current==="closing"){
         if(input.url)value.url=input.url;
         else delete value.url;
@@ -575,6 +589,7 @@ function openOperationsAdmin() {
       styles:{lyrics:{font:"sans-serif",size:4,color:"#ffffff",x:0,y:-2,padding:3,align:"center"}},
       bulletins:{"young-adult":{profile:{brand:"청년부"},layouts:[{name:"상반기",from:y+"-01-01",until:y+"-06-30",design:"simple",frames:[{id:"news",x:12,y:35,w:110,h:85,size:11}]}]}},
       manuals:{versions:[{category:"주요 버전",title:"1.5.0 Epiphany",items:["7일간의 예배 일정을 확인합니다."]}]},
+      waitingVideos:{spring:"https://example.org/spring.mp4"},
       closing:{url:"https://example.org/"+y+".png"},
       calendar:{events:[{date:y+"-05-01",label:"기념일"}],exclude:[]}
     };
@@ -582,6 +597,7 @@ function openOperationsAdmin() {
       styles:"풀스크린 대기 화면 ready · 가사 lyrics · 성경 scripture · 제목 title. 크기와 가로 이동은 화면 너비 %, 세로 이동은 높이 %예요.",
       bulletins:"부서별 기간과 디자인, 요소 위치를 mm로 입력해요. 저장된 주보와 초안은 유지돼요.",
       manuals:"편집할 문서와 제목을 고르세요. 일반 본문은 한 줄에 한 항목씩, 표와 순서는 JSON으로 편집합니다. 복원은 해당 연도의 전체 설정에 적용됩니다.",
+      waitingVideos:"크로마키 전용 · 개별 영상 → 특정일 → 절기 주간 → 계절(3·6·9·12월 시작) → 기본 순입니다. 주소를 비우고 반영하면 해당 지정이 해제됩니다.",
       closing:"예배 연도별 16:9 PNG·JPG·WebP 주소를 입력하세요. 비우면 기존 기본 이미지를 사용해요.",
       calendar:"events에 일정을 추가하고 exclude에 자동 절기를 숨길 날짜를 입력해요."};
     el("[data-tip]").textContent=tips[current];
@@ -662,6 +678,7 @@ function openOperationsAdmin() {
       const result=await request(restore&&compared?"restore":"save",{expected:active.revision,...(restore&&compared?{revision:compared}:{rules:restore?{}:draft})});
       const verified=await request("read");
       if(result.revision!==verified.revision||pretty(result.rules)!==pretty(verified.rules))throw Error("저장 이후 새 변경이 있어요. 다시 조회해 주세요.");
+      (state.annualPlans??={})[verified.year]={...state.annualPlans[verified.year],waitingVideos:verified.rules.waitingVideos||{}};
       window.MindexManualContent?.adopt(client,verified.year,verified.rules.manuals||{});
       adopt(verified,true);
     });

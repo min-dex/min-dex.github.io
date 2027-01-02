@@ -56,3 +56,7 @@ for(const invalid of [{...major,title:'1.4.1 Patch'},{...major,items:['a\nb']},{
   assert.throws(()=>validatePolicy(2027,{manuals:{versions:[invalid]}}));
 }
 assert.throws(()=>validatePolicy(2027,{manuals:{operations:[{...major,layout:'schedule',groups:[{title:'표',rows:[['a']]}]}]}}));
+const mp4='https://example.org/video.mp4';
+validatePolicy(2027,{waitingVideos:{spring:mp4,S5:mp4,'2027-03-28':mp4}});
+for(const waitingVideos of [{'2026-01-01':mp4},{spring:'http://example.org/s.mp4'},{default:'https://example.org/s.jpg'},{S8:mp4}])
+  assert.throws(()=>validatePolicy(2027,{waitingVideos}));
