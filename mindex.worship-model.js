@@ -14,6 +14,10 @@ function worshipAnnouncementDefaultAssignee(service = {}) {
   if (type === "youth") return "허호범 선생님";
   const date = String(service.date || service.service_date || "");
   if (type !== "young-adult" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return "";
+  const plan = typeof worshipPlanFor === "function" ? worshipPlanFor(type, service) : null;
+  const person = plan?.slots?.find(slot => slot.section === "announcements" && slot.label === "광고")?.person;
+  if (person?.trim()) return person.trim();
+  if (date >= "2027-01-01") return "인도자";
   return date < "2026-12-06" ? "박지훈 서기" : "이슬 총무";
 }
 

@@ -66,6 +66,7 @@ try:
                 ['youth','2026-12-06','허호범 선생님'],
                 ['young_adult','2026-12-05','박지훈 서기'],
                 ['young-adult','2026-12-06','이슬 총무'],
+                ['young-adult','2027-01-03','인도자'],
               ];
               for(const [type,date,expected] of defaults){
                 const serviceForDefault={...service,type_id:type,date};
