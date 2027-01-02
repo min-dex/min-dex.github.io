@@ -95,7 +95,7 @@ def main() -> int:
     click_body = app_source[click_start:dblclick_start] if click_start >= 0 and dblclick_start > click_start else ""
     dblclick_body = app_source[dblclick_start:selection_start] if dblclick_start >= 0 and selection_start > dblclick_start else ""
     if (
-        "selectPresenterBoardSlide(target.serviceId, target.slideIndex)" in click_body
+        "selectPresenterBoardSlide(target.serviceId, target.slideIndex, { slides })" in click_body
         and "setPresenterPendingSlide(target.serviceId, target.slideIndex" not in click_body
         and "runPresenterAction(\"jump\", target.serviceId" not in click_body
         and "startPresenterAtSlide(target.serviceId, target.slideIndex)" in dblclick_body
@@ -112,8 +112,11 @@ def main() -> int:
     # 2026-09-18: `추가 즉시 송출` (autoOutput) jumps output to the first added verse
     # without forcing a controller scroll; off only adds/saves.
     if (
-        "if (autoOutput && outputStillCurrent && state.selectedServiceId === serviceId)" in citation_body
-        and "const shouldOpenOutput = !presenterControllerIsLive(serviceId)" in citation_body
+        "const sendNow = autoOutput && !globalThis.MindexPresenterRefresh?.frozen(serviceId)" in citation_body
+        and "(!isPresenterOutputWindowOpen() || presenterControllerIsLive(serviceId))" in citation_body
+        and "(!state.presenter.outputPendingAt || outputOpening())" in citation_body
+        and "if (sendNow && outputStillCurrent && state.selectedServiceId === serviceId)" in citation_body
+        and "const shouldOpenOutput = !isPresenterOutputWindowOpen() && !outputOpening()" in citation_body
         and "runPresenterAction(\"jump\", serviceId, { index: targetIndex, scroll: false, scrollOutline: false })" in citation_body
         and "if (shouldOpenOutput) await openPresenterOutput(serviceId)" in citation_body
     ):
@@ -125,13 +128,13 @@ def main() -> int:
         skip("playwright-dependency", f"{PLAYWRIGHT_IMPORT_ERROR}. Install the Python playwright package to run UI smoke checks.")
         for status, name, detail in results:
             print(f"{status} {name}" + (f" :: {detail}" if detail else ""))
-        return 0
+        return 1 if any(status == "FAIL" for status, _, _ in results) else 0
 
     if not all(extract_supa_config()):
         skip("supabase-config", "No Supabase config found.")
         for status, name, detail in results:
             print(f"{status} {name}" + (f" :: {detail}" if detail else ""))
-        return 0
+        return 1 if any(status == "FAIL" for status, _, _ in results) else 0
 
     server, app_url = start_local_app_server()
     try:
