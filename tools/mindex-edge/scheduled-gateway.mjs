@@ -1,3 +1,4 @@
+import {maintain} from './maintenance.mjs';
 // Private Cron Trigger only. The public fetch surface remains the existing gateway.
 import {gatewayFetch} from './edge-gateway.mjs';
 import {api} from './api.mjs';
@@ -79,6 +80,12 @@ export default {
     return gatewayFetch(req,env,env.WORSHIP_AUTOMATION==='server'&&env.BULLETIN_CLOCK==='1');
   },
   async scheduled(event,env) {
+    if(event?.cron==='*/5 * * * *'){
+      if(env.OPERATIONS_INDEX!=='1')return;
+      if(env.CUTOVER!=='active'||env.ROLLBACK_CAPTURE!=='1')throw Error('MAINTENANCE_CLOSED');
+      console.log(JSON.stringify(await maintain(env)));
+      return;
+    }
     // Delayed retries re-plan against the current clock and committed rows.
     const report=await runSchedule(env,Date.now());
     console.log(JSON.stringify(report));

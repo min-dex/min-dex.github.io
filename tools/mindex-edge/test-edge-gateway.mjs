@@ -5,7 +5,7 @@ import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
 import {beginRollbackWindow} from './rollback.mjs';
 import desktop from '../../electron/edge-transport.js';
 import {deviceFetch} from '../../mindex.device-fetch.mjs';
-const modules=['edge-gateway','api','bridge','device-access','direct','document-check','media-retention','rollback-media'].map(m=>({path:m+'.mjs',type:'ESModule'}));
+const modules=['edge-gateway','api','bridge','operations','device-access','direct','document-check','media-retention','rollback-media'].map(m=>({path:m+'.mjs',type:'ESModule'}));
 const options=CUTOVER=>convertV4MiniflareOptions({workers:[{name:'isolated',modules,compatibilityDate:'2026-03-01',
  compatibilityFlags:['nodejs_compat'],bindings:{CUTOVER,ROLLBACK_CAPTURE:'1'},d1Databases:['APP'],r2Buckets:['STAGING','VIDEO']}]});
 const mf=new Miniflare(options('active'));

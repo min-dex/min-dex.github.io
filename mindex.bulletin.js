@@ -497,7 +497,7 @@
     return {reference: references.join(", "), text};
   }
 
-  function resolveSource({service, sections=[], elements=[], songs=[], scriptures=[], calendar=[], settings={}, services=[], allGenerationsDates=[], history=[], linkedWorship=false}) {
+  function resolveSource({service, bulletinDefaults, sections=[], elements=[], songs=[], scriptures=[], calendar=[], settings={}, services=[], allGenerationsDates=[], history=[], linkedWorship=false}) {
     const compactOrder=settings.compactOrder!==false;
     const songById = new Map(songs.map(s=>[s.id,s]));
     const scriptureById = new Map(scriptures.map(s=>[s.id,s]));
@@ -588,7 +588,16 @@
       source.announcements=[source.welcome,source.news,source.notices].filter(Boolean).join("\n");
     }
     Object.assign(source,monthlyView(calendar,date,settings,services,department));
-    const reused=reusableContent(date,source.eventsMonth,history,department);
+    const server=bulletinDefaults?.month===source.eventsMonth?bulletinDefaults:null;
+    const reused=reusableContent(date,source.eventsMonth,server?[]:history,department);
+    if(server){
+      Object.assign(reused.common,server.common,server.overrides);
+      reused.commonOverrides=server.overrides;
+      if(typeof server.events==="string"){
+        reused.events=server.events;
+        reused.eventsOrigin="같은 달에 저장한 일정";
+      }
+    }
     source.common=reused.common;source.commonOverrides=reused.commonOverrides;
     source.calendarEvents=source.events;
     if(reused.events!==undefined){source.events=reused.events;source.eventsOrigin=reused.eventsOrigin;}

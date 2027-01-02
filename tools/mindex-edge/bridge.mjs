@@ -101,6 +101,8 @@ async function songDelta(api,known,polled){
  return {missing,changed:await bodies(api,'praise',pending),revisions};
 }
 const pick=(obj,keys)=>Object.fromEntries(keys.split(' ').filter(k=>Object.hasOwn(obj,k)).map(k=>[k,obj[k]]));
+import {withEditVersion} from './direct.mjs';
+import {adventPlan,calendarPlan,bulletinDefaults,getSearchCandidate} from './operations.mjs';
 async function bulletinSource(api,p,direct){
  const aggregate=(await api.read('worship',p.service_id))?.body;
  if(!aggregate)return null;
@@ -126,9 +128,10 @@ async function bulletinSource(api,p,direct){
  const range=new URLSearchParams({order:'date.asc,id.asc'});
  range.append('date','gte.'+start);range.append('date','lte.'+until);
  const calendar=await table(api,'mindex_sunday_calendar','GET',range,null,direct);
- const services=[],history=[];
+ const services=[],history=[],annual=[];
  const prior=new Map((await bodies(api,'bulletin',await heads(api,'bulletin'))).map(r=>[r.service_id,r.content]));
  for(const w of await bodies(api,'worship',await heads(api,'worship'),true)){
+  annual.push(w);
   if(w.service_date>=start&&w.service_date<=until)services.push({...pick(w,'id service_type_id service_date title service_alias'),source_ref:pick(w.source_ref||{},'no_gathering no_gathering_reason friday_template')});
   if(w.service_type_id!==service.service_type_id||w.id===service.id)continue;
   const content=prior.get(w.id);
@@ -136,7 +139,7 @@ async function bulletinSource(api,p,direct){
  }
  services.sort((a,b)=>a.service_date.localeCompare(b.service_date)||a.id.localeCompare(b.id));
  const monthly=(await api.read('schedule',event))?.body??null;
- const groups={aggregate,songs:{revisions:delta.revisions,native:delta.changed,legacy},scriptures,calendar,services,history,monthly};
+ const groups={aggregate:{...aggregate,bulletinDefaults:bulletinDefaults(service,annual,history,await api.operationsPolicy?.(),event)},songs:{revisions:delta.revisions,native:delta.changed,legacy},scriptures,calendar,services,history,monthly};
  const tokens={},changed={};
  for(const [key,value] of Object.entries(groups)){
   tokens[key]=hash(key==='songs'?[delta.revisions,legacy]:value);
@@ -369,9 +372,27 @@ async function rpc(api,name,p,validate,direct){
  const editor=async include=>{
   const result=await api.bulletinEditor(p.service_id,include);
   if(!direct?.clock)return result;
-  return {...result,dependencies:hash([result.dependencies,await direct.clock()])};
+  return {...result,dependencies:hash([result.dependencies,await direct.clock(),await api.operationsPolicy?.()])};
  };
  switch(name){
+ case 'get_home_overview_v1':{
+  const rows=await table(api,'mindex_bible_translations','GET',new URLSearchParams({is_active:'eq.true'}));
+  const editions=rows.filter(row=>row.metadata?.canonical_source).map(row=>({...pick(row,'id name language'),canonical_source:row.metadata.canonical_source}));
+  const summary=await api.operationsSummary?.();
+  return {editions,songs:summary?.songs??null};
+ }
+ case 'get_recent_edits_v1':{
+  const summary=await api.operationsSummary?.();
+  if(summary?.recent)return summary.recent;
+  const read=async(name,select)=>table(api,name,'GET',new URLSearchParams({select,order:'updated_at.desc',limit:'12'}));
+  const [services,bulletins]=await Promise.all([read('mindex_worship_services','id,updated_at'),read('mindex_bulletins','service_id,updated_at')]);
+  return [...services.map(r=>pick(r,'id updated_at')),...bulletins].sort((a,b)=>Date.parse(b.updated_at)-Date.parse(a.updated_at));
+ }
+ case 'get_calendar_plan_v1':{
+  const policy=await api.operationsPolicy?.();
+  const plan=calendarPlan(p.years,policy);
+  return {...plan,advent:adventPlan(p.years,policy)};
+ }
  case 'search_bible_verses':{
   const {p_query:term,p_translation_id:translation,p_page:page=0,p_page_size:size=50}=p;
   check(typeof term==='string'&&term.trim()&&Number.isSafeInteger(page)&&page>=0&&Number.isInteger(size)&&size>=1&&size<=1000);
@@ -392,7 +413,7 @@ async function rpc(api,name,p,validate,direct){
   const result=await calendarWrite(api,p.req);
   if(!direct)return result;
   const [calendar]=await direct.overlay('mindex_sunday_calendar',[result.calendar],p.req.calendarId);
-  return {...result,calendar};
+  return {...result,calendar:withEditVersion('mindex_sunday_calendar',calendar)};
  }
  case 'mutate_single_praise_v1':return songs(api,p.req);
  case 'mindex_worship_prepare_v1':case 'mindex_worship_snapshot_prepare_v1':return prepare(api,p,name.includes('snapshot'));
@@ -525,7 +546,7 @@ async function rpc(api,name,p,validate,direct){
    const m=r.metadata,c=r.content;
    return [r.id,r.revision,[m.title,m.subtitle,m.original_title,m.hymn_no,m.scripture,m.praise_types,m.metadata,m.related_song_ids],
     r.legacy,r.relations,r.previousIds||[],[c.name,c.curated_version_name,c.version_label,c.raw_section_name,c.output_title,c.hymn_no,c.praise_types,c.metadata],
-    c.audio_set,c.forms.map(f=>[f.id,f.part_type,f.part_number,f.part_variant,f.label,f.lyrics,f.review_status])];
+    c.audio_set,c.forms.map(f=>[f.id,f.part_type,f.part_number,f.part_variant,f.label,f.lyrics,f.review_status]),...(p.title_index===1?[getSearchCandidate(m.title)]:[])];
   });
  }
  case 'get_praise_catalog_boot_v1':case 'get_praise_catalog_index_v1':
@@ -840,6 +861,7 @@ export default {async fetch(req,{API:binding,direct,verifiedDevice,checkDocument
   const fields=searchParams.get('select');
   const joined=pathname==='/rest/v1/mindex_bulletins'&&fields===historyFields;
   const data=!fields||fields==='*'||joined?rows:rows.map(r=>Object.fromEntries(fields.split(',').map(k=>project(r,k))));
+  if(direct&&fields==='*')for(let i=0;i<data.length;i++)data[i]=withEditVersion(pathname.slice(9),data[i]);
   if(req.headers.get('accept')?.includes('vnd.pgrst.object')){
    if(data.length!==1)fail('JSON object requested','PGRST116',406);
    return Response.json(data[0]);

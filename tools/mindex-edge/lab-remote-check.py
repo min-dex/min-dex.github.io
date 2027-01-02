@@ -29,7 +29,7 @@ with private_session() as tmp:
  lab=pathlib.Path(tmp)
  config=lab/'lab.jsonc'
  config.write_text(json.dumps(cfg))
- for name in ['lab.mjs','lab-remote.mjs','remote-state.mjs','lab-video.mjs','bridge.mjs','api.mjs']:shutil.copy(name,lab/name)
+ for name in ['lab.mjs','lab-remote.mjs','remote-state.mjs','lab-video.mjs','bridge.mjs','direct.mjs','operations.mjs','api.mjs']:shutil.copy(name,lab/name)
  (lab/'.dev.vars').write_text('LAB_KEY='+secrets.token_hex(32)+'\n')
  subprocess.run(['openssl','req','-newkey','rsa:2048','-nodes','-x509','-days','1','-subj','/CN=127.0.0.1','-keyout',lab/'key','-out',lab/'cert'],stderr=subprocess.DEVNULL,check=True)
  sql(pathlib.Path('lab.sql').read_text().splitlines()[-1])

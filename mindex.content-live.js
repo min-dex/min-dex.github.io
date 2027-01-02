@@ -181,10 +181,12 @@
   async function refreshCalendar(){
     const client=state.client,project=state.config.url,context=entryContext(),revision=edit,before=state.calendarData;
     const result=await rows(client,'mindex_sunday_calendar',q=>q.order('date').order('id'));
+    const plan=typeof readCalendarPlan==='function'?await readCalendarPlan(client,result):null;
     if(client!==state.client||project!==state.config.url||context!==entryContext()||revision!==edit||before!==state.calendarData||entryBlocked())return false;
     result.sort((a,b)=>String(a.date).localeCompare(String(b.date)));
-    if(JSON.stringify(before)===JSON.stringify(result))return true;
+    if(JSON.stringify(before)===JSON.stringify(result)&&JSON.stringify(state.calendarPlan??null)===JSON.stringify(plan))return true;
     const viewport=captureDetailViewportSnapshot(),top=refs.songList?.scrollTop;
+    state.calendarPlan=plan;
     state.calendarData=result;state.calendarLoaded=true;state.calendarError='';
     renderSongList();renderCalendarView();restoreDetailViewportSnapshot(viewport);
     if(refs.songList&&top!=null)refs.songList.scrollTop=top;

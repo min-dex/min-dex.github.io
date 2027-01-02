@@ -9,7 +9,7 @@ const readable=new Set([...relations,'mindex_worship_presenter_slides','mindex_b
  'mindex_scripture_books','mindex_scriptures','mindex_songs','mindex_sunday_calendar','mindex_worship_elements',
  'mindex_worship_import_candidates','mindex_worship_import_sources','mindex_worship_sections','mindex_worship_service_types',
  'mindex_worship_services','mindex_worship_services_list','mindex_worship_template_items','mindex_worship_templates']);
-const routes=new Set(['save_single_praise_record_v1','mutate_single_praise_v1','get_single_praise_records_v1','get_bulletin_editor_v1','get_bulletin_source_delta_v1',
+const routes=new Set(['get_home_overview_v1','get_recent_edits_v1','get_calendar_plan_v1','save_single_praise_record_v1','mutate_single_praise_v1','get_single_praise_records_v1','get_bulletin_editor_v1','get_bulletin_source_delta_v1',
  'get_praise_catalog_search_v1','get_praise_catalog_columns_v1','get_praise_catalog_brief_v1','get_praise_catalog_records_v1',
  'get_praise_catalog_boot_v1','get_praise_catalog_index_v1','get_praise_storage_status_v1','get_single_praise_catalog_page_v1',
  'get_live_praise_delta_v1','get_presenter_live_changes_v1','search_bible_verses','search_offering_videos_v1','create_worship_service_v1','delete_worship_service_v1','save_calendar_assignee_v1','get_department_assignee_context_v1','get_worship_service_v1','get_worship_service_if_changed_v1','save_worship_service_v1',

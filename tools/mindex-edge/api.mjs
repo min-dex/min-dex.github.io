@@ -62,8 +62,18 @@ async function poll(db,enabled,name,queries,project){
   polls.set(name,{epoch:row.epoch,tick:row.tick,value});
   return value;
 }
-export function api({APP,BIBLE,HISTORY,BULLETIN_CLOCK,PRAISE_POLL,ROLLBACK_CAPTURE,scheduleClock,worshipReplay=false}) {
+export function api({OPERATIONS_INDEX,EDIT_GUARDS,APP,BIBLE,HISTORY,BULLETIN_CLOCK,PRAISE_POLL,ROLLBACK_CAPTURE,scheduleClock,worshipReplay=false}) {
   return {
+    editGuards:EDIT_GUARDS==='required',
+    async operationsPolicy(){
+      if(OPERATIONS_INDEX!=='1')return {};
+      const {results}=await APP.prepare('SELECT year,rules FROM ops_policy ORDER BY year').all();
+      return Object.fromEntries(results.map(r=>[r.year,JSON.parse(r.rules)]));
+    },
+    async operationsSummary(){
+      if(OPERATIONS_INDEX!=='1')return null;
+      return JSON.parse(await APP.prepare('SELECT public_json FROM ops_summary WHERE slot=1').first('public_json')||'null');
+    },
     // Own bulletin is not part of its source history. Read the row and dependency
     // revisions in one transaction so a concurrent write cannot mask a change.
     async bulletinEditor(id,includeRow=true) {

@@ -20,6 +20,7 @@ NODE_TESTS = (
     "test_electron_test_isolation.cjs",
     "test_offline_worship.cjs",
     "test_d1_limit.mjs",
+    "test_operations.mjs",
     "test_isolated_electron_cleanup.cjs",
     "test_praise_id_aliases.cjs",
     "test_praise_classification.cjs",

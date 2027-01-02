@@ -5314,6 +5314,7 @@ async function loadReferenceLinksOnce({ silent = false } = {}) {
 function normalizeReferenceLink(row = {}) {
   return {
     id: row.id || createLocalId(),
+    ...(row._edit ? {_edit:row._edit} : {}),
     title: row.title || "",
     url: row.url || "",
     group_name: row.group_name || row.group || row.category || "",
@@ -5361,16 +5362,28 @@ async function loadCalendarData({ silent = false, refresh = false } = {}) {
   }
 }
 
+async function readCalendarPlan(client, rows) {
+  if (!["d1","local-d1"].includes(window.MINDEX_BACKEND) || !client.rpc) return null;
+  const years = [...new Set(rows.map(row => Number(row.date?.slice(0,4))).filter(Boolean))];
+  const plan = await client.rpc("get_calendar_plan_v1", {years});
+  if (plan.error) throw plan.error;
+  return plan.data;
+}
+
 async function loadCalendarDataOnce({ silent = false } = {}) {
   if (!state.client) return;
   state.calendarLoading = true;
   state.calendarError = "";
   try {
-    const { data, error } = await fetchAllRows(() => state.client
+    const client = state.client;
+    const { data, error } = await fetchAllRows(() => client
       .from("mindex_sunday_calendar")
       .select("*")
       .order("date").order("id"));
     if (error) throw error;
+    const plan = await readCalendarPlan(client, data || []);
+    if (state.client !== client) return;
+    state.calendarPlan = plan;
     state.calendarData = data || [];
     state.searchCache.global.clear();
     state.calendarLoaded = true;
@@ -5697,8 +5710,14 @@ async function saveCalendarCellOnce(id, field, value, options = {}) {
     if (DEPARTMENT_ASSIGNEE_FIELDS.has(field)) {
       await departmentCalendarSave(row, field, value, previousValue);
     } else {
-      const { error } = await publishClient.from("mindex_sunday_calendar").update({ [field]: value }).eq("id", id);
+      const expected = row._edit?.[field];
+      const query = publishClient.from("mindex_sunday_calendar").update({ [field]: value, ...(expected ? {_expected:expected} : {}) }).eq("id", id);
+      const { data, error } = await (expected ? query.select("*").single() : query);
       if (error) throw error;
+      if (expected) {
+        if (!data?._edit?.[field]) throw Error("일정 저장 결과를 확인하지 못했습니다.");
+        row._edit[field] = data._edit[field];
+      }
     }
     row[field] = value;
     if (saves.get(key) === token) {
@@ -5712,7 +5731,7 @@ async function saveCalendarCellOnce(id, field, value, options = {}) {
     if (saves.get(key) === token) {
       saves.delete(key);
       if (cell) {
-        if (cell.textContent.replace(/\n/g, " ").trim() === value) cell.textContent = previousValue;
+        if (error?.code !== "EDIT_CONFLICT" && cell.textContent.replace(/\n/g, " ").trim() === value) cell.textContent = previousValue;
         cell.dataset.initialValue = previousValue;
       }
       setCalendarCellSaveState(cell, "error");
@@ -6865,6 +6884,7 @@ async function saveReferenceLinks() {
   try {
     const payload = links.map((link, index) => ({
       id: link.id,
+      ...(link._edit ? {_expected:link._edit} : {}),
       title: link.title.trim(),
       url: normalizeReferenceUrl(link.url),
       sort_order: Number(link.sort_order) || (index + 1) * 10,
@@ -6883,6 +6903,8 @@ async function saveReferenceLinks() {
     if (error) throw error;
 
     if (state.client !== publishClient || state.config.url !== publishProject) return;
+    const revisions = new Map((data || []).map(row => [row.id,row._edit]));
+    for (const link of state.referenceLinks) if (revisions.get(link.id)) link._edit = revisions.get(link.id);
     if (dirtyModuleFingerprint("references") !== before) {
       state.cleanFingerprints.references = JSON.stringify(dirtyComparableValue((data || []).map(normalizeReferenceLink).sort(sortReferenceLinks)));
       state.dirty.references = true;
@@ -7063,7 +7085,8 @@ async function deleteReferenceLink(id) {
   state.saving = true;
   updateSaveState();
   try {
-    const { error } = await state.client.from("mindex_reference_links").delete().eq("id", id);
+    const removal = state.client.from("mindex_reference_links").delete().eq("id", id);
+    const { error } = await (link._edit ? removal.eq("_expected",link._edit) : removal);
     if (error) throw error;
     state.referenceLinks = state.referenceLinks.filter((item) => item.id !== id);
     state.dirty.references = false;
@@ -7110,6 +7133,7 @@ async function saveScripture() {
       .from("mindex_scriptures")
       .update({
         title,
+        ...(scripture._edit ? {_expected:scripture._edit} : {}),
         book_code: scripture.book_code || null,
         book: scripture.book || "",
         reference: scripture.reference || "",
@@ -7127,6 +7151,7 @@ async function saveScripture() {
     if (state.client !== publishClient || state.config.url !== publishProject) return;
     if(typeof rememberRecentEdit === "function") rememberRecentEdit({module:"scripture",selectedScriptureId:data.id},data.title);
     window.MINDEX_CONTENT_LIVE?.publish("scripture", "all");
+    if (data._edit) scripture._edit = data._edit;
     if (getSelectedScripture() !== scripture) return;
     if (JSON.stringify(dirtyComparableValue(scripture)) !== before) {
       state.cleanFingerprints.scripture = JSON.stringify(dirtyComparableValue(normalizeServerScripture(data)));
@@ -14490,7 +14515,7 @@ function getCalendarDisplayRows() {
   });
   const years = [...new Set(rows.map((row) => Number(String(row.date).slice(0, 4))).filter((year) => year > 0))];
   const generated = years
-    .flatMap(majorChurchFeastsForYear)
+    .flatMap(year => state.calendarPlan?.[year] ?? majorChurchFeastsForYear(year))
     .filter((feast) => isCalendarDisplayDate(feast.date))
     .filter((feast) => !calendarRowsContainFeast(rows, feast));
   return [...rows, ...generated].sort((a, b) => {
@@ -14626,6 +14651,8 @@ function churchYearForCalendarDate(value) {
 }
 
 function adventStartDate(churchYear) {
+  const configured = state.calendarPlan?.advent?.[churchYear - 1];
+  if (configured) return parseLocalDate(configured);
   const start = new Date(churchYear - 1, 10, 27);
   start.setDate(start.getDate() + ((7 - start.getDay()) % 7));
   start.setHours(0, 0, 0, 0);
@@ -14847,6 +14874,16 @@ async function loadHomeRecentEdits({force=false} = {}) {
   const abort=new AbortController(), timer=setTimeout(()=>abort.abort(),15000);
   cache.promise=(async()=>{
     try {
+      if (window.MINDEX_BACKEND === "d1" && client.rpc) {
+        const {data,error}=await client.rpc("get_recent_edits_v1",{}).abortSignal(abort.signal);
+        if (client !== state.client) return;
+        if (!error && Array.isArray(data)) {
+          cache.entries=data.map(row=>recentEditEntry({snapshot:{module:row.service_id?"bulletin":"presenter",selectedServiceId:row.service_id||row.id},savedAt:row.updated_at})).filter(Boolean);
+          cache.error=false;
+          cache.readAt=Date.now();
+          return;
+        }
+      }
       const results=await Promise.allSettled([
         client.from("mindex_worship_services").select("id,updated_at").order("updated_at",{ascending:false}).limit(12).abortSignal(abort.signal),
         client.from("mindex_bulletins").select("service_id,updated_at").order("updated_at",{ascending:false}).limit(12).abortSignal(abort.signal)
@@ -15307,19 +15344,19 @@ async function loadServiceBulletinSource(serviceId, settings = {}, delta = null)
     allGenerationsDates: scheduledServices.filter(isAllGenerationsWorshipService).map(s => s.date),
     services: scheduledServices.filter(s => worshipAppServiceTypeId(s.type_id) === worshipAppServiceTypeId(normalized.type_id))
       .map(s => ({date: s.date, noGathering: serviceIsNoGathering(s), label: s.alias || (serviceIsNoGathering(s) ? (/연합|헌신예배/.test(s._worshipSourceRef?.no_gathering_reason||"")?"연합예배":"집회 없음") : s.title) || "집회 없음"}))});
-  source.automaticIssue = window.MindexBulletin.automaticIssue(normalized.date, worshipAppServiceTypeId(normalized.type_id),
+  source.automaticIssue = aggregate.bulletinDefaults?.issue ?? window.MindexBulletin.automaticIssue(normalized.date, worshipAppServiceTypeId(normalized.type_id),
     state.services.filter(s=>worshipAppServiceTypeId(s.type_id)===worshipAppServiceTypeId(normalized.type_id))
       .map(s=>({date:s.date,noGathering:serviceIsNoGathering(s)})), history);
   source.issue = source.automaticIssue;
   source.linkedWorship = linkedWorship;
   source.monthlySchedule = monthlySchedule;
-  source.autoBackground = bulletinBackgroundForService(normalized, (calendar || []).find(row => row.date === normalized.date));
+  source.autoBackground = bulletinBackgroundForService(normalized, (calendar || []).find(row => row.date === normalized.date), aggregate.bulletinDefaults);
   return source;
 }
 
-function bulletinBackgroundForService(service, calendarRow) {
+function bulletinBackgroundForService(service, calendarRow, defaults) {
   // Printed July/August issues retained A3 after the Presenter moved to A4.
-  const printFile=service.type_id==="young-adult"&&service.date>="2026-07-05"&&service.date<"2026-09-06"?"26-A3.png":null;
+  const printFile=defaults?defaults.background:service.type_id==="young-adult"&&service.date>="2026-07-05"&&service.date<"2026-09-06"?"26-A3.png":null;
   const url = printFile?worshipBackgroundSourcesForFileName(printFile)[0]:presenterBackgroundSourcesForService(service, {includeChromakeyCleanSlides:true, calendarRow})[0];
   if (!url) return null;
   const registered = Object.entries(state.worshipBackgroundRegistry || {}).find(([,entry]) => entry.dataUrl === url);
@@ -19353,6 +19390,7 @@ function normalizeServerScripture(row) {
   const book = findBibleBookByCode(row.book_code) || findBibleBookByName(row.book);
   return {
     id: row.id,
+    ...(row._edit ? {_edit:row._edit} : {}),
     title: row.title || "Untitled Scripture",
     book_code: row.book_code || book?.code || "",
     book: row.book || book?.koreanName || "",
@@ -20492,7 +20530,9 @@ function getSongSearchFields(song, options = {}) {
   if (cached?.[cacheBucket]) return cached[cacheBucket];
   const metadata = normalizeSongMetadata(song?.metadata);
   const fields = [
-    searchField("title", song.title, 120, "제목"),
+    song._titleIndex?.normalized === normalizeSearchValue(song.title)
+      ? {kind:"title", text:String(song.title || "").trim(), weight:120, label:"제목", candidate:song._titleIndex}
+      : searchField("title", song.title, 120, "제목"),
     searchField("hymn", song.hymn_no, 125, "찬송가 번호"),
     searchField("hymn", formatHymnMarker(song.hymn_no), 125, "찬송가 번호"),
     ...(/^\d+$/.test(String(song.hymn_no || "")) ? [

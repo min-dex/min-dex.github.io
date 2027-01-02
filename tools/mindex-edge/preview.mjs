@@ -40,7 +40,7 @@ export async function preview(){
  const base={compatibilityDate:config.compatibility_date,compatibilityFlags:config.compatibility_flags,modulesRoot:here};
  const modules=(...names)=>names.map(name=>({type:'ESModule',path:here+name+'.mjs'}));
  const mf=new Miniflare(convertV4MiniflareOptions({workers:[
-  {...base,name:'local-adapter',serviceBindings:{API:config.name},modules:modules('bridge')},
+  {...base,name:'local-adapter',serviceBindings:{API:config.name},modules:modules('bridge','direct','operations')},
   {...base,name:config.name,modules:modules('worker','api','rollback-media'),d1Databases:['APP','BIBLE','HISTORY']}
  ]}));
  let origin;

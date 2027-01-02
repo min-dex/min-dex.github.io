@@ -52,12 +52,29 @@ export async function overlay(db,name,rows,id){
  }
  return [...map.values()];
 }
+// Only include editable columns. A calendar edit guards one cell, not the entire date.
+export function withEditVersion(name,row){
+ if(!row||![calendar,scriptures,links].includes(name))return row;
+ const cols=fields.get(name);
+ const token=keys=>hash(JSON.stringify([name,row.id,keys.map(k=>[k,row[k]??null])]));
+ return {...row,_edit:name===calendar?Object.fromEntries(cols.map(k=>[k,token([k])])):token(cols)};
+}
 const conflict=()=>Response.json({code:'EDIT_CONFLICT',message:'다른 곳에서 변경됐습니다. 입력을 유지하고 다시 확인해 주세요.'},{status:409});
 export async function directWrite(db,api,name,method,params,p){
  const eq=k=>params.get(k)?.match(/^eq\.(.+)$/s)?.[1];
  const id=eq('id'),cols=fields.get(name);
  const seq=await db.prepare('SELECT coalesce(max(seq),0)+1 n FROM reverse_direct').first('n');
  const changes=[],result=[];
+ const input=Array.isArray(p)?p:[p];
+ const expected=input.map(item=>method==='DELETE'&&params.has('_expected')?eq('_expected')||null:item?._expected);
+ const guarded=expected.some(value=>value!==undefined);
+ if(api.editGuards&&!guarded&&(name===calendar||name===scriptures||
+     (name===links&&(method==='DELETE'||params.has('on_conflict')))))return conflict();
+ if(guarded){
+  if(![calendar,scriptures,links].includes(name)||expected.some(v=>typeof v!=='string'||!/^[a-f0-9]{64}$/.test(v)))return conflict();
+  const clean=input.map(({_expected,...item})=>item);
+  p=Array.isArray(p)?clean:clean[0];
+ }
  if(name===calendar||name===scriptures){
   if(method!=='PATCH'||!id||!/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)||
      ![...params.keys()].every(k=>['id','select'].includes(k))||Array.isArray(p)||
@@ -70,8 +87,13 @@ export async function directWrite(db,api,name,method,params,p){
  requireValue(items.length>0&&items.length<=1000);
  // A reorder can submit the entire list. Read the catalog and journal once.
  const index=name===links?new Map((await overlay(db,name,await api.catalog(name))).map(row=>[row.id,row])):null;
+ if(guarded&&name===links&&method==='POST'){
+  if(index.size!==items.length||params.get('on_conflict')!=='id')return conflict();
+  // The client supplies intended order. Assign canonical, gap-spaced positions atomically.
+  items.forEach((item,i)=>item.sort_order=(i+1)*10);
+ }
  const seen=new Set();
- for(const item of items){
+ for(const [i,item] of items.entries()){
   requireValue(item&&typeof item==='object'&&Object.keys(item).every(k=>cols.includes(k)||(name===links&&k==='id')));
   const key=method==='POST'?item.id??randomUUID():id;
   requireValue(typeof key==='string'&&key.length>0&&key.length<=120&&!seen.has(key));
@@ -79,6 +101,10 @@ export async function directWrite(db,api,name,method,params,p){
   const old=index?index.get(key):(await overlay(db,name,name===scriptures?await api.catalog(name,[key]):
     [(await api.read(name===archive?'archive':name===calendar?'calendar':'template',key))?.body].filter(Boolean),key))[0];
   if(old)requireValue(old.id===key);
+  if(guarded){
+   const version=withEditVersion(name,old)?._edit;
+   if(expected[i] !== (name===calendar?version?.[Object.keys(item)[0]]:version))return conflict();
+  }
   let next;
   if(name===calendar||name===scriptures){
    if(!old)return conflict();
