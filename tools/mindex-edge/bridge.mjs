@@ -371,7 +371,13 @@ async function songs(api,q){
   return {changes,guards,result:{...(create?{id}:{}),records,deleted}};
  });
 }
-async function rpc(api,name,p,validate,direct){
+// Keep the common write path out of the large, lazily compiled RPC dispatcher.
+function rpc(api,name,p,validate,direct){
+ if(name==='create_worship_service_v1'||name==='save_worship_service_v1')
+  return worship(api,p.req,name==='create_worship_service_v1',validate);
+ return otherRpc(api,name,p,direct);
+}
+async function otherRpc(api,name,p,direct){
  const editor=async include=>{
   const result=await api.bulletinEditor(p.service_id,include);
   if(!direct?.clock)return result;
@@ -441,8 +447,6 @@ async function rpc(api,name,p,validate,direct){
   if(!rev||String(rev)!==p.known_revision)return {worshipChanged:true};
   return {worshipChanged:false,praise:await rpc(api,'get_live_praise_delta_v1',{known:p.known_praise})};
  }
- case 'create_worship_service_v1':case 'save_worship_service_v1':
-  return worship(api,p.req,name.startsWith('create'),validate);
  case 'get_worship_service_v1':case 'get_worship_service_if_changed_v1':{
   if(name==='get_worship_service_if_changed_v1'&&typeof api.revision==='function'){
    const rev=await api.revision('worship',p.sid);

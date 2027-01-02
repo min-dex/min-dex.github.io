@@ -67,7 +67,8 @@ export default {async fetch(req,{API,APP_ORIGIN,preCutoverSync,DIRECT,REALTIME})
   // In-process bridge only. Reuse the validated JSON and forward only Accept.
   const internal={url:url.href,method:req.method,headers:new Headers({accept:req.headers.get('accept')||'*/*'}),json:async()=>p};
   const result=await bridge.fetch(internal,{API,checkDocument,direct:direct||dependencies?{clock:()=>DIRECT.prepare('SELECT n FROM reverse_direct_count WHERE id=1').first('n'),write:(...args)=>directWrite(DIRECT,API,...args),overlay:(...args)=>overlay(DIRECT,...args)}:null,verifiedDevice:owner,requireDevice:true});
-  const response=new Response(result.body,result);
+  // Successful RPC responses are created locally by Response.json with mutable headers.
+  const response=rpc&&result.ok?result:new Response(result.body,result);
   response.headers.set('Cache-Control','no-store');
   return response;
  }catch{return deny(503,'SAVE_UNAVAILABLE')}

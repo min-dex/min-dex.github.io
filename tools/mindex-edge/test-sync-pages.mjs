@@ -26,6 +26,7 @@ try{
   const r=await server.fetch(new Request((server===pages?site:'https://old.invalid')+path,{
    method:'POST',headers:{origin,'content-type':'application/json','x-mindex-write':'1'},body:JSON.stringify(args)
   }),env);
+  assert.equal(r.headers.get("cache-control"),"no-store");
   assert.equal(r.status,200, name+' '+r.status);
   assert.equal(r.headers.get('access-control-allow-origin'),origin);
   return r.json();
