@@ -113,3 +113,4 @@ assert.equal(result[0].slide_body,'test');
 assert.deepEqual(await (await slidesRead('in.(example)')).json(),result);
 assert.equal((await slidesRead('eq.example','POST')).status,404);
 console.log('PASS presenter read-only view');
+await import('./test-writer-routing.mjs');

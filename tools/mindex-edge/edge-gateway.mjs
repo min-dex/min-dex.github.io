@@ -106,6 +106,19 @@ async function publishStaged(env,path,temp,staged,bytes,mime,sha256){
   return Response.json({Key:bucket+path});
 
 }
+// Only the two durable preparation variants and the service CAS benefit
+// from multiple D1 round trips. Keep WebSockets, reads and media at ingress.
+const writerPaths=new Set(['mindex_worship_prepare_v1','mindex_worship_snapshot_prepare_v1','save_worship_service_v1']
+ .map(name=>'/rest/v1/rpc/'+name));
+function writerRequest(req,url){
+ return req.method==='POST'&&!url.search&&writerPaths.has(url.pathname);
+}
+export function writerFetch(req,env){
+ if(!writerRequest(req,new URL(req.url)))return fail(404,'UNSUPPORTED_PATH');
+ if(env.WORSHIP_WRITER||!env.APP||!env.HISTORY||env.WORSHIP_LIST!=='1'||env.EDIT_GUARDS!=='required')
+  return fail(503,'WRITER_CLOSED');
+ return gatewayFetch(req,env);
+}
 async function route(req,env,serverSchedule){
  const url=new URL(req.url),path=url.pathname;
  if(env.CUTOVER==='media-only'){
@@ -125,6 +138,12 @@ async function route(req,env,serverSchedule){
   return new Response(null,{status:204,headers:{'Cache-Control':'no-store'}});
  if(req.method==='OPTIONS')return new Response(null,{status:204,headers:{'Access-Control-Allow-Headers':allow,'Access-Control-Allow-Methods':'GET, HEAD, POST, PATCH, DELETE','Access-Control-Max-Age':'300'}});
  if(path.startsWith(root+bucket)&&req.method==='POST')return upload(req,env,key(path.slice((root+bucket).length)));
+ // Never resubmit a write on a failed binding. Only the client's durable
+ // pending journal can retry it with the original id and revision.
+ if(!preview&&env.WORSHIP_WRITER&&writerRequest(req,url)){
+  if(env.WORSHIP_LIST!=='1'||env.EDIT_GUARDS!=='required')return fail(503,'WRITER_CLOSED');
+  return env.WORSHIP_WRITER.fetch(req);
+ }
  return access.fetch(req,{policyKey:!preview&&env.OPERATIONS_INDEX==='1'&&env.POLICY_ADMIN_KEY,serverSchedule:!preview&&serverSchedule,API:api(env),APP_ORIGIN:origin,DIRECT:preview?undefined:env.APP,REALTIME:env.REALTIME});
 }
 export async function gatewayFetch(req,env,serverSchedule=false){

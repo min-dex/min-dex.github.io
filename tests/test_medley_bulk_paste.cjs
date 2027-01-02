@@ -67,7 +67,7 @@ context.findConfidentServicePraiseSong = () => null;
 const app = readRuntimeSource('app.js');
 vm.runInContext(app.match(/^function servicePraiseUsesDirectLyrics.*$/m)[0], context);
 // mindex.worship-input.js calls these app.js title helpers (since 2026-09-03).
-for (const name of ['stripServicePraiseTrailingMusicKey','stripServiceSongInputPrefix','stripHymnNo','splitHymnNo']) vm.runInContext(extractFunction(app, name), context);
+for (const name of ['serviceItemConnectedPraiseOrderTitle','stripServicePraiseTrailingMusicKey','stripServiceSongInputPrefix','stripHymnNo','splitHymnNo']) vm.runInContext(extractFunction(app, name), context);
 const start = app.indexOf('async function applyPresenterPreparationInput(');
 assert.ok(start >= 0);
 vm.runInContext(app.slice(start,app.indexOf('\n}\n',start)+2),context);
@@ -86,6 +86,8 @@ vm.runInContext(app.slice(start,app.indexOf('\n}\n',start)+2),context);
   const secondaryMemo = JSON.parse(secondary.memo);
   assert.ok(primaryMemo.connectedPraise.groupId, 'primary has a groupId');
   assert.equal(primaryMemo.connectedPraise.groupId, secondaryMemo.connectedPraise.groupId, 'both rows share one groupId');
+  assert.equal(primaryMemo.connectedPraise.orderTitle, '찬양 1–2');
+  assert.equal(secondaryMemo.connectedPraise.orderTitle, '찬양 1–2');
   assert.equal(primaryMemo.connectedPraise.role, 'primary');
   assert.equal(secondaryMemo.connectedPraise.role, 'secondary');
   assert.deepEqual(primaryMemo.connectedPraise.itemIds, [primary.id, secondary.id]);

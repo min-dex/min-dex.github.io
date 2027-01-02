@@ -42,7 +42,7 @@ function presenterDefaultWaitingVideoSource(service) {
 }
 
 // Retry once with a bundled file if a configured MP4 cannot be decoded or fetched.
-document.addEventListener("error",event=>{
+globalThis.document?.addEventListener?.("error",event=>{
   const video=event.target;
   if (video?.tagName!=="VIDEO" || !video.dataset.waitingFallback) return;
   const fallback=video.dataset.waitingFallback;

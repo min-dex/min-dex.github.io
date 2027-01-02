@@ -1373,3 +1373,22 @@ D1의 읽기 결과에서 `meta.served_by_primary`가 참인 응답의
   위치 지정은 힌트이므로 D1 왕복과 응답 시간을 모두 측정한다.
 - 옵션을 생략하면 기존 기본 설정을 생성한다. 기존 배치를 되돌릴 때는 변경 전
   설정을 사용한다. 이 명령 자체는 배포하거나 DB를 옮기지 않는다.
+
+### 비공개 예배 저장 Worker
+
+실시간 알림과 재조회는 기존 게이트웨이에 둔다. 복구본 준비 2종과
+`save_worship_service_v1`만 `WORSHIP_WRITER` 서비스 바인딩으로 전달할 수 있다.
+
+1. 격리 환경에서 `worship-writer.mjs`를 별도의 비공개 Worker로 준비한다.
+   workers.dev, 미리보기 URL, 라우트, Cron은 모두 끈다. 위의 지역 지정은
+   이 Worker에만 설정한다. 게이트웨이 전체에 지정했던 경우 기존 자동 설정으로
+   복귀하려면 `placement.mode`를 `off`로 명시한 뒤 새 WebSocket으로 재검사한다.
+2. 두 Worker가 같은 계정의 동일한 APP 및 HISTORY에 연결되고
+   CUTOVER=active, ROLLBACK_CAPTURE=1, WORSHIP_LIST=1, EDIT_GUARDS=required인지
+   확인한다. 비공개 Worker에 자기 자신을 바인딩하지 않는다. 관리자 키, 미디어,
+   Remote 권한은 전달하지 않는다.
+3. 게이트웨이에서만 WORSHIP_WRITER를 바인딩한다. 응답이 끊겨도 기존 클라이언트의
+   동일 요청 ID 재시도만 허용한다. 분리 해제 시 바인딩을 먼저 제거하고 미처리
+   요청과 복구 기록을 확인한다. 저장 중단이나 원복 시에는 양쪽 쓰기를 닫는다.
+4. `node test-edge-gateway.mjs`와 실제 양방향 저장·응답 유실·충돌을 확인한다.
+   기본 설정에는 별도 Worker가 없으므로 바인딩을 추가하기 전까지 기존 경로를 사용한다.

@@ -1271,10 +1271,11 @@ function normalizeMainPraiseSlots(service, items = []) {
       return;
     }
     const itemIds = members.map(({ item }) => item.id);
+    const orderTitle = serviceItemConnectedPraiseOrderTitle(members[0].item, { itemIds });
     const title = members.map(({ item, connected }, index) => connectedPraiseItemTitle(item, connected, index)).filter(Boolean).join(" + ");
     members.forEach(({ item }, index) => {
       const parsed = parseServiceItemMemo(item.memo);
-      parsed.connectedPraise = { groupId, role: index === 0 ? "primary" : "secondary", primaryItemId: itemIds[0], itemIds, title };
+      parsed.connectedPraise = { groupId, role: index === 0 ? "primary" : "secondary", primaryItemId: itemIds[0], itemIds, title, orderTitle };
       item.memo = serializeServiceItemMemo(parsed);
     });
   });
