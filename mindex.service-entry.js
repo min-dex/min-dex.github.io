@@ -69,6 +69,7 @@
       || !window.document?.querySelector?.(".home-start .home-overview")) return;
     const names = new Map((types.length ? types : defaultWorshipServiceTypes())
       .map(type => [worshipAppServiceTypeId(type.id),type.display_name || type.id]));
+    names.previewTypes = new Map(types.map(normalizeWorshipServiceType).map(type => [type.id, type]));
     receipt.preview = {names, rows:services.map(normalizeWorshipService)};
     if (!isGlobalSearchActive()) renderSongList();
     // Keep focus, recent work, and the whole editor state untouched.
