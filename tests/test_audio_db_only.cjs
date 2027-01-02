@@ -7,6 +7,8 @@ global.versionEffectivePraiseTypes=()=>['children'];
 global.parseSongMemo=value=>value;
 global.parseServiceItemMemo=value=>value;
 global.normalizeServiceAudioAsset=value=>value||{};
+global.resolveWorshipMediaUrl = require('node:vm').runInNewContext(
+  require('node:fs').readFileSync(require.resolve('../mindex.worship-model.js'), 'utf8') + '\nresolveWorshipMediaUrl', {URL});
 require('../mindex.song-timing.js');
 const T=global.MindexSongTiming;
 for(const name of ['initializeServerProfiles','openLegacyLibrary','connectLegacyProfile','save','pack','unpack','share','loadShared'])assert.equal(T[name],undefined,name);

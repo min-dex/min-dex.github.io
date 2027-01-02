@@ -4,6 +4,8 @@ global.versionEffectivePraiseTypes=(song,version)=>version.types||[];
 global.presenterDefaultTitleForServiceItem=()=>true;
 global.findPresenterFormForPresetLabel=()=>({_presenterTitle:true,id:'title',lyrics:''});
 global.presenterServiceItemDeclaredFormSource=()=>({kind:'metadata'});
+global.resolveWorshipMediaUrl = require('node:vm').runInNewContext(
+  require('node:fs').readFileSync(require.resolve('../mindex.worship-model.js'), 'utf8') + '\nresolveWorshipMediaUrl', {URL});
 require('../mindex.song-timing.js');const T=global.MindexSongTiming;
 (async()=>{
  const song={id:'song'},version={id:'version',types:['children'],_worshipVersionPersisted:true,lyric_signature:'source-hash',forms:[{id:'form',lyrics:'가사'}]};

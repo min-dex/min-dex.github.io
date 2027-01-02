@@ -210,6 +210,17 @@ const SERVICE_ASSET_KIND_ALIASES = {
 
 const SERVICE_ASSET_KINDS = new Set(["", "file", "video", "pdf", "image", "score", "audio", "youtube", "synced_lyrics", "imported_deck"]);
 
+// Translate only the former Mindex public bucket. Never rewrite a memo or its fingerprints as text.
+function resolveWorshipMediaUrl(source) {
+  if (typeof source !== "string") return source;
+  if (source.startsWith("https://tdulobbnppmpiqqxbvqy.supabase.co/storage/v1/object/public/mindex-worship-media/")) {
+    const url = new URL(source);
+    url.hostname = "mindex-gateway.mindex-b69.workers.dev";
+    return url.pathname.startsWith("/storage/v1/object/public/mindex-worship-media/") ? url.href : "";
+  }
+  return source;
+}
+
 function normalizeServiceAsset(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return { kind: "", name: "", url: "" };
   const rawKind = String(value.kind || value.type || "").trim().toLowerCase();
@@ -259,6 +270,12 @@ function normalizeServiceAsset(value) {
   if (String(value.fingerprint || value.sourceFingerprint || value.source_fingerprint || manifest.fingerprint || "").trim()) {
     normalized.fingerprint = String(value.fingerprint || value.sourceFingerprint || value.source_fingerprint || manifest.fingerprint || "").trim();
   }
+  for (const resource of [normalized, normalized.audio, normalized.original, normalized.pptx, normalized.keynoteHtml, ...slides]) {
+    if (resource?.url) resource.url = resolveWorshipMediaUrl(resource.url);
+  }
+  if (normalized.keynoteHtml?.poster) normalized.keynoteHtml.poster = resolveWorshipMediaUrl(normalized.keynoteHtml.poster);
+  if (normalized.manifestUrl) normalized.manifestUrl = resolveWorshipMediaUrl(normalized.manifestUrl);
+  if (normalized.annualClosingUrl) normalized.annualClosingUrl = normalized.url;
   return normalized;
 }
 

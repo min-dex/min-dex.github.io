@@ -15973,7 +15973,7 @@ function sanitizeWorshipBackgroundRegistry(registry) {
   if (!registry || typeof registry !== "object" || Array.isArray(registry)) return {};
   return Object.entries(registry).reduce((next, [key, entry]) => {
     const fileName = worshipBackgroundFileNameFromPath(entry?.fileName || key);
-    const dataUrl = String(entry?.dataUrl || "");
+    const dataUrl = resolveWorshipMediaUrl(String(entry?.dataUrl || ""));
     if (!fileName || !/^(?:data:image\/|https:\/\/)/.test(dataUrl)) return next;
     next[fileName] = {
       fileName,

@@ -212,7 +212,7 @@
   }
   const versionProfile = (song, version) => {
     const stored = version?.audio_set;
-    return stored ? {...stored, url:stored.audioUrl, databaseTiming:true} : null;
+    return stored ? {...stored, url:resolveWorshipMediaUrl(stored.audioUrl || ""), databaseTiming:true} : null;
   };
   const audioFormOwnerId = form => String(form?._presenterSourceFormId || form?.id || '');
   const audioFormOwnerKey = form => JSON.stringify([
@@ -358,8 +358,8 @@
       if (!pages.length) continue;
       const memo = parseServiceItemMemo(item.memo);
       const stored = memo.audioTiming;
-      const profile = stored ? {...stored, url:stored.audioUrl} : null;
-      const valid = profile?.enabled && profile.url && stored.audioUrl === linkedSource && !validate(profile, group, true);
+      const profile = stored ? {...stored, url:resolveWorshipMediaUrl(stored.audioUrl || "")} : null;
+      const valid = profile?.enabled && profile.url && profile.url === linkedSource && !validate(profile, group, true);
       if (valid && stored) remoteSources.add(profile.url);
       let page = 0;
       result = result.map(slide => {
@@ -680,7 +680,7 @@
       if (result.error) throw Error(`곡 버전 저장 실패: ${result.error.message || 'DB 연결을 확인해 주세요.'}`);
       if (result.data?.length !== 1) throw Error('다른 곳에서 버전 자료가 변경됐습니다. 새로고침 후 다시 확인해 주세요.');
     }
-    version.audio_set = audioSet; remoteSources.add(audioSet.audioUrl); revision++;
+    version.audio_set = audioSet; remoteSources.add(resolveWorshipMediaUrl(audioSet.audioUrl)); revision++;
     root.MINDEX_CONTENT_LIVE?.publish('song',song.id);
   }
   async function open(serviceId, elementId) {
@@ -699,13 +699,13 @@
     const setForms = serviceTiming ? null : formsFor(item, song, version, presenterFormPlanForServiceItem(version, item, song).forms.filter(form => !form._presenterTitle));
     const linkedAudio = normalizeServiceAudioAsset(parseServiceItemMemo(item.memo).audioAsset);
     const stored = serviceTiming ? parseServiceItemMemo(item.memo).audioTiming : null;
-    const old = stored ? {...stored, audioName:linkedAudio.name, url:stored.audioUrl} : (serviceTiming ? null : versionProfile(song,version));
+    const old = stored ? {...stored, audioName:linkedAudio.name, url:resolveWorshipMediaUrl(stored.audioUrl || "")} : (serviceTiming ? null : versionProfile(song,version));
     const fresh = Array.isArray(old?.starts) && old?.lyricsFingerprint === fingerprint(slides);
     let draft = { key, audioUrl: stored?.audioUrl || old?.audioUrl || (old?.lyricsFingerprint === fingerprint(slides) ? linkedAudio.url : ''), audio: old?.audio, audioName: old?.audioName || '', audioFingerprint: old?.audioFingerprint || '',
       duration: old?.duration || 0, lyricsFingerprint: fingerprint(slides),
       sourceSignature: sourceSignature(version), forms: setForms, photos:structuredClone(old?.photos || []),
       starts: fresh ? [...old.starts] : slides.map(() => null), enabled: old?.enabled ?? true };
-    let previewUrl = old?.audio ? URL.createObjectURL(old.audio) : (stored?.audioUrl || old?.audioUrl || '');
+    let previewUrl = old?.audio ? URL.createObjectURL(old.audio) : resolveWorshipMediaUrl(stored?.audioUrl || old?.audioUrl || '');
     const formLabels = new Map(slides.filter(slide => slide.formKey && presenterFormGroupLabel(slide)).map(slide => [slide.formKey, presenterFormGroupLabel(slide)]));
     const dialog = document.createElement('dialog');
     dialog.className = 'song-timing-dialog'; dialog.dataset.songTimingDialog = '';

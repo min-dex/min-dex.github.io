@@ -1437,13 +1437,8 @@ function extractPresenterVideoSource(value) {
 }
 
 function normalizePresenterMediaSource(value) {
-  const source = String(value || "").trim();
+  const source = resolveWorshipMediaUrl(String(value || "").trim());
   if (!source) return "";
-  if (source.startsWith("https://tdulobbnppmpiqqxbvqy.supabase.co/storage/v1/object/public/mindex-worship-media/")) {
-    const url = new URL(source);
-    url.hostname = "mindex-gateway.mindex-b69.workers.dev";
-    return url.pathname.startsWith("/storage/v1/object/public/mindex-worship-media/") ? url.href : "";
-  }
   if (globalThis.MindexSongTiming?.ownsSource(source)) return source;
   if (/^(javascript|data):/i.test(source)) return "";
   if (/^(https?:\/\/|\/|\.{1,2}\/)/i.test(source)) return source;

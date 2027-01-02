@@ -12,7 +12,7 @@ try:
             page = browser.new_page(viewport={'width': 1280, 'height': 900})
             page.route('**/*supabase*/**', lambda route: route.abort())
             page.goto(url + '?mindexSmokeRaw=1')
-            page.wait_for_function('typeof state !== "undefined" && !document.body.classList.contains("ui-booting")')
+            page.wait_for_function('typeof state !== "undefined" && typeof window.MindexRemote?.adapter === "function" && !document.body.classList.contains("ui-booting")')
             result = page.evaluate('''async () => {
               const check=(value,message)=>{if(!value)throw Error(message)};
               let missingCount=0,preparationCount=0;

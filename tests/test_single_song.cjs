@@ -67,6 +67,8 @@ console.log('PASS single identity: metadata/forms/timing, ambiguous/wrong refere
  console.log('PASS CAS repository: unknown outcome blocks changed request, exact replay, save/reopen timing and linkedSource');
 })().catch(e=>{console.error(e);process.exitCode=1});
 
+global.resolveWorshipMediaUrl = require('node:vm').runInNewContext(
+  require('node:fs').readFileSync(require.resolve('../mindex.worship-model.js'), 'utf8') + '\nresolveWorshipMediaUrl', {URL});
 require('../mindex.song-timing.js');
 const timing=globalThis.MindexSongTiming;
 const frames=[{type:'lyrics',text:'가사'}];
