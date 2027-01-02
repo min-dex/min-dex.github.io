@@ -121,6 +121,8 @@ async function route(req,env){
  if((!preview&&(env.CUTOVER!=='active'||env.ROLLBACK_CAPTURE!=='1'))||url.protocol!=='https:')return fail(503,'CUTOVER_CLOSED');
  if(['GET','HEAD'].includes(req.method)&&path.startsWith(root+'public/'+bucket))return read(req,env,key(path.slice((root+'public/'+bucket).length)));
  if(req.headers.get('origin')!==origin)return fail(403,'ORIGIN_DENIED');
+ if(req.method==='HEAD'&&path==='/rest/v1/mindex_connect'&&!url.search)
+  return new Response(null,{status:204,headers:{'Cache-Control':'no-store'}});
  if(req.method==='OPTIONS')return new Response(null,{status:204,headers:{'Access-Control-Allow-Headers':allow,'Access-Control-Allow-Methods':'GET, HEAD, POST, PATCH, DELETE','Access-Control-Max-Age':'300'}});
  if(path.startsWith(root+bucket)&&req.method==='POST')return upload(req,env,key(path.slice((root+bucket).length)));
  return access.fetch(req,{API:api(env),APP_ORIGIN:origin,DIRECT:preview?undefined:env.APP,REALTIME:env.REALTIME});

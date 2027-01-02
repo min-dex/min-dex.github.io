@@ -25,6 +25,14 @@ try{
  globalThis.window={mindexElectron:{edgeRequest:args=>desktop.request(args,send)}};
  globalThis.MINDEX_BACKEND='d1';
  globalThis.localStorage={getItem:()=>null};
+ const hint=desktop.endpoint+'/rest/v1/mindex_connect';
+ const ready=await desktop.request({url:hint,method:'HEAD',headers:{}},send);
+ assert.equal(ready.status,204);
+ assert.equal(ready.body,null);
+ assert.equal((await send(hint,{method:'HEAD',headers:{origin:'https://example.invalid'}})).status,403);
+ const web=await send(hint,{method:'HEAD',headers:{origin}});
+ assert.equal(web.headers.get('access-control-allow-origin'),origin);
+ assert.equal(web.headers.get('cache-control'),'no-store');
  const fetcher=deviceFetch('fixture');
  const data=Buffer.alloc(2*1024*1024,70);
  const upload=()=>{

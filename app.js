@@ -2842,6 +2842,21 @@ function rememberConfig(config) {
 
 // Limit only the D1 adapter. Keep prepared output, pending drafts and file access independent.
 let d1PausedUntil = 0;
+let d1LastContact = -Infinity;
+async function prepareServiceConnection() {
+  if (window.MINDEX_BACKEND !== "d1" || navigator.onLine === false || Date.now() < d1PausedUntil) return;
+  const now = performance.now();
+  if (now - d1LastContact < 30000) return;
+  d1LastContact = now;
+  try {
+    const { edgeOrigin, transport } = await import("./mindex.edge-client.mjs");
+    await transport(new Request(edgeOrigin() + "/rest/v1/mindex_connect", {
+      method: "HEAD", credentials: "omit", redirect: "error", signal: AbortSignal.timeout(3000),
+    }));
+  } catch (_) {
+    // Optional connection only. The real save owns error reporting and retries.
+  }
+}
 async function fetchD1Rest(input, init) {
   const url = new URL(input.url || input, location.href);
   if (window.MINDEX_BACKEND !== "d1" && (url.origin !== location.origin || !url.pathname.startsWith("/rest/v1/"))) return fetch(input, init);
@@ -2853,6 +2868,7 @@ async function fetchD1Rest(input, init) {
   const deviceRoute = window.MINDEX_BACKEND === "d1" || document.querySelector('meta[name="mindex-device-rpc"]');
   const send = deviceRoute ? (await import("./mindex.device-fetch.mjs")).deviceFetch(state.config.url) : fetch;
   const response = await send(input, init);
+  if (response.ok && window.MINDEX_BACKEND === "d1") d1LastContact = performance.now();
   if (response.status === 503 && response.headers.get("x-mindex-d1") === "daily-limit" && Date.now() >= d1PausedUntil) {
     const seconds = Number(response.headers.get("retry-after"));
     d1PausedUntil = Date.now() + (Number.isInteger(seconds) && seconds > 0 && seconds <= 86400 ? seconds : 60)*1000;
@@ -13804,6 +13820,7 @@ function insertServiceItemInTemplateOrder(items, item, typeId) {
 function startNewServiceForm(typeId = state.selectedServiceTypeId) {
   const appTypeId = worshipAppServiceTypeId(typeId);
   if (!appTypeId || [SERVICE_TEMPLATES_PANEL_ID, SERVICE_SETLIST_ARCHIVE_PANEL_ID].includes(appTypeId)) return;
+  void prepareServiceConnection();
   state.selectedServiceTypeId = appTypeId;
   state.selectedServiceId = null;
   state.newServiceForm = {
