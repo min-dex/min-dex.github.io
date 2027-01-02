@@ -77,6 +77,8 @@ try:
               }
               check(!refs.detailPane.textContent.includes('귀여운') ,'obsolete preschool name retained');
               const schedule=find('예배 시간과 장소');
+              check(schedule.textContent.includes('첫 수요일')&&schedule.textContent.includes('금요오픈예배')&&!schedule.textContent.includes('첫째 주 금요예배'),'2027 schedule');
+              check(find('2027년 예배별 진행 순서').textContent.includes('1월 8일은 구역장파송예배'),'January correction');
               for(const name of ['쑥쑥 유치부','꿈꾸는 어린이부','TOV 청소년부','RIA 청년부']) check(schedule.textContent.includes(name),name+' missing from schedule');
               check(find('예배의 구성과 네 가지 흐름').textContent.includes('Classic Components')&&find('예배의 구성과 네 가지 흐름').textContent.includes('Fourfold Order of Worship'),'worship order English headings missing');
               const children=find('꿈꾸는 어린이부 예배'),youth=find('TOV 청소년부 예배'),youngAdult=find('RIA 청년부 예배');
@@ -94,7 +96,9 @@ try:
               choose('versions');
               for (const name of ['1.0.0 Dawn','1.1.0 Morning','1.2.0 Advent','1.3.0 Christmas','1.4.0 Daylight','1.4.1','1.4.2','1.4.3','1.5.0 Epiphany']) check(refs.detailPane.textContent.includes(name),name);
               check(!refs.detailPane.textContent.includes('1.2.0 Christmas'),'Advent name must stay on 1.2.0');
+              check(!refs.detailPane.textContent.includes('월삭예배는 1월 8일'),'obsolete January date');
               choose('mindex');
+              for(const term of ['공동기도','폐회 이미지','부서 광고','입례찬양'])check(refs.detailPane.textContent.includes(term),term);
               check(refs.detailPane.textContent.includes('오프라인 준비'),'offline manual');
               const guide=title=>[...refs.detailPane.querySelectorAll('.manual-section')].find(el=>el.querySelector('h4').textContent===title);
               check(guide('음악 관리와 페이드아웃 정지').textContent.includes('기본 체크'),'fade default missing');
