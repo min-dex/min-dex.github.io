@@ -303,6 +303,7 @@ SMOKES = (
     "smoke_citation_translation_editor.py",
     "smoke_disclosure_persistence.py",
     "smoke_explicit_worship_order.py",
+    "smoke_worship_plans.py",
     "smoke_section_editor_actions.py",
     "smoke_worship_undo.py",
     "smoke_draft_handoff.py",

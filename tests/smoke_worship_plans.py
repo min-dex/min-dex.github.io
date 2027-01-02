@@ -1,0 +1,72 @@
+"""Offline checks using synthetic plans, including a connected song pair."""
+from smoke_all_generation_defaults import start_local_app_server, launch_chromium, sync_playwright, urlsplit
+
+SCRIPT = r"""()=>{
+ const check=(ok,m)=>{if(!ok)throw Error(m)};
+ const service={id:'p',type_id:'sunday-main',date:'2027-01-10'};
+ state.calendarData=[];state.calendarLoaded=false;state.services=[service];
+ const slot={section:'praise',label:'입례찬양',songs:[{title:'첫 번째 테스트곡',form:'V-C-V-C'},{title:'두 번째 테스트곡',form:'C-C'}]};
+ const plan={from:'2027-01-03',until:'2027-12-26',hours:{start:'09:15',end:'10:15'},
+  ministers:{sermon:'테스트 목사'},team:'테스트 팀',slots:[slot],skip:['2027-01-10']};
+ const type=normalizeWorshipServiceType({id:'sun_3rd',display_name:'테스트',config:{worshipPlansV1:[plan]}});
+ state.serviceTypes=[type];
+ const get=date=>worshipPlanFor(type.id,{...service,date});
+ check(get('2027-01-03')===plan&&get('2027-12-26')===plan&&!get('2027-01-02')&&!get('2027-12-27'),'effective dates');
+ check(!worshipPlanFor(type.id,{...service,alias:'온세대 찬양예배'}),'variant leak');
+ for (const bad of [[plan,plan],[{...plan,from:'2027-02-30'}],[{...plan,order:['a','a']}],[{...plan,hours:{start:'24:10',end:'25:15'}}],
+     [{...plan,slots:[{...slot,songs:[null]}]}],[{...plan,slots:[{...slot,asset:'../private'}]}]])check(!parseWorshipPlans(bad).length,'invalid accepted');
+ check(worshipServiceTimeRange(service).start==='09:15','hours');
+ check(worshipServiceTimeRange({...service,start_time:'12:10'}).start==='12:10','explicit time');
+ check(!worshipPlanAllowsTarget({typeId:type.id,date:service.date}),'skip');
+ check(worshipPlanAllowsTarget({typeId:type.id,date:'2027-01-17'}),'unrelated schedule');
+ check(defaultServiceSermonLeader(type.id,service)==='테스트 목사','minister');
+ check(serviceDefaultMainPraiseTeamName(service)==='테스트 팀','team');
+ const steps=[{label:'a'},{label:'b'}];
+ check(applyWorshipPlan(steps,{order:['b','a']})[0].label==='b','ordering');
+ check(applyWorshipPlan(steps,{order:['b','c']})[0].label==='a','unknown order');
+ state.songs=slot.songs.map(({title},i)=>({title,id:'song'+i,versions:[{id:'v'+i,_worshipVersionPersisted:true,forms:[]}]}));
+ const project=items=>projectWorshipServiceItemsFromTemplate(service,items);
+ const entrance=items=>items.filter(i=>i.label.startsWith('입례찬양'));
+ const original=JSON.stringify(plan);
+ const catalog=state.songs;
+ state.songs=[];
+ const cold=project([]);
+ check(entrance(cold).every(i=>!i.song_id),'cold fixture');
+ state.songs=catalog;
+ const first=project([]);
+ const pair=entrance(first);
+ const match=rows=>{
+   check(rows.map(i=>i.song_id).join('/')==='song0/song1','linked songs '+JSON.stringify(rows.map(i=>[i.label,i.song_id,i.raw_title,i._worshipSlotKey])));
+   check(rows.map(i=>serviceItemFormHint(i)).join('/')==='V-C-V-C/C-C','forms');
+   check(rows.map(i=>serviceItemConnectedPraiseRole(i)).join('/')==='primary/secondary','roles');
+   check(rows.every(i=>serviceItemConnectedPraise(i).itemIds.join('/')===rows.map(r=>r.id).join('/')),'group identity');
+ };
+ match(pair);match(entrance(project(first)));match(entrance(project(cold)));
+ const custom={...pair[0],song_id:'custom',version_id:'custom-v',memo:serializeServiceItemMemo({formHint:'B-C',elementType:'praise'}),_worshipElementTemplateModified:true};
+ const kept=entrance(project([custom]));
+ check(kept.length===1&&kept[0].song_id==='custom'&&kept[0].version_id==='custom-v'&&serviceItemFormHint(kept[0])==='B-C','manual edit');
+ check(!entrance(projectWorshipServiceItemsFromTemplate({...service,alias:'온세대 찬양예배'},[])).length,'all generations');
+ check(!entrance(projectWorshipServiceItemsFromTemplate({...service,alias:"온세대 찬양예배"},first)).length,"secondary leaked to all generations");
+ check(JSON.stringify(plan)===original,'mutated rule');
+ const host=document.createElement('div');host.innerHTML=renderServerWorshipPlans([type]);
+ check(host.querySelector('summary').textContent.includes('2027-01-03')&&host.textContent.includes('두 번째 테스트곡 C-C'),'inventory');
+ return 'PASS dates, variants, invalid plans, order, schedule, roles, linked forms, authored input and inventory';
+}"""
+
+def main():
+    server,url=start_local_app_server()
+    try:
+        with sync_playwright() as p:
+            for engine in ('chromium','webkit'):
+                browser=launch_chromium(p) if engine=='chromium' else p.webkit.launch()
+                page=browser.new_page()
+                page.route('**/*',lambda r:r.continue_() if urlsplit(r.request.url).hostname in ('127.0.0.1','localhost') else r.abort())
+                page.goto(url)
+                page.wait_for_function("typeof state!=='undefined'&&typeof worshipPlanFor==='function'")
+                print(engine,page.evaluate(SCRIPT),flush=True)
+                browser.close()
+    finally:
+        server.shutdown()
+
+if __name__=='__main__':
+    main()

@@ -852,6 +852,7 @@ function worshipServiceTimeRange(service = {}, fallback = null) {
     const start = name.includes('감사특별새벽기도회') ? '04:55' : name.includes('고난주간') ? '04:50' : '05:00';
     range = { start, end: '06:00' };
   }
+  if (typeof worshipPlanFor === "function") range = worshipPlanFor(type, service)?.hours || range;
   if (!explicit) return range;
   return { start: explicit, end: valid(source.end_time) ? source.end_time : range?.end || explicit };
 }

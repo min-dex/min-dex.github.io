@@ -3869,6 +3869,9 @@ function writePersistentBibleChapterCache(translationId, bookCode, chapter, rows
 }
 
 async function fetchCachedSupabasePaged(table, select = "*", buildQuery = (query) => query, options = {}) {
+  // Service plans decide whether automatic creation is allowed. A cached
+  // catalogue must never create services after a server-side cancellation.
+  if (table === "mindex_worship_service_types") return fetchSupabasePaged(table, select, buildQuery);
   const cacheKey = options.cacheKey || select;
   const cached = readStaticSupabaseCache(table, cacheKey);
   if (cached) return cached;
@@ -4210,6 +4213,17 @@ function nurseryWorshipAutoGenerationEnabled() {
   return ministryWorshipAutoGenerationEnabled("nursery");
 }
 
+function worshipPlanForTarget(target) {
+  return worshipPlanFor(target.typeId, { ...target, type_id: target.typeId, _worshipSourceRef: target.sourceRef });
+}
+
+function worshipPlanAllowsTarget(target) {
+  const raw = serviceTypeById(target.typeId)?._worshipConfig?.worshipPlansV1;
+  if (raw !== undefined && !parseWorshipPlans(raw).length) return false;
+  const plan = worshipPlanForTarget(target);
+  return plan?.auto !== false && !plan?.skip?.includes(target.date);
+}
+
 function autoUpcomingPublicServiceTargets(baseDate = new Date()) {
   const now = serviceBaseDateTime(baseDate);
   const today = upcomingServiceBaseDate(baseDate);
@@ -4223,7 +4237,7 @@ function autoUpcomingPublicServiceTargets(baseDate = new Date()) {
     const offset = weekday === 0 && today.getDay() !== 0 ? 7 : weekday;
     date.setDate(weekStart.getDate() + offset);
     if (date < today) date.setDate(date.getDate() + 7);
-    const range = SERVICE_TIME_WINDOWS[serviceTypeId];
+    const range = worshipPlanFor(serviceTypeId, toLocalDateStr(date))?.hours || SERVICE_TIME_WINDOWS[serviceTypeId];
     const isToday = toLocalDateStr(date) === toLocalDateStr(now);
     const nowTime = `${now.getHours()}:${String(now.getMinutes()).padStart(2, "0")}`;
     const serviceHasEnded = isToday
@@ -4234,7 +4248,7 @@ function autoUpcomingPublicServiceTargets(baseDate = new Date()) {
   };
 
   const wednesday = nextDateForWeekday(3, "wednesday");
-  const wednesdayStart = wednesdayStartTime(wednesday);
+  const wednesdayStart = worshipPlanFor("wednesday", wednesday)?.hours?.start || wednesdayStartTime(wednesday);
   const friday = nextDateForWeekday(5, "friday");
   const fridayTarget = autoFridayServiceTarget(friday);
   const sunday = nextDateForWeekday(0, "sunday-main");
@@ -4263,6 +4277,7 @@ function autoUpcomingPublicServiceTargets(baseDate = new Date()) {
     target
     && AUTO_UPCOMING_PUBLIC_SERVICE_TYPES.includes(target.typeId)
     && target.date
+    && worshipPlanAllowsTarget(target)
     && !skippedSundayServiceTypes.has(target.typeId)
     && !(integratedSunday && INTEGRATED_SUNDAY_SKIP_SERVICE_TYPES.has(target.typeId)));
 }
@@ -4456,6 +4471,7 @@ function worshipServiceExistsForTarget(target = {}) {
 
 function autoWorshipServicePayload(target = {}) {
   const typeId = worshipAppServiceTypeId(target.typeId);
+  const plan = worshipPlanForTarget(target);
   const persistedAt = new Date().toISOString();
   const sourceRef = target.sourceRef && typeof target.sourceRef === "object" ? target.sourceRef : {};
   const payload = {
@@ -4471,6 +4487,7 @@ function autoWorshipServicePayload(target = {}) {
     source_kind: "mindex",
     source_ref: {
       created_from: "mindex_auto_schedule",
+      ...(plan ? { worship_plan_from: plan.from } : {}),
       app_service_type_id: typeId,
       auto_generated: true,
       ...sourceRef,
@@ -4555,7 +4572,7 @@ async function loadWorshipData() {
   // state and clearing load flags. Do not rebuild all home cards immediately
   // before that same final render; other modules keep their intermediate view.
   if (!prioritizedPresenterSongLoad && state.module !== "home") render();
-  void hydrateSupplementalWorshipDataAfterInitialRender().catch((error) => {
+  void hydrateSupplementalWorshipDataAfterInitialRender(types.length > 0).catch((error) => {
     console.warn("Could not hydrate supplemental worship data.", error);
   });
   if (
@@ -4585,7 +4602,7 @@ async function loadWorshipData() {
   }
 }
 
-async function hydrateSupplementalWorshipDataAfterInitialRender() {
+async function hydrateSupplementalWorshipDataAfterInitialRender(hasServerTypes = false) {
   const [templates, templateItems] = await Promise.all([
     fetchCachedSupabasePaged("mindex_worship_templates", "*", (query) =>
       query.order("template_level", { ascending: true }).order("name", { ascending: true })).catch((error) => {
@@ -4602,7 +4619,7 @@ async function hydrateSupplementalWorshipDataAfterInitialRender() {
   state.worshipTemplates = templates;
   state.worshipTemplateItems = templateItems;
 
-  if (!WORSHIP_EMERGENCY_TODAY_ONLY) {
+  if (hasServerTypes && !WORSHIP_EMERGENCY_TODAY_ONLY) {
     const autoServices = await ensureUpcomingPublicWorshipServices();
     if (autoServices.length) state.services = sortServicesByDate([...state.services, ...autoServices]);
   }
@@ -7548,8 +7565,7 @@ async function saveDirtyServiceTypes() {
     .filter(Boolean);
   for (const type of types) {
     const configRest = type._worshipConfig && typeof type._worshipConfig === "object" ? { ...type._worshipConfig } : {};
-    delete configRest.orderTemplate;
-    delete configRest.order_template;
+    // Legacy order fields are source evidence. Only replace the edited fixed items.
     delete configRest.fixedItems;
     delete configRest.fixed_items;
     const payload = {
@@ -13842,11 +13858,12 @@ function serviceDateString(serviceOrDate = null) {
 
 function sundayFirstRotationLeaderForDate(dateValue = "") {
   const targetTime = dateOnlyUtcTime(dateValue);
-  const anchorTime = dateOnlyUtcTime(SUNDAY_FIRST_ROTATION_ANCHOR_DATE);
+  const rotation = worshipPlanFor("sunday-first", dateValue)?.rotation;
+  const anchorTime = dateOnlyUtcTime(rotation?.anchor || SUNDAY_FIRST_ROTATION_ANCHOR_DATE);
   if (!Number.isFinite(targetTime) || !Number.isFinite(anchorTime)) return "";
   const weekIndex = Math.floor((targetTime - anchorTime) / (7 * 24 * 60 * 60 * 1000));
-  const parity = ((weekIndex % 2) + 2) % 2;
-  return parity === 0 ? SUNDAY_FIRST_ROTATION_ANCHOR_LEADER : SUNDAY_FIRST_ROTATION_NEXT_LEADER;
+  const people = rotation?.people || [SUNDAY_FIRST_ROTATION_ANCHOR_LEADER, SUNDAY_FIRST_ROTATION_NEXT_LEADER];
+  return people[((weekIndex % people.length) + people.length) % people.length];
 }
 
 function sundayFirstMinisterDefaultsForService(serviceOrDate = null) {
@@ -13864,8 +13881,9 @@ function sundayFirstMinisterDefaultsForService(serviceOrDate = null) {
 
 function serviceMinisterDefaults(typeId = "", serviceOrDate = null) {
   const appTypeId = worshipAppServiceTypeId(typeId);
-  if (appTypeId === "sunday-first") return sundayFirstMinisterDefaultsForService(serviceOrDate);
-  return SERVICE_MINISTER_DEFAULTS[appTypeId] || {};
+  const base = appTypeId === "sunday-first" ? sundayFirstMinisterDefaultsForService(serviceOrDate) : SERVICE_MINISTER_DEFAULTS[appTypeId] || {};
+  const ministers = worshipPlanFor(appTypeId, serviceOrDate)?.ministers;
+  return ministers ? { ...base, ...ministers } : base;
 }
 
 function defaultServiceSermonLeader(typeId = "", serviceOrDate = null) {
@@ -13985,7 +14003,7 @@ async function calendarAssigneeRowsForNewService(service) {
         : label === "봉헌기도" && worshipAppServiceTypeId(service.type_id) === "youth"
           ? calendarAssigneeValueForService(service, ["youth_offering_prayer"]) : "";
     if (isChildren && element.source_ref?.slotKey === "sermon.title" && !element.person) {
-      return [{ ...element, person: "박소영 전도사님" }];
+      return [{ ...element, person: worshipPlanFor("children", service)?.creationSermon || "박소영 전도사님" }];
     }
     if (!person && !copiedAnnouncementElementIds.has(element.id)) return isChildren ? [element] : [];
     return [{ ...element, person: cleanServiceAssignee(person),
@@ -14113,6 +14131,7 @@ function buildWorshipServiceScaffold(serviceId, typeId, options = {}) {
     const ready = isReadyServiceTemplateLabel(label);
     const sectionKey = worshipTemplateSectionKey(label, index, step);
     const elementSteps = worshipTemplateElementSteps(step, label);
+    const groups = new Map();
     const readyRole = ready ? servicePreparationDefaultRoleForService(step.presenterRole || step.presenter_role || "", service, typeId) : "";
     sections.push({
       id: sectionId,
@@ -14185,7 +14204,23 @@ function buildWorshipServiceScaffold(serviceId, typeId, options = {}) {
           ...(ready ? { presenterRole: elementReadyRole } : {}),
         },
       });
+      const songs = elementStep.connectedDefaults;
+      if (songs) {
+        if (!groups.has(songs)) groups.set(songs, []);
+        const row = elements.at(-1);
+        if (elementStep.formHint) row.config.formHint = elementStep.formHint;
+        groups.get(songs).push(row);
+      }
     });
+    for (const [songs, rows] of groups) {
+      const groupId = createUuid();
+      const itemIds = rows.map(row => row.id);
+      const title = songs.map(song => song.title).join(" + ");
+      rows.forEach((row,index) => {
+        if (index) row.source_ref.slotKey = "custom." + row.id;
+        row.config.connectedPraise = { groupId, itemIds, primaryItemId: itemIds[0], role: index ? "secondary" : "primary", title };
+      });
+    }
   });
   return { sections, elements };
 }
@@ -23040,7 +23075,8 @@ function shouldDropAllGenerationsRegularThirdProjectionExtra(service = null, ite
   ]);
   if (regularOnlySections.has(sectionKey)) return true;
   if (labelKey === "공동체고백") return true;
-  if (sectionKey === "praise" && labelKey === "입례찬양") return true;
+  if (sectionKey === "praise" && (labelKey === "입례찬양"
+    || (/^입례찬양\d+$/.test(labelKey) && isServiceConnectedPraiseSecondaryItem(item)))) return true;
   if (sectionKey === "offering" && labelKey === "봉헌찬송") {
     if (!allGenerationsHasOfferingReplacement(service)) return false;
     // Drop only an empty inherited slot, never an explicitly selected hymn.
@@ -23620,6 +23656,130 @@ function renderNoGatheringServiceDetail(service) {
   refs.detailPane.innerHTML = `<div class="empty-detail"><div class="empty-detail-inner"><h2>${escapeHtml(serviceNavigationName(service))}</h2><p>${escapeHtml(formatServiceDate(service))} · 집회 없음</p>${targetId ? `<button class="btn secondary" data-open-presenter-service="${escapeAttr(targetId)}">대체 예배 열기</button>` : ""}</div></div>`;
 }
 
+// The type catalogue is loaded before home, scheduling and editor projection.
+// Dates are local service dates. Never substitute today's rules for an undated archive.
+const worshipPlanCache = new WeakMap();
+
+function parseWorshipPlans(value) {
+  if (!Array.isArray(value)) return [];
+  if (worshipPlanCache.has(value)) return worshipPlanCache.get(value);
+  const record = x => x && typeof x === "object" && !Array.isArray(x);
+  const text = x => typeof x === "string" && x.trim() && x.length <= 200 && !/[\x00-\x1f<>]/.test(x);
+  const date = x => typeof x === "string" && /^\d{4}-\d\d-\d\d$/.test(x)
+    && Number.isFinite(Date.parse(x)) && new Date(x).toISOString().slice(0, 10) === x;
+  const keys = (obj, allowed) => record(obj) && Object.keys(obj).every(k => allowed.includes(k));
+  const song = s => keys(s, ["title","form","hymnNo","strength"]) && text(s.title)
+    && (s.hymnNo == null || (typeof s.hymnNo === "string" && /^\d{1,4}$/.test(s.hymnNo)))
+    && (s.form == null || (text(s.form) && normalizeServiceFormHint(s.form)))
+    && (s.strength == null || ["default","suggested"].includes(s.strength));
+  const slot = x => keys(x, ["section","label","songs","person","text","mode","asset"])
+    && text(x.section) && text(x.label) && (x.person == null || text(x.person))
+    && (x.text == null || (typeof x.text === "string" && x.text.length <= 2000 && !/[<>]/.test(x.text)))
+    && (x.mode == null || ["score","lyrics"].includes(x.mode))
+    && (x.asset == null || (text(x.asset) && /^assets\/[\w./-]+$/.test(x.asset) && !x.asset.includes("..")))
+    && (x.songs == null || (Array.isArray(x.songs) && x.songs.length > 0 && x.songs.length <= 8 && x.songs.every(song)));
+  const valid = x => keys(x, ["from","until","variant","order","slots","ministers","team","auto","skip","rotation","hours","creationSermon"])
+    && date(x.from) && (x.until == null || (date(x.until) && x.until >= x.from))
+    && ["regular","all","3355"].includes(x.variant || "regular")
+    && (x.order == null || (Array.isArray(x.order) && x.order.length && x.order.every(text) && new Set(x.order).size === x.order.length))
+    && (x.slots == null || (Array.isArray(x.slots) && x.slots.every(slot)
+      && new Set(x.slots.map(s => JSON.stringify([s.section,s.label]))).size === x.slots.length))
+    && (x.ministers == null || (keys(x.ministers, ["sermon","offeringPrayer","benediction"]) && Object.values(x.ministers).every(text)))
+    && (x.rotation == null || (keys(x.rotation, ["anchor","people"]) && date(x.rotation.anchor)
+      && Array.isArray(x.rotation.people) && x.rotation.people.length && x.rotation.people.every(text)))
+    && (x.hours == null || (keys(x.hours, ["start","end"]) && [x.hours.start,x.hours.end].every(v => typeof v === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(v)) && x.hours.start < x.hours.end))
+    && (x.creationSermon == null || text(x.creationSermon))
+    && (x.team == null || text(x.team)) && (x.auto == null || typeof x.auto === "boolean")
+    && (x.skip == null || (Array.isArray(x.skip) && x.skip.every(date)));
+  const plans = value.length <= 100 && value.every(valid)
+    ? [...value].sort((a,b) => a.from.localeCompare(b.from)) : [];
+  // Reject overlaps instead of applying an arbitrary version.
+  const ends = new Map();
+  for (const row of plans) {
+    const variant = row.variant || "regular";
+    if (ends.get(variant) >= row.from) { plans.length = 0; break; }
+    ends.set(variant, row.until || "9999-12-31");
+  }
+  worshipPlanCache.set(value, plans);
+  return plans;
+}
+
+function worshipPlanFor(typeId, service) {
+  const date = serviceDateString(service);
+  if (!date) return null;
+  const type = serviceTypeById(typeId);
+  const plans = parseWorshipPlans(type?._worshipConfig?.worshipPlansV1);
+  if (!plans.length) return null;
+  let variant = "regular";
+  if (type.id === "sunday-main" && isAllGenerationsWorshipService(service)) variant = "all";
+  if (type.id === "friday" && serviceIsFridayVariant(service, "3355")) variant = "3355";
+  return plans.find(row => (row.variant || "regular") === variant && row.from <= date && (!row.until || date <= row.until)) || null;
+}
+
+function worshipPlanSection(step) {
+  return step.sectionKey || step.section_key || step.config?.slotKey || step.label;
+}
+
+function applyWorshipPlan(steps, plan, items = [], typeId = "") {
+  if (!plan) return steps;
+  const existing = Array.isArray(items) ? items : [];
+  const order = plan.order || [];
+  const byKey = new Map(steps.map(step => [worshipPlanSection(step),step]));
+  // A variant can add or omit sections. Never discard its extra rows.
+  const sorted = order.length === steps.length && byKey.size === steps.length && order.every(key => byKey.has(key))
+    ? order.map(key => byKey.get(key)) : steps;
+  const roles = { "설교": "sermon", "봉헌기도": "offeringPrayer", "축도": "benediction" };
+  return sorted.map(step => {
+    const section = worshipPlanSection(step);
+    const rules = (plan.slots || []).filter(slot => slot.section === section);
+    if (!rules.length && !plan.ministers && !plan.team) return step;
+    const source = worshipTemplateElementSteps(step, step.label);
+    const elements = source.flatMap(element => {
+      const slot = rules.find(row => row.label === element.label);
+      // A Wednesday benediction follows the actual sermon leader.
+      const followsSermon = typeId === "wednesday" && element.label === "축도";
+      const minister = followsSermon ? "" : plan.ministers?.[roles[element.label]];
+      const team = plan.team && section === "praise" && element.label === "환영";
+      if (!slot && !minister && !team) return [element];
+      const stored = existing.find(item => item.label === element.label
+        && templateProjectionSectionKey(item) === worshipTemplateSectionKey(step.label, 0, step));
+      // An unedited connected default may be projected before the song catalogue
+      // arrives. Match the same group again so the late records can hydrate it.
+      const connected = stored && slot?.songs?.length > 1 && serviceItemConnectedPraise(stored);
+      const sameGroup = connected?.role === "primary" && connected.title === slot.songs.map(song => song.title).join(" + ")
+        && connected.itemIds?.length === slot.songs.length
+        && connected.itemIds.every(id => existing.some(item => item.id === id && !item._worshipElementTemplateModified
+          && !isTemplateSuppressedServiceItem(item) && serviceItemConnectedPraise(item)?.groupId === connected.groupId));
+      if (stored && !sameGroup && (slot?.songs?.length > 1 || stored._worshipElementTemplateModified
+        || stored.song_id || stored.raw_title || isTemplateSuppressedServiceItem(stored))) {
+        return [{ ...element, defaultSong: null, default_text: "", formPreset: null, formHint: "" }];
+      }
+      const next = { ...element };
+      if (minister) next.person = minister;
+      if (team) next.default_text = "환영\n" + plan.team;
+      if (!slot) return [next];
+      if (slot.person) next.person = slot.person;
+      if (slot.text != null) next.default_text = slot.text;
+      if (slot.mode) next.outputMode = slot.mode;
+      if (slot.asset) next.asset = { url: slot.asset, kind: element.elementType };
+      if (!slot.songs || element.elementType !== "praise") return [next];
+      return slot.songs.map((song, index) => {
+        const label = index ? slot.label + " " + (index + 1) : slot.label;
+        const strength = song.strength || (song.form ? "default" : "");
+        return {
+          ...next, label, name: label, defaultSong: { title: song.title, hymnNo: song.hymnNo || "" },
+          default_text: element.defaultSong?.title === song.title && element.defaultSong?.hymnNo === song.hymnNo
+            ? element.default_text : [song.hymnNo,song.title].filter(Boolean).join(" "),
+          formHint: song.form || "", formPreset: normalizeServiceFormPreset(null, song.form || "", strength),
+          defaultStrength: strength, serverSong: true,
+          ...(slot.songs.length > 1 ? { connectedDefaults: slot.songs } : {}),
+        };
+      });
+    });
+    return elements.length === source.length && source.every((el,i) => el === elements[i]) ? step : { ...step, elements };
+  });
+}
+
 function serviceOrderTemplate(typeId, options = {}) {
   const appTypeId = worshipAppServiceTypeId(typeId);
   if (serviceIsNoGathering(options.service)) return [];
@@ -23637,7 +23797,7 @@ function serviceOrderTemplate(typeId, options = {}) {
   const steps = fallbackSteps
     .map((step, index) => normalizeFallbackServiceTemplateStep(step, index, appTypeId))
     .filter((step) => step.label || step.name);
-  return withCommonServiceTemplateSteps(steps, appTypeId);
+  return applyWorshipPlan(withCommonServiceTemplateSteps(steps, appTypeId), worshipPlanFor(appTypeId, options.service), options.items, appTypeId);
 }
 
 function serviceOrderTemplateFallback(appTypeId = "", options = {}) {
@@ -23997,7 +24157,7 @@ function serviceItemTemplateFormDefaults(item = {}) {
   const match = exact.length === 1 ? exact[0] : matches.length === 1 ? matches[0] : null;
   if (!match) return {};
   const element = match.element;
-  if (service.type_id === "young-adult" && element.defaultSong?.title && service.date >= "2026-11-29") {
+  if (element.defaultSong?.title && (element.serverSong || (service.type_id === "young-adult" && service.date >= "2026-11-29"))) {
     const song = serviceItemLinkedSong(item);
     if (compactSearchValue(song?.title || "") !== compactSearchValue(element.defaultSong.title)) return {};
   }
@@ -25585,6 +25745,37 @@ function renderWorshipSetlistCandidate(candidate) {
     </li>`;
 }
 
+function renderServerWorshipPlans(types) {
+  const cards = types.flatMap(type => {
+    const raw = type._worshipConfig?.worshipPlansV1;
+    if (raw === undefined) return [];
+    const name = type.name === type._worshipId ? SERVICE_TYPE_DISPLAY_NAMES[type.id] || type.name : serviceTypeDisplayName(type.id);
+    const plans = parseWorshipPlans(raw);
+    if (!plans.length) return [`<p role="alert">${escapeHtml(name)} 서버 설정을 확인해 주세요. 자동 생성을 보류했어요.</p>`];
+    return plans.map(plan => {
+      const variant = { regular: "일반", all: "온세대", "3355": "삼삼오오" }[plan.variant || "regular"];
+      const service = { type_id: type.id, date: plan.from, alias: plan.variant === "all" ? ALL_GENERATION_MAIN_PRAISE_SERVICE_ALIAS : plan.variant === "3355" ? "삼삼오오" : "" };
+      const labels = serviceOrderTemplate(type.id, {service}).map(step => step.label);
+      const lines = [
+        ...(plan.hours ? [plan.hours.start + " – " + plan.hours.end] : []),
+        labels.join(" → "),
+        ...(plan.team ? ["찬양팀 · " + plan.team] : []),
+        ...Object.entries(plan.ministers || {}).map(([key,name]) => ({sermon:"설교",offeringPrayer:"봉헌기도",benediction:"축도"})[key] + " · " + name),
+        ...(plan.creationSermon ? ["새 예배 설교 · " + plan.creationSermon] : []),
+        ...(plan.rotation ? ["교대 · " + plan.rotation.people.join(" → ")] : []),
+        ...(plan.slots || []).map(slot => [slot.label, slot.person, slot.mode === "score" ? "악보" : slot.mode === "lyrics" ? "가사" : "", slot.text, slot.asset, slot.songs?.map(song => [song.title,song.form].filter(Boolean).join(" ")).join(" + ")].filter(Boolean).join(" · ")),
+        ...(plan.auto === false ? ["자동 생성 꺼짐"] : []),
+        ...(plan.skip || []).map(day => day + " 자동 생성 제외"),
+      ];
+      return `<details class="svc-template-inventory-card" data-server-plan>
+        <summary><span>${escapeHtml(name)} · ${variant}</span><small>${plan.from} ~ ${plan.until || ""}</small></summary>
+        <div class="svc-template-inventory-sections">${lines.map(line => `<div>${escapeHtml(line)}</div>`).join("")}</div>
+      </details>`;
+    });
+  });
+  return cards.length ? `<section class="svc-template-inventory"><h3>서버 예배 기본값</h3>${cards.join("")}</section>` : "";
+}
+
 function renderServiceTemplatesDetail() {
   const types = [...state.serviceTypes].sort((a, b) => serviceTypeSortOrder(a.id) - serviceTypeSortOrder(b.id));
   const summary = buildWorshipTemplateDraftSummary(types);
@@ -25602,6 +25793,7 @@ function renderServiceTemplatesDetail() {
         ${renderWorshipTemplateLevelCard("항목", summary.levelCounts.element)}
         ${renderWorshipTemplateLevelCard("슬라이드", summary.levelCounts.slide)}
       </div>
+      ${renderServerWorshipPlans(types)}
       ${summary.templateTotal ? renderWorshipTemplateInventory() : ""}
       <div class="svc-template-draft-grid">
         ${summary.types.map(renderWorshipTemplateDraftCard).join("")}
@@ -26924,6 +27116,8 @@ function renderServiceEditorHeader(typeId) {
 
 function serviceDefaultMainPraiseTeamName(service) {
   const typeId = worshipAppServiceTypeId(service?.type_id);
+  const team = worshipPlanFor(typeId, service)?.team;
+  if (team) return team;
   if (typeId === "monthly") return "썸프레이즈";
   if (typeId === "sunday-main") {
     return isAllGenerationsWorshipService(service)
