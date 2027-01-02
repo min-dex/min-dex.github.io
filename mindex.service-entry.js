@@ -865,3 +865,98 @@ function renderHomeVerseText(text) {
     .map((line) => escapeHtml(line))
     .join("<br />");
 }
+
+function renderConnectionEmptyDetail(message = DB_CONNECTION_EMPTY_MESSAGE) {
+  const verse = DB_CONNECTION_EMPTY_VERSE;
+  const meta = cleanList([verse.reference, message]).join(" · ");
+  return `
+      <div class="empty-detail">
+        <div class="empty-detail-inner">
+          <p class="empty-verse">${renderHomeVerseText(verse.text)}</p>
+          ${meta ? `<span>${escapeHtml(meta)}</span>` : ""}
+          ${window.MindexOfflineWorship?.browseButton() || ""}
+        </div>
+      </div>
+    `;
+}
+
+function renderAuthRequiredDetail() {
+  const email = state.auth.email || state.auth.user?.email || "";
+  return `
+      <div class="empty-detail">
+        <form class="empty-detail-inner auth-panel" data-auth-form>
+          <p class="empty-verse">로그인이 필요합니다</p>
+          <span>관리자 계정으로 로그인해야 Mindex 데이터를 열 수 있습니다.</span>
+          ${window.MindexOfflineWorship?.browseButton() || ""}
+          <label class="auth-field">
+            <span>Email</span>
+            <input type="email" data-auth-email value="${escapeAttr(email)}" autocomplete="email" placeholder="name@example.com" />
+          </label>
+          <button class="btn primary" type="submit" data-auth-action="sign-in" ${state.auth.loading ? "disabled" : ""}>
+            <i data-lucide="${state.auth.loading ? "loader-2" : "mail"}"></i>
+            <span>${state.auth.loading ? "보내는 중..." : "로그인 링크 보내기"}</span>
+          </button>
+          ${state.auth.message ? `<span class="auth-message">${escapeHtml(state.auth.message)}</span>` : ""}
+          ${state.auth.error ? `<span class="auth-message error">${escapeHtml(state.auth.error)}</span>` : ""}
+        </form>
+      </div>
+    `;
+}
+
+function renderLoadingRow(message = LOADING_MESSAGE) {
+  return `<div class="mindex-loading-row" role="status"><span class="mindex-loading-spinner" aria-hidden="true"></span><span>${escapeHtml(message)}</span></div>`;
+}
+
+function renderLoadingDetail() {
+  return `<section class="detail-loading-skeleton" aria-busy="true" aria-label="${escapeAttr(LOADING_MESSAGE)}">${renderLoadingRow()}</section>`;
+}
+
+function renderLoadingList() {
+  return `<div class="sidebar-loading-skeleton" aria-busy="true" aria-label="${escapeAttr(LOADING_MESSAGE)}">${renderLoadingRow()}</div>`;
+}
+
+function renderConnectionList(message = DB_CONNECTION_EMPTY_MESSAGE) {
+  return renderListEmptyState(CONNECTION_LIST_TITLE, message);
+}
+
+function isConnectionUnavailableMessage(message) {
+  const text = String(message || "").trim().toLowerCase();
+  if (!text) return false;
+  return (
+    text === DB_CONNECTION_EMPTY_MESSAGE.toLowerCase() ||
+    text === "no connection." ||
+    text.includes("failed to fetch") ||
+    text.includes("networkerror") ||
+    text.includes("load failed") ||
+    text.includes("supabase connection failed") ||
+    text.includes("supabase library did not load") ||
+    text.includes("invalid api key") ||
+    text.includes("jwt") ||
+    text.includes("connection")
+  );
+}
+
+function renderUnavailableDetail(slot, title, message) {
+  const connectionMessage = state.connectionError || (isConnectionUnavailableMessage(message) ? message : "");
+  if (connectionMessage) return renderConnectionEmptyDetail(connectionMessage);
+  return renderModuleEmptyDetail(slot, title, message, (state.uiVerses[slot] || [])[0] || null);
+}
+
+function renderModuleEmptyDetail(slot, title, fallback, verse = moduleUiVerse(slot)) {
+  const verseHtml = verse?.text
+    ? `
+          <p class="empty-verse">${renderHomeVerseText(verse.text)}</p>
+          ${verse.reference ? `<span>${escapeHtml(verse.reference)}</span>` : ""}
+      `
+    : `
+          <h2>${escapeHtml(title)}</h2>
+          <p>${escapeHtml(fallback)}</p>
+      `;
+  return `
+      <div class="empty-detail">
+        <div class="empty-detail-inner">
+          ${verseHtml}
+        </div>
+      </div>
+    `;
+}

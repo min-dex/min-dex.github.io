@@ -2036,3 +2036,48 @@ function annualPresenterStyle(style) {
   if (typeof style?.color==="string" && /^#[a-f0-9]{6}$/i.test(style.color)) rules.push(["color",style.color]);
   return rules;
 }
+
+function findPresenterJumpInput(serviceId = state.presenter.serviceId) {
+  const scopes = [refs.rightSidebar, refs.detailPane, document].filter(Boolean);
+  for (const scope of scopes) {
+    const input = [...scope.querySelectorAll("[data-presenter-jump-input]")]
+      .find((candidate) => candidate.dataset.serviceId === serviceId);
+    if (input) return input;
+  }
+  return null;
+}
+
+function setPresenterJumpDraft(value, serviceId = state.presenter.serviceId) {
+  if (!serviceId) return;
+  const draft = String(value || "").replace(/\D/g, "").slice(0, PRESENTER_JUMP_MAX_DIGITS);
+  state.presenter.jumpDraft = draft;
+  const input = findPresenterJumpInput(serviceId);
+  if (input) input.value = draft;
+}
+
+function clearPresenterJumpDraft(serviceId = state.presenter.serviceId) {
+  state.presenter.jumpDraft = "";
+  const input = findPresenterJumpInput(serviceId);
+  if (input) {
+    const count = state.presenter.serviceId === serviceId
+      ? state.presenter.slides.length
+      : buildServicePresenterSlides(serviceId).length;
+    input.value = state.presenter.serviceId === serviceId && state.presenter.safetyBlank
+      ? "0"
+      : count ? String(clampPresenterIndex(state.presenter.index, count) + 1) : "";
+  }
+}
+
+function commitPresenterJumpDraft(serviceId = state.presenter.serviceId, options = {}) {
+  if (!serviceId || !state.presenter.jumpDraft) return;
+  const requested = Number(state.presenter.jumpDraft);
+  if (!Number.isFinite(requested)) return;
+  state.presenter.jumpDraft = "";
+  const index = requested - 1;
+  runPresenterAction("jump", serviceId, {
+    index, scroll: index !== -1, forceScroll: true, focusActiveSlide: options.focusActiveSlide === true,
+  });
+  if (!isValidPresenterIndex(index, state.presenter.slides.length)) {
+    clearPresenterJumpDraft(serviceId);
+  }
+}
