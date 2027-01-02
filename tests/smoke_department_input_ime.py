@@ -15,7 +15,7 @@ try:
    prepare_server_state_fixture(page)
    page.evaluate('''()=>{
     window.updates=[];state.client={from(){return {update(value){return {eq:async()=>{updates.push(value);return {error:null}}}}}}};
-    state.module='calendar';state.calendarLoaded=true;state.calendarError='';state.calendarDetailTab='departments';state.calendarData=[{id:'ime-calendar',date:'2026-11-01',note:'기존 일정'}];
+    state.module='calendar';state.calendarYear=2026;state.calendarLoaded=true;state.calendarError='';state.calendarDetailTab='departments';state.calendarData=[{id:'ime-calendar',date:'2026-11-01',note:'기존 일정'}];
     publishDepartmentTabChange=()=>{};renderCalendarView();
    }''')
    cell=page.locator('.cal-cell[data-cal-id="ime-calendar"][data-cal-field="note"]');cell.focus();cell.fill('한국어 일정')

@@ -4139,63 +4139,6 @@ function trimPresenterOutputImagePreloadCache() {
 }
 
 // Derived display data only; source worship items keep their stored shape.
-function presenterFullscreenSongTitleView(slide, options = {}) {
-  if (!options.noChromakey || !slide || slide.autoTrailingBlank
-      || presenterSlideLayout(slide) === PRESENTER_SLIDE_LAYOUTS.BLANK
-      || (slide.fullscreenSongTitle && presenterSlideLayout(slide) === PRESENTER_SLIDE_LAYOUTS.CENTER_TEXT)) return slide;
-
-  const hasOrderContent = Boolean(slide.type === "title-assignee" && slide.orderTitle && slide.contentTitle);
-  const isSectionSong = Boolean(hasOrderContent && !slide.assignee
-    && (slide.songTitle || PRESENTER_SONG_NOTE_PATTERN.test(slide.contentTitle)));
-  if (hasOrderContent && !isSectionSong) return slide;
-  const isStandaloneSong = Boolean(slide.songTitle
-    || (slide.type === "song-title" && presenterSlideElementType(slide) === PRESENTER_ELEMENT_TYPES.PRAISE));
-  if (!isSectionSong && !isStandaloneSong) return slide;
-
-  const content = presenterSongTitleContent(slide);
-  const title = isSectionSong
-    ? formatPresenterSongTitleText(content.title)
-    : String(content.title || "").replace(PRESENTER_SONG_NOTE_PATTERN, "").trim();
-  const hideDetail = normalizePresenterServiceDesign(options.presentationDesign)?.songTitleStyle === "note-title";
-
-  return {
-    ...slide,
-    elementType: PRESENTER_ELEMENT_TYPES.TITLE_CONTENT,
-    layout: PRESENTER_SLIDE_LAYOUTS.CENTER_TEXT,
-    type: "title-content",
-    title,
-    text: title,
-    songTitleContent: content,
-    bodyText: "",
-    assignee: "",
-    fullscreenSongTitle: true,
-    fullscreenSongTitleStyle: isSectionSong ? "standard" : "note-title",
-    fullscreenSongTitleHideDetail: hideDetail && content.detailKind !== "hymn",
-  };
-}
-
-function annualPresenterStyles(date) {
-  const plan = state.annualPlans?.[String(date || "").slice(0,4)];
-  return plan?.features?.styles === false ? {} : plan?.styles || {};
-}
-
-// Output payloads may come from another window. Never interpolate arbitrary CSS.
-function annualPresenterStyle(style) {
-  const rules = [];
-  const number = (field,low,high,unit) => {
-    if (Number.isFinite(style?.[field]) && style[field]>=low && style[field]<=high)
-      rules.push([field,style[field]+unit]);
-  };
-  number("size",1,10,"cqw");
-  number("x",-20,20,"cqw");
-  number("y",-20,20,"cqh");
-  number("padding",0,20,"cqw");
-  if (["sans-serif","serif","system-ui","Paperlogy"].includes(style?.font)) rules.push(["font",style.font]);
-  if (["left","center","right"].includes(style?.align)) rules.push(["align",style.align]);
-  if (typeof style?.color==="string" && /^#[a-f0-9]{6}$/i.test(style.color)) rules.push(["color",style.color]);
-  return rules;
-}
-
 function renderPresenterSlideFrame(slide, options = {}) {
   slide = presenterEmergencySlideView(slide, options.emergencyMode);
   slide = presenterUnionStarlightView(slide, options);

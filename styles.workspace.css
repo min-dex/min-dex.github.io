@@ -6445,23 +6445,3 @@ body[data-module="presenter"] .song-list:has(.service-sidebar-section--presenter
 
 body[data-theme="light"] .topbar-brand-icon { background: center / contain no-repeat url("./assets/favicon.svg?v=epiphany"); -webkit-mask: none; mask: none; }
 .service-more:not([open]) > :not(summary) { display:none; }
-
-.ops-settings { box-sizing:border-box; width:min(720px,94vw); max-height:90dvh; overflow:auto; padding:22px; border:1px solid var(--line); border-radius:16px; color:var(--ink); background:var(--panel); box-shadow:0 16px 70px #0003; }
-.ops-settings::backdrop { background:#141c285c; }
-.ops-settings :is(header,.ops-access,.ops-tools,.ops-flags) { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
-.ops-settings header { justify-content:space-between; margin-bottom:18px; }
-.ops-settings h2 { font-size:20px; margin:0; }
-.ops-settings .ops-access { align-items:flex-end; }
-.ops-settings .ops-access label { display:grid; gap:6px; font-weight:600; font-size:13px; min-width:0; }
-.ops-settings .ops-access label:nth-child(2) { flex:1 1 160px; }
-.ops-settings :is(input:not([type=checkbox]),textarea,select,pre) { box-sizing:border-box; min-width:0; max-width:100%; border:1px solid var(--line-2); background:var(--panel-2); color:var(--ink); border-radius:8px; padding:9px; }
-.ops-settings fieldset { border:0; border-top:1px solid var(--line); padding:10px 0 0; min-width:0; }
-.ops-settings legend { font-size:13px; font-weight:600; padding-right:10px; }
-.ops-settings .ops-flags { margin-bottom:18px; font-size:14px; }
-.ops-settings p { font-size:13px; line-height:1.55; color:var(--ink-3); overflow-wrap:anywhere; }
-.ops-settings textarea,.ops-settings pre { width:100%; font:13px/1.55 ui-monospace,monospace; white-space:pre-wrap; overflow-wrap:anywhere; }
-.ops-settings textarea { resize:vertical; min-height:150px; height:25dvh; margin-bottom:12px; }
-.ops-settings pre { max-height:26dvh; overflow:auto; }
-.ops-settings [data-builder] { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(128px,100%),1fr)); gap:8px; align-items:end; background:var(--bg); padding:12px; margin-top:12px; border-radius:10px; }
-.ops-settings [data-builder] label { display:grid; gap:5px; min-width:0; font-size:12px; color:var(--ink-2); }
-.ops-settings [data-builder] .btn { min-height:36px; }

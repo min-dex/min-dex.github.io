@@ -3,11 +3,11 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname, '../app.js'), 'utf8');
-const context = {parseLocalDate: value => new Date(`${value}T12:00:00`)};
+const context = {state: {}, serviceTypeById: () => null, parseLocalDate: value => new Date(`${value}T12:00:00`)};
 vm.createContext(context);
 vm.runInContext(source.slice(source.indexOf('const FRIDAY_SERVICE_VARIANT_START_DATE'),
   source.indexOf('const ALL_GENERATION_MAIN_PRAISE_SERVICE_ALIAS')), context);
-for (const name of ['fridayWeekOfMonth', 'fridayServiceVariantForDate', 'autoFridayServiceTarget']) {
+for (const name of ['toLocalDateStr', 'annualServiceRule', 'fridayScheduleChoice', 'fridayVariantTarget', 'fridayWeekOfMonth', 'fridayServiceVariantForDate', 'autoFridayServiceTarget']) {
   const start = source.indexOf(`function ${name}(`);
   assert.ok(start >= 0);
   vm.runInContext(source.slice(start, source.indexOf('\n}\n', start) + 2), context);
@@ -36,4 +36,9 @@ assert.equal(context.autoFridayServiceTarget('2027-01-01'), null);
 assert.equal(context.fridayServiceVariantForDate('2026-12-25'), null);
 assert.deepEqual(structuredClone(context.autoFridayServiceTarget('2026-12-25')),
   {typeId:'special',date:'2026-12-25',alias:'성탄예배',sourceRef:{start_time:'10:30'}});
+context.serviceTypeById = () => ({_worshipConfig:{fridayScheduleV1:{
+  from:'2027-01-01',weeks:['monthly','regular','regular','regular','regular'],dates:{'2027-01-08':'skip'}
+}}});
+assert.equal(context.autoFridayServiceTarget('2027-01-08'), null);
+assert.equal(context.autoFridayServiceTarget('2027-02-05').typeId,'monthly');
 console.log('PASS historical Friday variants, regular fourth Fridays and Christmas');
