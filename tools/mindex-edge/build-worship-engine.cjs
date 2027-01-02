@@ -14,7 +14,7 @@ const bindings = ['state','window','ensureWorshipServiceRowsLoadedForPersistence
   'getServiceOutputItems','selectedServiceForEditor','findServicePraiseSong','getSelectedSong',
   'selectedPresenterBibleTranslation'];
 const allowed = new Set([...bindings,'String','Number','Date','Boolean','Set','Object','Array',
-  'JSON','undefined','Map','Math','Error','structuredClone','globalThis','WeakMap','NaN','console']);
+  'URL','JSON','undefined','Map','Math','Error','structuredClone','globalThis','WeakMap','NaN','console']);
 const roots = ['SERVICE_CATEGORIES','autoUpcomingPublicServiceTargets','worshipServiceExistsForTarget','autoWorshipServicePayload',
   'normalizeWorshipService','normalizeWorshipServiceType','calendarAssigneeRowsForNewService',
   'worshipCreationRowsForDb','groupWorshipElements','buildServiceDocumentSnapshot',
