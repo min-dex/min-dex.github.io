@@ -17422,6 +17422,7 @@ function renderManualsDetail() {
                 ${versions ? "" : `<span>${String(index + 1).padStart(2, "0")}</span>`}
                 <div>
                   <h4 id="${sectionId}-title">${escapeHtml(section.title)}</h4>
+                  ${versions && section.released ? `<time datetime="${escapeAttr(section.released)}">${escapeHtml(section.released.replaceAll("-", "."))}</time>` : ""}
                   ${versions ? "" : '<button type="button" class="manual-return">↑ 목차</button>'}
                 </div>
               </header>

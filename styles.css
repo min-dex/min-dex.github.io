@@ -1249,6 +1249,7 @@ body[data-module="calendar"] .detail-pane { overflow: hidden; }
 .version-jump .manuals-index { padding: 10px 0 0; border: 0; }
 .version-jump .manuals-index-title, .version-jump strong, .version-jump a span { display: none; }
 .version-history .manual-section { grid-template-columns: 145px minmax(0,1fr); gap: 16px; padding: 19px 0; }
+.version-history time { display: block; margin-top: 3px; color: var(--ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
 .version-history .manual-section:first-of-type {
   background: color-mix(in srgb, var(--accent) 7%, transparent);
   border-left: 3px solid var(--accent); padding-inline: 16px;

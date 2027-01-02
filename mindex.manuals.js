@@ -689,6 +689,7 @@ window.MINDEX_MANUALS = Object.freeze([
       {
         "category": "주요 버전",
         "title": "1.5.0 Epiphany",
+        "released": "2026-12-27",
         "items": [
           "예배 자동 생성과 연도별 운영 설정을 서버에서 관리하고, 예배 편집과 송출 안정성을 개선했습니다."
         ]
@@ -696,36 +697,41 @@ window.MINDEX_MANUALS = Object.freeze([
       {
         "category": "주요 버전",
         "title": "1.4.0 Daylight",
+        "released": "2026-12-20",
         "items": [
-          "예배 송출 화면을 PPTX 또는 PDF로 내보낼 수 있습니다."
+          "예배 송출 화면을 PPTX 또는 PDF로 내보내는 기능을 추가했습니다."
         ]
       },
       {
         "category": "주요 버전",
         "title": "1.3.0 Christmas",
+        "released": "2026-12-14",
         "items": [
-          "오프라인 예배 준비와 Keynote 재생, 음원 동기화 상태 표시, 예배별 찬양 인도자 기본값을 지원합니다."
+          "오프라인 예배 준비, Keynote 재생, 음원 동기화 상태 표시, 예배별 찬양 인도자 설정 기능을 추가했습니다."
         ]
       },
       {
         "category": "주요 버전",
         "title": "1.2.0 Advent",
+        "released": "2026-11-29",
         "items": [
-          "대림절과 성탄 기간의 대기 영상과 절기별 성서일과 표시를 개선했습니다."
+          "대림절·성탄절 대기 영상과 절기별 성서일과 표시를 개선했습니다."
         ]
       },
       {
         "category": "주요 버전",
         "title": "1.1.0 Morning",
+        "released": "2026-11-27",
         "items": [
-          "검색, 주보, 리모트에서 버튼과 상태 안내를 통일했습니다."
+          "검색·주보·리모트 화면의 버튼과 상태 안내를 통일했습니다."
         ]
       },
       {
         "category": "주요 버전",
         "title": "1.0.0 Dawn",
+        "released": "2026-11",
         "items": [
-          "설치 앱에서 유튜브 송출과 화면 프리즈를 지원하기 시작했습니다."
+          "설치형 앱에 유튜브 송출과 화면 프리즈 기능을 추가했습니다."
         ]
       }
     ]
@@ -837,13 +843,16 @@ window.MindexManualContent = (() => {
   }
   function editor(host,box,initial,edited){
     const books=structuredClone(initial);
-    host.innerHTML='<label>문서<select data-book></select></label><label>항목<select data-part></select></label><label>제목<input data-heading></label><button class="btn secondary" type="button" data-new>항목 추가</button><label style="grid-column:1/-1">본문<textarea data-copy></textarea></label><button type="button" class="btn secondary" data-original>이 문서 기본값</button>';
+    host.innerHTML='<label>문서<select data-book></select></label><label>항목<select data-part></select></label><label>제목<input data-heading></label><label hidden>배포일 (한국 시간)<input data-released placeholder="YYYY-MM-DD" maxlength="10"></label><button class="btn secondary" type="button" data-new>항목 추가</button><label style="grid-column:1/-1">본문<textarea data-copy></textarea></label><button type="button" class="btn secondary" data-original>이 문서 기본값</button>';
     const [book,part]=host.querySelectorAll('select');
     const title=host.querySelector('input'),body=host.querySelector('textarea');
     for(const m of window.MINDEX_MANUALS)book.add(new Option(m.title,m.id));
     const sections=()=>books[book.value]||window.MINDEX_MANUALS.find(m=>m.id===book.value).sections;
+    const released=host.querySelector('[data-released]');
     function show(){
       const s=sections()[part.selectedIndex];
+      released.parentElement.hidden=book.value!=='versions';
+      released.value=s.released||'';
       title.value=s.title;
       body.value=s.layout?JSON.stringify(s,null,2):s.items.join('\n');
       title.disabled=!!s.layout;
@@ -860,11 +869,15 @@ window.MindexManualContent = (() => {
       const i=part.selectedIndex,rows=structuredClone(sections());
       try{
         rows[i]=rows[i].layout?JSON.parse(body.value):{...rows[i],title:title.value,items:body.value.split('\n').filter(x=>x.trim())};
+        if(book.value==='versions'){
+          if(released.value.trim())rows[i].released=released.value.trim();
+          else delete rows[i].released;
+        }
         if(!rows[i]?.title||!valid({[book.value]:rows}))throw Error();
       }catch{body.setCustomValidity('제목과 본문 형식을 확인하세요.');box.value='';edited();return}
       body.setCustomValidity('');books[book.value]=rows;part.options[i].text=rows[i].title;write();
     }
-    title.oninput=body.oninput=edit;
+    released.oninput=title.oninput=body.oninput=edit;
     book.onchange=list;part.onchange=show;
     host.querySelector('[data-new]').onclick=()=>{
       const rows=structuredClone(sections());

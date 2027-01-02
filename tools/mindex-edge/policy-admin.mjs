@@ -25,7 +25,11 @@ export function validatePolicy(year,r){
       const titles=new Set();
       for(const s of sections){
         check(!titles.has(s.title),'중복 제목');titles.add(s.title);
-        keys(s,['category','title','layout','items','steps','groups','cameras','note'],'매뉴얼 항목');
+        keys(s,['category','title','layout','items','steps','groups','cameras','note','released'],'매뉴얼 항목');
+        if('released' in s){
+          const d=s.released;
+          check(id==='versions'&&text(d,10)&&/^20\d\d-\d\d(-\d\d)?$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().startsWith(d),'배포일 YYYY-MM-DD 또는 YYYY-MM');
+        }
         if('note' in s)check(text(s.note,2000),'안내');
         if('items' in s)check(lines(s.items),'본문');
         if(id==='versions')check(/^\d+\.\d+\.0 [^\s]+/.test(s.title)&&!s.layout&&s.items?.length===1&&!/[\r\n]/.test(s.items[0])&&!s.note,'주요 버전과 한 줄 설명');
