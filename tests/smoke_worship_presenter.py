@@ -3651,7 +3651,7 @@ def main() -> int:
                         "elementType": "image",
                         "layout": "media",
                         "type": "image",
-                        "title": "2026 표어 이미지",
+                        "title": "2026 폐회 이미지",
                         "imageSrc": "assets/worship-templates/public-closing.png",
                         "chromakey": False,
                         "outputContext": "clean",
